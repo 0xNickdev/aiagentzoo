@@ -249,6 +249,8 @@ export interface Mark20 {
 
 /** What the main thread adds to a minute-20 reading from the tape: how many of the first 30 buyers still hold. */
 export interface At20Extra {
+  /** The first 100 buyers' three most common buy sizes, for the bot-pump lines of the organic label. */
+  sizes?: { top3: number; of: number } | null;
   held30?: { held: number; of: number } | null;
   /** Of the first 30 buyers with a traced first transaction, how many made it under a day before buying. */
   chainAge?: { fresh: number; known: number } | null;
@@ -543,7 +545,7 @@ export class Radar {
     let organic: Organic | null = null;
     if (live) {
       try {
-        organic = organicOf({ buyers: x.buyers ?? null, buys: x.buys ?? null, sells: x.sells ?? null, solIn: x.solIn ?? null, solOut: x.solOut, creatorFeesSol: x.creatorFeesSol, buys5: s.at5?.buys, sells5: s.at5?.sells, held30: extra.held30, wallets: s.wallets });
+        organic = organicOf({ buyers: x.buyers ?? null, buys: x.buys ?? null, sells: x.sells ?? null, solIn: x.solIn ?? null, solOut: x.solOut, creatorFeesSol: x.creatorFeesSol, buys5: s.at5?.buys, sells5: s.at5?.sells, held30: extra.held30, wallets: s.wallets, sizes: extra.sizes });
         if (s.wallets && extra.chainAge) s.wallets = { ...s.wallets, chainFresh: extra.chainAge.fresh, chainKnown: extra.chainAge.known };
       } catch {
         /* the stage stands without a label */

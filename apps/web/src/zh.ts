@@ -9,6 +9,7 @@ export const ZH: Record<string, string> = {
   organic: "自然",
   mixed: "参半",
   "looks pumped": "像刷的",
+  "looks botted": "像机器人刷的",
   Buying: "买盘",
   "rejected at minute 20": "第 20 分钟未通过",
   "Cap at confirmation": "确认时市值",

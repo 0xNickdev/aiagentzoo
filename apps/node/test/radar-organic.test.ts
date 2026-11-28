@@ -65,7 +65,7 @@ test("wallet quality from history: fresh, seasoned and unseen", () => {
   db.prepare("insert into wallets values ('vet', ?)").run(at - 30 * 86_400_000);
   db.prepare("insert into wallets values ('kid', ?)").run(at - 3_600_000);
   const p = db.prepare("insert into wallet_pnl values ('vet', ?, 1, 2, ?, ?)");
-  for (let i = 0; i < 60; i++) p.run(`m${i}`, at - 1000 - i, at);
+  for (let i = 0; i < 60; i++) p.run(`m${i}`, at - 1000 - i * 3_600_000, at);
   const q = new QualityReader(db).read([{ wallet: "vet", at }, { wallet: "kid", at }, { wallet: "ghost", at }]);
   assert.equal(q.seasoned, 1);
   assert.equal(q.fresh, 2);
@@ -107,4 +107,28 @@ test("the radar labels at minute 20, keeps wallet quality, and writes the cap at
   assert.equal(r.wallets?.fresh, 20);
   assert.equal(r.outcome?.capAt1h, 200);
   assert.equal(r.outcome?.capAt24h, null);
+});
+
+test("bot pump: half the first 30 bot-like tags it botted over a mixed read, with plain lines", () => {
+  const o = organicOf({ buyers: 120, buys: 300, sells: 250, solIn: 90, solOut: 60, held30: { held: 8, of: 30 }, wallets: { of: 30, fresh: 0, seasoned: 0, bot: 27, botDay: 160 }, sizes: { top3: 77, of: 100 } })!;
+  assert.equal(o.tag, "botted");
+  assert.equal(o.lines[0], "27 of the first 30 buyers are bot wallets trading 160+ coins a day");
+  assert.equal(o.lines[1], "buy sizes nearly identical: 77% of buyers in 3 sizes");
+  const ok = organicOf({ buyers: 120, buys: 300, sells: 250, solIn: 90, solOut: 60, wallets: { of: 30, fresh: 0, seasoned: 0, bot: 5, botDay: 160 } })!;
+  assert.notEqual(ok.tag, "botted");
+});
+
+test("wallet quality: a wallet trading 40 coins a day is bot-like, not seasoned", () => {
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE wallets (wallet TEXT, first_seen INTEGER); CREATE TABLE wallet_pnl (wallet TEXT, mint TEXT, sol_in REAL, sol_out REAL, first_ts INTEGER, last_ts INTEGER, PRIMARY KEY (wallet, mint)) WITHOUT ROWID;");
+  const at = 100 * 86_400_000;
+  const ins = db.prepare("INSERT INTO wallet_pnl VALUES (?,?,1,1.1,?,?)");
+  for (let i = 0; i < 60; i++) ins.run("bot", `m${i}`, at - 3_600_000 - i * 60_000, at - 3_600_000 - i * 60_000 + 30_000);
+  for (let i = 0; i < 60; i++) ins.run("human", `m${i}`, at - (i + 2) * 86_400_000, at - (i + 2) * 86_400_000 + 3_600_000);
+  db.prepare("INSERT INTO wallets VALUES (?, ?)").run("bot", at - 30 * 86_400_000);
+  db.prepare("INSERT INTO wallets VALUES (?, ?)").run("human", at - 90 * 86_400_000);
+  const q = new QualityReader(db).read([{ wallet: "bot", at }, { wallet: "human", at }]);
+  assert.equal(q.bot, 1);
+  assert.equal(q.seasoned, 1);
+  assert.equal(q.botDay, 60);
 });

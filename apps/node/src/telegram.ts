@@ -94,7 +94,7 @@ export interface RadarSignal {
   upX?: number;
   outcome?: { peakX: number; graduated: boolean };
   /** The organic label from the minute-20 reading (a label, nothing hidden by it). */
-  organic?: { tag: "organic" | "mixed" | "pumped"; lines: string[] };
+  organic?: { tag: "organic" | "mixed" | "pumped" | "botted"; lines: string[] };
 }
 interface RadarStats {
   days: number;
@@ -135,7 +135,7 @@ export function runnerAlert(s: RadarSignal): string {
   ].join("\n");
 }
 
-const ORGANIC_TAG = { organic: "Buying looks organic", mixed: "Buying looks mixed", pumped: "Buying looks pumped" } as const;
+const ORGANIC_TAG = { organic: "Buying looks organic", mixed: "Buying looks mixed", pumped: "Buying looks pumped", botted: "Buying looks botted" } as const;
 
 /** Holders get chain alerts this much sooner than everyone else. */
 export const HOLDER_HEAD_START_MS = 10 * 60_000;

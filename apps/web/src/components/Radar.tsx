@@ -35,7 +35,7 @@ interface Signal {
   upX?: number;
   outcome?: { peakCap: number; peakX: number; graduated: boolean };
   /** The organic label from the minute-20 reading: a label only, nothing is hidden by it. */
-  organic?: { tag: "organic" | "mixed" | "pumped"; lines: string[] };
+  organic?: { tag: "organic" | "mixed" | "pumped" | "botted"; lines: string[] };
 }
 /** When a signal counts as fired: its confirmation, or minute five for a candidate. */
 const when = (s: Signal) => s.confirmedAt ?? s.at;
@@ -445,10 +445,10 @@ const Now = ({ s }: { s: Signal }) => (
   </Wash>
 );
 
-const TAG = { organic: "organic", mixed: "mixed", pumped: "looks pumped" } as const;
+const TAG = { organic: "organic", mixed: "mixed", pumped: "looks pumped", botted: "looks botted" } as const;
 /** The organic tag in words, solid text: white for organic, dim for mixed, faint for looks pumped. */
 const OrganicTag = ({ s }: { s: Signal }) =>
-  s.organic ? <span className={s.organic.tag === "organic" ? "text-white" : s.organic.tag === "pumped" ? "text-faint" : "text-dim"}>{t(TAG[s.organic.tag])}</span> : null;
+  s.organic ? <span className={s.organic.tag === "organic" ? "text-white" : s.organic.tag === "pumped" || s.organic.tag === "botted" ? "text-faint" : "text-dim"}>{t(TAG[s.organic.tag])}</span> : null;
 /** The tag and its two or three lines, under the model's reasons. */
 const OrganicLines = ({ s }: { s: Signal }) =>
   s.organic ? (

@@ -14,9 +14,17 @@
  *
  * Each feature counts +1 (looks organic), -1 (looks pumped) or 0. Sum >= 2 is "organic", <= -2 "looks pumped",
  * else "mixed". Organic is 1-3% of these coins, so even "organic" is a lean, not a promise.
+ *
+ * Bot pump (28 Nov, after $Zhaki): half or more of the first 30 buyers bot-like (wallet-quality.ts: 30+ coins a day
+ * or 200+ coins with minute-long holds) tags the coin "botted", over organic or mixed. Its lines say how many and how
+ * busy they are, and whether buy sizes were nearly identical (70%+ of the first 100 buyers in three size buckets).
+ * Validation on 1,577 labelled candidates (24-28 Nov) with the tape's first 100 buyers: bot share of the first 30
+ * AUC 0.48 on pump vs organic overall (most pumps are not bot staircases), but on the 101 simulated minute-20
+ * confirmations it flagged 4 (all rugs, 0 organic, 1 of 20 2x runners); Zhaki read 27/30 bot-like, 77% of buyers in
+ * three sizes. 98% of confirmations are rugs anyway, so 4/4 says nothing yet: a label only, nothing is blocked.
  */
 
-export type OrganicTag = "organic" | "mixed" | "pumped";
+export type OrganicTag = "organic" | "mixed" | "pumped" | "botted";
 export interface Organic {
   tag: OrganicTag;
   /** Two or three plain-word lines, strongest first. */
@@ -37,7 +45,18 @@ export interface OrganicInput {
   /** Of the first 30 buyers, how many still hold at minute twenty, and how many there were. */
   held30?: { held: number; of: number } | null;
   /** How seasoned the first 30 buyers were (wallet-quality.ts). */
-  wallets?: { of: number; fresh: number; seasoned: number } | null;
+  wallets?: { of: number; fresh: number; seasoned: number; bot?: number; botDay?: number } | null;
+  /** Of the first 100 buyers, how many fall in the three most common buy-size buckets (one significant figure of SOL). */
+  sizes?: { top3: number; of: number } | null;
+}
+
+/** The three most common buy sizes among buyers, by one significant figure of SOL. */
+export function sizeBucketsOf(sols: number[]): { top3: number; of: number } | null {
+  const xs = sols.filter((v) => v > 0);
+  if (xs.length < 20) return null;
+  const c = new Map<string, number>();
+  for (const v of xs) c.set(v.toPrecision(1), (c.get(v.toPrecision(1)) ?? 0) + 1);
+  return { top3: [...c.values()].sort((a, b) => b - a).slice(0, 3).reduce((a, b) => a + b, 0), of: xs.length };
 }
 
 export const ORGANIC = {
@@ -53,6 +72,8 @@ export const ORGANIC = {
   feesGood: 3,
   seasonedShare: 0.5,
   freshShare: 0.5,
+  botShare: 0.5,
+  sizeTop3: 0.7,
 } as const;
 
 const s1 = (v: number) => (v >= 10 ? Math.round(v).toString() : v >= 0.1 ? v.toFixed(1) : v.toFixed(2));
@@ -84,11 +105,18 @@ export function organicOf(x: OrganicInput): Organic | null {
   }
   if (x.wallets && x.wallets.of >= 10) {
     const w = x.wallets;
-    if (w.seasoned / w.of >= ORGANIC.seasonedShare) parts.push({ v: 1, w: 2, line: `${w.seasoned} of the first ${w.of} buyers are seasoned wallets (traded 50+ coins)` });
+    if (w.seasoned / w.of >= ORGANIC.seasonedShare) parts.push({ v: 1, w: 2, line: `${w.seasoned} of the first ${w.of} buyers are seasoned wallets (traded 50+ coins, not bots)` });
     else if (w.fresh / w.of >= ORGANIC.freshShare) parts.push({ v: -1, w: 2, line: `${w.fresh} of the first ${w.of} buyers are brand new wallets` });
   }
   if (num(x.creatorFeesSol) && x.creatorFeesSol >= ORGANIC.feesGood) parts.push({ v: 1, w: 1, line: `creator fees ${s1(x.creatorFeesSol)} SOL` });
   const score = parts.reduce((a, p) => a + p.v, 0);
+  const w = x.wallets;
+  if (w && w.of >= 10 && (w.bot ?? 0) / w.of >= ORGANIC.botShare) {
+    const lines = [`${w.bot} of the first ${w.of} buyers are bot wallets${w.botDay ? ` trading ${w.botDay}+ coins a day` : ""}`];
+    if (x.sizes && x.sizes.top3 / x.sizes.of >= ORGANIC.sizeTop3) lines.push(`buy sizes nearly identical: ${Math.round((x.sizes.top3 / x.sizes.of) * 100)}% of buyers in 3 sizes`);
+    for (const p of parts) if (p.v === -1 && lines.length < 3) lines.push(p.line);
+    return { tag: "botted", lines, score };
+  }
   const tag: OrganicTag = score >= 2 ? "organic" : score <= -2 ? "pumped" : "mixed";
   // Lines that agree with the tag first, the strongest of them; a mixed label shows both sides.
   const sign = tag === "organic" ? 1 : tag === "pumped" ? -1 : 0;

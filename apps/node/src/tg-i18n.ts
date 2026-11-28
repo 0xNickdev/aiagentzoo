@@ -203,6 +203,7 @@ export const BOT_ZH: Record<string, string> = {
   "Buying looks organic": "买盘看起来是自然的",
   "Buying looks mixed": "买盘真假参半",
   "Buying looks pumped": "买盘看起来是刷出来的",
+  "Buying looks botted": "买盘看起来是机器人刷的",
   "Ping me when one turns": "有币变脸时提醒我",
   "Radar pings are a holder perk: hold {h}+ $ZOOAGENCY and /link your wallet, then /radar on.": "雷达提醒是持币者福利：持有 {h}+ $ZOOAGENCY，用 /link 绑定钱包，然后 /radar on。",
   "Radar pings on. Coins with no red flags are re-checked every minute; the moment one turns, the dev sells, bundles leave, the pool drains, you hear first. /radar off to stop.": "雷达提醒已开。没有红旗的币每分钟重新检查；一旦变脸，开发者卖出、捆绑撤离、池子被抽干，你第一个知道。/radar off 关闭。",
