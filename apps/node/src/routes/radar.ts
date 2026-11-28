@@ -12,7 +12,9 @@ const withNow = ({ unverifiedGrad: _u, ...s }: Signal) => {
   const f = tape.facts(s.mint);
   const cap = f ? (f.graduated ? tape.capNow(s.mint) : curveCap(f.curveSol)) : null;
   const capNow = cap == null ? null : Math.round(cap * 10) / 10;
-  return { ...s, capNow, xNow: capNow == null ? null : Math.round((capNow / Math.max(s.capAtSignal, 1e-9)) * 100) / 100 };
+  // A graduated coin's pool emptied after the run: the low cap is real (the liquidity left), and the page says why.
+  const drained = Boolean(f?.graduated && (f.drained || (f.poolSol != null && f.poolSol < 5)));
+  return { ...s, capNow, xNow: capNow == null ? null : Math.round((capNow / Math.max(s.capAtSignal, 1e-9)) * 100) / 100, ...(drained ? { drained: true } : {}) };
 };
 
 /**

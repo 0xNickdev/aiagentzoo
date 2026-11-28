@@ -7,7 +7,7 @@ import { BOT_URL } from "../links";
 import { nodeOf, shortAddress, useGuardian } from "../zoo";
 import RadarDisc from "./RadarDisc";
 import RadarSoon from "./RadarSoon";
-import { TrackRecord, useRadarRecord } from "./TrackRecord";
+import { ConfirmedRecord, TrackRecord, useRadarRecord } from "./TrackRecord";
 import { radarOpen } from "../radarRelease";
 import { Btn, Page, Panel } from "./site/Panel";
 
@@ -26,6 +26,8 @@ interface Signal {
   reasons: string[];
   capNow: number | null;
   xNow: number | null;
+  /** The graduated coin's pool was emptied: the low cap now is the liquidity left. */
+  drained?: boolean;
   /** Confirmed at minute twenty (capAtSignal is then the minute-20 cap), or a minute-five candidate. */
   stage?: "candidate" | "confirmed" | "rejected";
   confirmedAt?: number;
@@ -209,7 +211,6 @@ export function RadarLive() {
   const best = (data?.signals ?? [])
     .filter((s) => s.outcome && now - when(s) < 24 * 3_600_000)
     .sort((a, b) => (b.outcome?.peakX ?? 0) - (a.outcome?.peakX ?? 0))[0];
-  const a = data?.stats.all;
   // The node says when the newest signal fired to everyone (time only), so the hour-late page is not stuck on "-".
   const lastAt = data?.today?.lastSignalAt ?? (data?.signals[0] ? when(data.signals[0]) : null);
   const frozen = data ? new Date(data.model.frozenAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : "21 Nov";
@@ -248,6 +249,21 @@ export function RadarLive() {
         </div>
       </section>
 
+      {best && best.outcome && best.outcome.peakX >= 2 ? (
+        <a
+          href={`/xray?mint=${best.mint}`}
+          className="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-[10px] border border-line bg-panel px-4 py-3 text-[14px] text-fg-2 hover:border-line-2"
+        >
+          <span className="text-faint">{t("best signal of the last 24 hours")}:</span>
+          <span className="font-medium text-white">${best.symbol}</span>
+          <span className="font-medium text-white tabular-nums">{times(best.outcome.peakX)}</span>
+          <span className="tabular-nums">
+            {sol(best.capAtSignal)} → {sol(best.outcome.peakCap)} {t("from confirmation to peak")}
+            {best.outcome.graduated ? `, ${t("graduated")}` : ""}
+          </span>
+          <span className="ml-auto text-faint">{t("{a} ago", { a: ago(when(best)) })} · X-Ray ↗</span>
+        </a>
+      ) : null}
       {!holder && (
         <div className="mb-3 flex flex-col gap-3 rounded-[12px] border border-line bg-night-surface p-3.5 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[13px] leading-[1.55] text-fg-2">
@@ -266,23 +282,8 @@ export function RadarLive() {
       )}
       {signError && <p className="mb-3 text-[12.5px] text-danger">{signError}</p>}
 
-      {best && best.outcome && best.outcome.peakX >= 2 ? (
-        <a
-          href={`/xray?mint=${best.mint}`}
-          className="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-[10px] border border-line bg-panel px-4 py-3 text-[14px] text-fg-2 hover:border-line-2"
-        >
-          <span className="text-faint">{t("best signal of the last 24 hours")}:</span>
-          <span className="font-medium text-white">${best.symbol}</span>
-          <span className="font-medium text-white tabular-nums">{times(best.outcome.peakX)}</span>
-          <span className="tabular-nums">
-            {sol(best.capAtSignal)} → {sol(best.outcome.peakCap)} {t("from confirmation to peak")}
-            {best.outcome.graduated ? `, ${t("graduated")}` : ""}
-          </span>
-          <span className="ml-auto text-faint">{t("{a} ago", { a: ago(when(best)) })} · X-Ray ↗</span>
-        </a>
-      ) : null}
       <div className="grid gap-3 lg:grid-cols-12">
-        <Panel title={t("Signals")} meta={showEarly ? t("the minute-five candidates, before confirmation") : holder ? t("the last 2 hours · refreshes every 5 seconds") : t("the last 2 hours, an hour late")} className="lg:col-span-8" bodyClass="p-0">
+        <Panel title={t("Live signals")} meta={showEarly ? t("the minute-five candidates, before confirmation") : holder ? t("the last 2 hours · refreshes every 5 seconds") : t("the last 2 hours, an hour late")} className="lg:col-span-8" bodyClass="p-0">
           <div ref={boxRef}>
             {holder && (
               <div className="flex items-center justify-end border-b border-line px-3.5 py-2">
@@ -328,18 +329,6 @@ export function RadarLive() {
         </Panel>
 
         <div className="flex min-w-0 flex-col gap-3 lg:col-span-4">
-          <Panel title={t("The silent trial")} meta={t("model frozen 21 Nov")}>
-            <p className="text-[13px] leading-[1.55] text-fg-2">
-              {t("Frozen on 21 Nov and left to watch 38,976 fresh pump.fun coins. Its sharpest picks graduated 46% of the time, against 1.3% for a random launch.")}
-            </p>
-            {a && a.n ? (
-              <p className="mt-2 text-[12px] leading-[1.55] text-dim">
-                {t("Live record, last {d} days: {n} settled confirmed signals; {x2} moved 2x past their cap at confirmation and {g} graduated. A peak is the highest cap after confirmation, not a price anyone sold at.", { d: data?.stats.days ?? 7, n: a.n, x2: a.x2, g: a.graduated })}
-              </p>
-            ) : (
-              <p className="mt-2 text-[12px] text-dim">{t("No settled signals yet: a signal counts once it is a day old.")}</p>
-            )}
-          </Panel>
           <Panel title={t("In Telegram")} meta={t("holders")}>
             <p className="text-[13px] leading-[1.55] text-fg-2">{t("Link your wallet to the bot, then send /radar on for confirmed signals, or /radar all for the minute-five candidates too.")}</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -361,9 +350,8 @@ export function RadarLive() {
           </Panel>
         </div>
 
-        <TrackRecord rec={record} />
-
-        <Panel title={t("History")} meta={t(showEarly ? "how each coin moved after its signal" : "how each coin moved after confirmation")} className="lg:col-span-12" bodyClass="p-0">
+        <Panel title={t("Results of confirmed signals")} meta={t(showEarly ? "how each coin moved after its signal" : "how each coin moved after confirmation")} className="lg:col-span-12" bodyClass="p-0">
+          {!showEarly && <ConfirmedRecord rec={record} />}
           {data && !past.length ? (
             <p className="px-3.5 py-8 text-center text-[12.5px] leading-[1.55] text-faint">{t("Nothing older than two hours yet.")}</p>
           ) : cards ? (
@@ -399,7 +387,7 @@ export function RadarLive() {
                     <td className="px-3.5 py-2 text-dim">{stageNote(s) ?? t(s.tier)}</td>
                     <td className="px-3.5 py-2 text-right text-fg-2">{sol(s.capAtSignal)}</td>
                     <td className="px-3.5 py-2 text-right text-fg-2">{s.outcome ? `${sol(s.outcome.peakCap)} · ${times(s.outcome.peakX)}` : "-"}</td>
-                    <td className="px-3.5 py-2 text-right text-fg-2">{s.capNow == null ? "-" : `${sol(s.capNow)} · ${times(s.xNow)}`}</td>
+                    <td className="px-3.5 py-2 text-right text-fg-2">{s.capNow == null ? "-" : `${sol(s.capNow)} · ${times(s.xNow)}${s.drained ? ` · ${t("pool drained")}` : ""}`}</td>
                     <td className="px-3.5 py-2 text-right text-fg-2">{s.outcome ? t(s.outcome.graduated ? "yes" : "no") : "-"}</td>
                     <td className="px-3.5 py-2" title={s.organic?.lines.map((r) => tChain(r)).join(" · ")}>{s.organic ? <OrganicTag s={s} /> : <span className="text-faint">-</span>}</td>
                   </tr>
@@ -409,6 +397,8 @@ export function RadarLive() {
           </div>
           )}
         </Panel>
+
+        <TrackRecord rec={record} />
       </div>
 
     </Page>
@@ -445,6 +435,7 @@ const Now = ({ s }: { s: Signal }) => (
     <span className="text-dim">
       <Morph value={s.xNow} format={times} />
     </span>
+    {s.drained ? <span className="block text-[11.5px] text-dim">{t("pool drained")}</span> : null}
     {s.outcome && s.outcome.peakX > (s.xNow ?? 0) ? (
       <span className="block text-[11.5px] text-faint">
         {t("peak")} <span className="text-fg-2">{sol(s.outcome.peakCap)}</span> {times(s.outcome.peakX)}
@@ -556,7 +547,7 @@ function PastCard({ s }: { s: Signal }) {
       <div className="grid grid-cols-1 gap-y-1">
         {fact(t(s.stage === "confirmed" ? "Cap at confirmation" : "Cap at signal"), sol(s.capAtSignal))}
         {fact(t("Highest after"), s.outcome ? `${sol(s.outcome.peakCap)} · ${times(s.outcome.peakX)}` : "-")}
-        {fact(t("Now"), s.capNow == null ? "-" : `${sol(s.capNow)} · ${times(s.xNow)}`)}
+        {fact(t("Now"), s.capNow == null ? "-" : `${sol(s.capNow)} · ${times(s.xNow)}${s.drained ? ` · ${t("pool drained")}` : ""}`)}
         {fact(t("Graduated"), s.outcome ? t(s.outcome.graduated ? "yes" : "no") : "-")}
         {s.organic ? fact(t("Buying"), t(TAG[s.organic.tag])) : null}
       </div>

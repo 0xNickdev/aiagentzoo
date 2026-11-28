@@ -2887,4 +2887,14 @@ export const ZH: Record<string, string> = {
   "SOL between launch wallets": "发币钱包之间转 SOL",
   "shared early snipers": "共用早期狙击手",
   "same private launch tool": "同一个私有发币工具",
+  "Live signals": "实时信号",
+  "Results of confirmed signals": "确认信号的结果",
+  "The model's blind test since {d}": "模型自 {d} 起的盲测",
+  "every minute-5 candidate, not the signals you get · graded at {h} h": "每个第 5 分钟候选，不是你收到的信号 · {h} 小时后评分",
+  "Show": "展开",
+  "Hide": "收起",
+  "The frozen model scores every fresh pump.fun coin at minute five. These are all its candidates, before the minute-20 confirmation, so most of them never became a signal. Coins washed by a few wallets at minute five are left out.": "冻结的模型在第五分钟给每个新的 pump.fun 币打分。这里是它的全部候选，在第 20 分钟确认之前，所以大多数从未成为信号。第五分钟被少数钱包刷量的币不计入。",
+  "Multiples are from minute five to peak. The peak is the highest cap after it, not a price anyone sold at; most candidates still fall.": "倍数从第五分钟算到峰值。峰值是之后的最高市值，不是有人卖出的价格；大多数候选仍会下跌。",
+  "pool drained": "池子已被抽空",
+
 };

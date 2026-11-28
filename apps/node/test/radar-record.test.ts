@@ -15,7 +15,7 @@ test("track record grades picks 30 h on, from signal to peak, with clean graduat
   const miss = rows.find((r) => !judge(featuresOf(r.x, { prior: r.prior.n, priorG: r.prior.g, early: r.early })).tier)!;
   assert.ok(pick && miss);
   const db = new DatabaseSync(":memory:");
-  db.exec(`CREATE TABLE tokens (id INTEGER PRIMARY KEY, mint TEXT, symbol TEXT, creator_id INTEGER, created_at INTEGER, graduated_at INTEGER, cap_peak REAL, cap_peak_at INTEGER);
+  db.exec(`CREATE TABLE tokens (id INTEGER PRIMARY KEY, mint TEXT, symbol TEXT, creator_id INTEGER, created_at INTEGER, graduated_at INTEGER, cap_peak REAL, cap_peak_at INTEGER, peak_curve_sol REAL);
     CREATE TABLE wallet_tokens (wallet_id INTEGER, token_id INTEGER, role INTEGER);`);
   const ins = db.prepare("INSERT INTO tokens (mint, symbol, creator_id, created_at, graduated_at, cap_peak, cap_peak_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
   let creator = 1;

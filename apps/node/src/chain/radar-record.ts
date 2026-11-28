@@ -15,6 +15,27 @@ export const GRADE_AFTER_MS = 30 * 3_600_000;
 export const LIVE_SETTLED_MS = 24 * 3_600_000;
 /** A graduation counts when the coin also reached this cap (SOL): a curve filled and dumped at once is not a run. */
 export const CLEAN_GRAD_CAP = 350;
+/** A curve this full (SOL in it) is done: its cap is the full-curve placeholder, not a price. Same line as the tape's. */
+export const FULL_CURVE_SOL = 80;
+
+type TokenRow = { id: number; symbol: string; creator_id: number; created_at: number; cap_peak: number | null; cap_peak_at: number | null; graduated_at: number | null; peak_curve_sol?: number | null };
+
+/**
+ * A coin whose peak the curve cannot explain: never graduated, yet a peak well past a full pump.fun curve (411 SOL).
+ * Its trades were not priced on the standard curve, so its peak is no price: it is left out of the record.
+ */
+export function offCurve(t: TokenRow): boolean {
+  return t.graduated_at == null && t.cap_peak != null && t.cap_peak > curveCap(FULL_CURVE_SOL + 5) * 1.1;
+}
+
+/**
+ * A minute-5 reading washed by a few wallets: the top five did 90%+ of the buying and the SOL that went in is five
+ * times what stayed in the curve (and 20 SOL at least). Its curve sits near the launch cap while the tape shows hundreds of buys, so the
+ * minute-5 cap is no entry anyone got: the reading is left out of the record.
+ */
+export function washed(x: { curveSol: number | null; solIn: number | null; top5BuyingPct: number | null }): boolean {
+  return (x.top5BuyingPct ?? 0) >= 90 && (x.solIn ?? 0) >= Math.max(20, 5 * (x.curveSol ?? 0));
+}
 
 export interface RecordRow {
   mint: string;
@@ -137,7 +158,7 @@ export class RecordBuilder {
 
   private stmts() {
     this.q ??= {
-      token: this.db.prepare("select id,symbol,creator_id,created_at,cap_peak,cap_peak_at,graduated_at from tokens where mint=?"),
+      token: this.db.prepare("select * from tokens where mint=?"),
       prior: this.db.prepare("select count(*) n, count(graduated_at) g from tokens where creator_id=? and created_at<?"),
       early: this.db.prepare("select wallet_id w from wallet_tokens where token_id=? and role=1"),
     };
@@ -145,13 +166,11 @@ export class RecordBuilder {
   }
 
   private token(mint: string) {
-    return this.stmts().token.get(mint) as
-      | { id: number; symbol: string; creator_id: number; created_at: number; cap_peak: number | null; cap_peak_at: number | null; graduated_at: number | null }
-      | undefined;
+    return this.stmts().token.get(mint) as TokenRow | undefined;
   }
 
   /** The highest cap after a moment, and a clean graduation after it, as trial.js reads them. */
-  private outcome(t: NonNullable<ReturnType<RecordBuilder["token"]>>, after: number, floor: number) {
+  private outcome(t: TokenRow, after: number, floor: number) {
     const later = t.cap_peak_at == null || t.cap_peak_at > after;
     const peak = later && t.cap_peak != null ? Math.max(t.cap_peak, floor) : floor;
     const graduated = t.graduated_at != null && t.graduated_at > after && (t.cap_peak ?? 0) >= CLEAN_GRAD_CAP;
@@ -215,7 +234,7 @@ export class RecordBuilder {
       // Graded once: a minute-20 reading is kept only for a pick.
       const m20 = this.m20.get(p.mint);
       this.m20.delete(p.mint);
-      if (!t || t.cap_peak == null) continue;
+      if (!t || t.cap_peak == null || offCurve(t) || washed(p.x)) continue;
       const pr = s.prior.get(t.creator_id, t.created_at) as { n: number; g: number };
       const early = (s.early.all(t.id) as Array<{ w: number }>).map((o) => Number(o.w));
       const f = featuresOf(p.x, { prior: Number(pr.n), priorG: Number(pr.g), early });
@@ -226,9 +245,13 @@ export class RecordBuilder {
       if (j.tier && !this.picks.has(p.mint)) this.picks.set(p.mint, { mint: p.mint, at: p.at, c5: f.c5, peak: o.peak, graduated: o.graduated, tier: j.tier, conf: this.confirmOf(m20, f.c5) });
     }
     this.pending = keep;
-    for (const g of this.picks.values()) {
+    for (const [mint, g] of this.picks) {
       const t = this.token(g.mint);
       if (!t) continue;
+      if (offCurve(t)) {
+        this.picks.delete(mint);
+        continue;
+      }
       const o = this.outcome(t, g.at, g.c5);
       g.peak = Math.max(g.peak, o.peak);
       g.graduated ||= o.graduated;
@@ -244,7 +267,8 @@ export class RecordBuilder {
   /** The minute-20 rule on a pick's own reading; null when it had no minute-20 reading or failed the rule. */
   private confirmOf(m: M20 | undefined, c5: number): Conf | null {
     // A coin graduated by minute twenty: the marks hold no pool reading for that moment, so the record does not confirm it.
-    if (!m || m[4]) return null;
+    // A curve full by then is the same: its cap is the full-curve placeholder.
+    if (!m || m[4] || (m[2] >= FULL_CURVE_SOL && m[2] <= FULL_CURVE_SOL + 10)) return null;
     const cap = curveCap(orNull(m[2]));
     if (!confirms(c5, { cap, graduated: false, devSold: orNull(m[3]) })) return null;
     return { at: m[0], c20: cap, peak: cap, graduated: false };
@@ -289,7 +313,7 @@ export class RecordBuilder {
   private live(now: number): Map<string, LiveRow> {
     const out = new Map<string, LiveRow>();
     for (const raw of this.radarLines()) {
-      const x = raw as { kind?: string; mint: string; at?: number; capAtSignal?: number; symbol?: string; tier?: Tier; peakCap?: number; stage?: string; capAt20?: number };
+      const x = raw as { kind?: string; mint: string; at?: number; capAtSignal?: number; symbol?: string; tier?: Tier; peakCap?: number; stage?: string; capAt20?: number; graduated?: boolean; poolSol?: number | null };
       if (x.kind === "outcome") {
         const s = out.get(x.mint);
         if (s && typeof x.peakCap === "number") {
@@ -298,7 +322,11 @@ export class RecordBuilder {
         }
       } else if (x.kind === "stage") {
         const s = out.get(x.mint);
-        if (s && x.stage === "confirmed" && typeof x.at === "number" && typeof x.capAt20 === "number") s.conf = { at: x.at, c20: x.capAt20, peak: x.capAt20, graduated: false };
+        if (!s) continue;
+        // A confirmation counts only on a real minute-20 price: a graduated coin needs its pool read, and the
+        // full-curve placeholder is no price. A later stage line (taken back, rejected) undoes it.
+        const real = typeof x.capAt20 === "number" && x.capAt20 > 0 && (x.graduated ? typeof x.poolSol === "number" : x.capAt20 < curveCap(FULL_CURVE_SOL));
+        s.conf = x.stage === "confirmed" && typeof x.at === "number" && real ? { at: x.at, c20: x.capAt20!, peak: x.capAt20!, graduated: false } : null;
       } else if (typeof x.at === "number" && typeof x.capAtSignal === "number" && x.tier && !out.has(x.mint)) {
         out.set(x.mint, { at: x.at, c5: x.capAtSignal, symbol: x.symbol ?? "", tier: x.tier, peak: x.capAtSignal, graduated: false, conf: null });
       }
@@ -309,6 +337,10 @@ export class RecordBuilder {
         continue;
       }
       const t = this.token(mint);
+      if (t && offCurve(t)) {
+        out.delete(mint);
+        continue;
+      }
       if (t) {
         const o = this.outcome(t, s.at, s.c5);
         s.peak = Math.max(s.peak, o.peak);

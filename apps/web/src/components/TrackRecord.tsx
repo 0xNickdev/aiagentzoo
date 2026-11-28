@@ -106,7 +106,15 @@ export function TrackRecord({ rec }: { rec: RadarRecord | null }) {
   const big = rec.top.slice(0, 6);
   const rest = rec.top.slice(6);
   return (
-    <Panel title={t("Track record")} meta={t("since {d}, graded at {h} h", { d: day(rec.frozenAt), h: rec.gradedAfterHours })} className="lg:col-span-12">
+    <details className="group rounded-[12px] border border-line bg-night-surface lg:col-span-12">
+      <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+        <span className="text-[14px] font-medium tracking-[-0.02em] text-white">{t("The model's blind test since {d}", { d: day(rec.frozenAt) })}</span>
+        <span className="text-[12px] text-dim">{t("every minute-5 candidate, not the signals you get · graded at {h} h", { h: rec.gradedAfterHours })}</span>
+        <span className="ml-auto text-[12px] text-dim group-open:hidden">{t("Show")}</span>
+        <span className="ml-auto hidden text-[12px] text-dim group-open:inline">{t("Hide")}</span>
+      </summary>
+      <div className="border-t border-line p-4">
+      <p className="mb-3 max-w-[100ch] text-[12.5px] leading-[1.6] text-dim">{t("The frozen model scores every fresh pump.fun coin at minute five. These are all its candidates, before the minute-20 confirmation, so most of them never became a signal. Coins washed by a few wallets at minute five are left out.")}</p>
       {p.n > 0 && (
         <p className="mb-3 max-w-[100ch] text-[13px] leading-[1.6] text-fg-2">
           {t("{n} graded picks: {g} graduated, {x2} reached 2x, {x5} reached 5x and {x10} reached 10x from signal to peak. A random five-minute reading: {bg} graduated, {b2} reached 2x, {b10} reached 10x.", {
@@ -152,18 +160,19 @@ export function TrackRecord({ rec }: { rec: RadarRecord | null }) {
           ))}
         </div>
       )}
-      <p className="mt-3 text-[12px] leading-[1.55] text-dim">{t("Multiples are from signal to peak. The peak is the highest cap after the signal, not a price anyone sold at; most signals still fall.")}</p>
-      {rec.confirmed && <Confirmed c={rec.confirmed} />}
-    </Panel>
+      <p className="mt-3 text-[12px] leading-[1.55] text-dim">{t("Multiples are from minute five to peak. The peak is the highest cap after it, not a price anyone sold at; most candidates still fall.")}</p>
+      </div>
+    </details>
   );
 }
 
-/** The second record: the same graded picks through the minute-20 rule, from the minute-20 cap. */
-function Confirmed({ c }: { c: NonNullable<RadarRecord["confirmed"]> }) {
-  const big = c.top.slice(0, 3);
+/** The confirmed record: graded picks through the minute-20 rule, from the minute-20 cap, with the best few as small cards. */
+export function ConfirmedRecord({ rec }: { rec: RadarRecord | null }) {
+  const c = rec?.confirmed;
+  if (!c) return null;
+  const big = c.top.slice(0, 4);
   return (
-    <div className="mt-5 border-t border-line pt-4">
-      <h3 className="mb-2 text-[14px] font-medium tracking-[-0.02em] text-white">{t("Confirmed signals")}</h3>
+    <div className="border-b border-line p-3.5">
       {c.n > 0 ? (
         <p className="mb-3 max-w-[100ch] text-[13px] leading-[1.6] text-fg-2">
           {t("{n} confirmed picks, about {d} a day: {g} graduated, {x2} reached 2x, {x5} reached 5x and {x10} reached 10x from confirmation to peak. The same minute-20 rule applied to every graded pick since the freeze.", {
@@ -179,9 +188,18 @@ function Confirmed({ c }: { c: NonNullable<RadarRecord["confirmed"]> }) {
         <p className="py-3 text-[12.5px] text-faint">{t("No confirmed pick graded yet.")}</p>
       )}
       {big.length > 0 && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           {big.map((r) => (
-            <Big key={r.mint} r={r} from="from confirmation to peak" />
+            <a key={r.mint} href={`/xray?mint=${r.mint}`} className="flex min-w-0 flex-col gap-1 rounded-[8px] border border-line bg-night-raised/40 px-3 py-2.5 hover:border-line-2">
+              <span className="flex items-baseline gap-2">
+                <span className="truncate text-[13px] font-medium text-white">${r.symbol || r.mint.slice(0, 6)}</span>
+                <span className="ml-auto shrink-0 text-[11.5px] text-faint tabular-nums">{day(r.at)}</span>
+              </span>
+              <span className="text-[22px] font-semibold leading-none tracking-[-0.04em] text-white tabular-nums">{times(r.multiple)}</span>
+              <span className="truncate text-[11.5px] text-dim tabular-nums">
+                {sol(r.capAtSignal)} → {sol(r.peakCap)}
+              </span>
+            </a>
           ))}
         </div>
       )}
