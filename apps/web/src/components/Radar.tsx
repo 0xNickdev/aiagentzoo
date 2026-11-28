@@ -411,9 +411,6 @@ export function RadarLive() {
         </Panel>
       </div>
 
-      <p className="mt-3 max-w-[90ch] text-[12px] leading-[1.6] text-dim">
-        {t("How it works: at minute five a model frozen on 21 Nov scores every new pump.fun coin. At minute twenty the coin is checked again: it must be up at least 20% and the dev must not have sold half. Only coins that pass become signals. Most still fall later, so this is a watchlist, not advice.")}
-      </p>
     </Page>
   );
 }
