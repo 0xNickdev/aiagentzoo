@@ -7,6 +7,7 @@
  * their bag, and once it graduates, how its PumpSwap pool is doing.
  * Without a stream configured, nothing here runs and the agents fall back to the pump.fun HTTP API.
  */
+import { curvePrice, TradeRing, type TradeRow } from "./radar-trades.ts";
 import type { OddsInputs } from "./odds.ts";
 import type { Unit } from "./price.ts";
 import { type OperatorRecord, Operators } from "./operators.ts";
@@ -205,6 +206,8 @@ export interface DexRead {
 
 interface Tracked {
   mint: string;
+  /** A radar candidate's trades from minute five to twenty (radar-trades.ts); set only for candidates. */
+  ring?: TradeRing;
   /** The token it trades against when not SOL; its amounts below are then in that token, not SOL. */
   quote?: string | null;
   /** Launched in Mayhem Mode: two billion supply, and pump.fun's bot trades it for a day. */
@@ -957,6 +960,7 @@ export class PumpTape {
     }
     // The curve lines the zoo grades by are pump.fun's; another launchpad's curve is not read against them.
     if (ev.curveSol !== null && !t.quote && !t.venue) t.curveSol = ev.curveSol;
+    if (t.ring) t.ring.push(ev.ts - t.createdAt, ev.user, ev.isBuy, ev.sol, ev.tokens, t.curveSol !== null && !t.quote && !t.venue ? curvePrice(t.curveSol) : ev.tokens > 0 ? ev.sol / ev.tokens : 0);
   }
 
   /** The market cap this trade's price puts on the token, in SOL; dust trades say nothing about the price. */
@@ -1105,6 +1109,23 @@ export class PumpTape {
     return this.pools.get(pool) ?? null;
   }
 
+  /** Starts the per-trade record of a radar candidate (until takeTrades); cheap, only ~60 coins a day. */
+  watchTrades(mint: string): boolean {
+    const t = this.tokens.get(mint);
+    if (!t || t.quote) return false;
+    t.ring ??= new TradeRing();
+    return true;
+  }
+
+  /** A candidate's recorded trades, and the record stopped. Empty when it was never watched. */
+  takeTrades(mint: string): TradeRow[] {
+    const t = this.tokens.get(mint);
+    if (!t?.ring) return [];
+    const rows = t.ring.rows();
+    t.ring = undefined;
+    return rows;
+  }
+
   /** The first buyers still holding, biggest position first, from the trades the tape saw: candidates for a holders read. */
   /** One wallet in one coin: when it first bought, and whether it has sold out since. Null when the tape has no record of it. */
   buyerOf(mint: string, wallet: string): { at: number | null; soldOut: boolean; exitAt: number | null } | null {
@@ -1165,6 +1186,7 @@ export class PumpTape {
     this.noteBundle(t, ev.user, ev.tokens, ev.sol, ev.isBuy, slot);
     if (this.onFill && !t.quote && this.unit === "SOL") this.onFill(ev.user, t.mint, ev.sol, ev.isBuy, ev.ts || now);
     this.noteCap(t, ev.sol, ev.tokens, ev.ts);
+    if (t.ring && ev.tokens > 0) t.ring.push(ev.ts - t.createdAt, ev.user, ev.isBuy, ev.sol, ev.tokens, ev.sol / ev.tokens);
     // Trades on a side pool still count, but only the main pool says how much SOL is left.
     if (ev.pool === t.pool) {
       t.poolSol = ev.poolSol;

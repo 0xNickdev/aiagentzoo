@@ -10,6 +10,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import { RecordBuilder } from "./radar-record.ts";
 import { QualityReader } from "./wallet-quality.ts";
 import { type BuyerRow, ensureBuyers, pruneBuyers, writeBuyers } from "./radar-buyers.ts";
+import { ensureTrades, pruneTrades, type TradeRow, writeTrades } from "./radar-trades.ts";
 import { OPGRAPH, OperatorGraph, openOpGraphDb } from "./opgraph.ts";
 import { dirname, join } from "node:path";
 import { type PnlRows, SmartWallets, WalletLedger } from "./walletpnl.ts";
@@ -176,7 +177,11 @@ port.on("message", (m: BgIn) => {
       })();
       break;
     case "buyers":
-      buyerQueue.push(m);
+      buyerQueue.push({ kind: "buyers", ...m });
+      void writeBuyerQueue();
+      break;
+    case "trades":
+      buyerQueue.push({ kind: "trades", mint: m.mint, at: m.at, trades: m.rows });
       void writeBuyerQueue();
       break;
     case "stop":
@@ -247,7 +252,7 @@ if (ledger && smart) {
 }
 // The radar's slim buyer record: one short transaction per coin, a pause between, pruned past 14 days every hour.
 let quality: QualityReader | null = null;
-const buyerQueue: Array<{ mint: string; at: number; rows: BuyerRow[] }> = [];
+const buyerQueue: Array<{ kind: "buyers"; mint: string; at: number; rows: BuyerRow[] } | { kind: "trades"; mint: string; at: number; trades: TradeRow[] }> = [];
 let buyersWriting = false;
 let buyersReady = false;
 async function writeBuyerQueue(): Promise<void> {
@@ -256,11 +261,13 @@ async function writeBuyerQueue(): Promise<void> {
   try {
     if (!buyersReady) {
       await retry("radar buyers", () => ensureBuyers(db));
+      await retry("radar trades", () => ensureTrades(db));
       buyersReady = true;
     }
     while (buyerQueue.length && !stopped) {
       const b = buyerQueue.shift()!;
-      await retry("radar buyers", () => writeBuyers(db, b.mint, b.at, b.rows));
+      if (b.kind === "buyers") await retry("radar buyers", () => writeBuyers(db, b.mint, b.at, b.rows));
+      else await retry("radar trades", () => writeTrades(db, b.mint, b.at, b.trades));
       await sleep(pauseMs);
     }
   } catch (error) {
@@ -277,6 +284,8 @@ if (o.record) {
       try {
         const n = await retry("radar buyers prune", () => pruneBuyers(db));
         if (n) log(`radar buyers: pruned ${n} rows past 14 days`);
+        const k = await retry("radar trades prune", () => pruneTrades(db));
+        if (k) log(`radar trades: pruned ${k} rows past 14 days`);
       } catch (error) {
         log(`radar buyers not pruned: ${(error as Error).message}`);
       } finally {

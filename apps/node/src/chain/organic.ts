@@ -48,6 +48,8 @@ export interface OrganicInput {
   wallets?: { of: number; fresh: number; seasoned: number; bot?: number; botDay?: number } | null;
   /** Of the first 100 buyers, how many fall in the three most common buy-size buckets (one significant figure of SOL). */
   sizes?: { top3: number; of: number } | null;
+  /** Staircase features from minute 5 to 20 (radar-trades.ts): when they fired, the coin is tagged botted. */
+  stairs?: { fired: boolean; up: number; windows: number; top10Buys: number } | null;
 }
 
 /** The three most common buy sizes among buyers, by one significant figure of SOL. */
@@ -111,8 +113,12 @@ export function organicOf(x: OrganicInput): Organic | null {
   if (num(x.creatorFeesSol) && x.creatorFeesSol >= ORGANIC.feesGood) parts.push({ v: 1, w: 1, line: `creator fees ${s1(x.creatorFeesSol)} SOL` });
   const score = parts.reduce((a, p) => a + p.v, 0);
   const w = x.wallets;
-  if (w && w.of >= 10 && (w.bot ?? 0) / w.of >= ORGANIC.botShare) {
-    const lines = [`${w.bot} of the first ${w.of} buyers are bot wallets${w.botDay ? ` trading ${w.botDay}+ coins a day` : ""}`];
+  const stairLine = x.stairs?.fired ? `price climbed in ${x.stairs.up} near-identical steps from a few wallets` : null;
+  const botWallets = Boolean(w && w.of >= 10 && (w.bot ?? 0) / w.of >= ORGANIC.botShare);
+  if (botWallets || stairLine) {
+    const lines: string[] = [];
+    if (botWallets) lines.push(`${w!.bot} of the first ${w!.of} buyers are bot wallets${w!.botDay ? ` trading ${w!.botDay}+ coins a day` : ""}`);
+    if (stairLine) lines.unshift(stairLine);
     if (x.sizes && x.sizes.top3 / x.sizes.of >= ORGANIC.sizeTop3) lines.push(`buy sizes nearly identical: ${Math.round((x.sizes.top3 / x.sizes.of) * 100)}% of buyers in 3 sizes`);
     for (const p of parts) if (p.v === -1 && lines.length < 3) lines.push(p.line);
     return { tag: "botted", lines, score };

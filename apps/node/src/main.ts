@@ -29,6 +29,7 @@ import { writeMarks } from "./chain/marks.ts";
 import { markField } from "./chain/earlycalls.ts";
 import { curveCap, Radar } from "./chain/radar.ts";
 import { sizeBucketsOf } from "./chain/organic.ts";
+import { type Staircase, staircaseOf } from "./chain/radar-trades.ts";
 import { RadarV2, type V2Row } from "./chain/radar-v2.ts";
 import type { RadarRecord } from "./chain/radar-record.ts";
 import { earlyCallsAt, startCallers } from "./routes/calls.ts";
@@ -197,7 +198,16 @@ if (config.role === "north") {
         let held30: { held: number; of: number } | null = null;
         let chainAge: { fresh: number; known: number } | null = null;
         let sizes: { top3: number; of: number } | null = null;
+        let stairs: Staircase | null = null;
         if (row.min === 20 && radar.has(row.mint)) {
+          try {
+            // The per-trade record from minute 5: staircase features here, the rows to history.db in the worker.
+            const trades = tape.takeTrades(row.mint);
+            stairs = staircaseOf(trades);
+            if (trades.length) background?.send({ t: "trades", mint: row.mint, at: row.at, rows: trades });
+          } catch (error) {
+            console.log(`[${config.id}] radar trades not read: ${(error as Error).message}`);
+          }
           try {
             const first = tape.firstBuyersOf(row.mint, 100);
             const f30 = first.slice(0, 30);
@@ -218,10 +228,11 @@ if (config.role === "north") {
             console.log(`[${config.id}] radar buyers not read: ${(error as Error).message}`);
           }
         }
-        const sig = radar.consider(row, { ...info, held30, chainAge, sizes });
+        const sig = radar.consider(row, { ...info, held30, chainAge, sizes, stairs });
         // A new minute-5 candidate: its first 30 buyers' funders traced, at most 2k new wallets a day.
         if (sig && row.min === 5) {
           try {
+            tape.watchTrades(row.mint);
             const f30 = tape.firstBuyersOf(row.mint, 30);
             const created = tape.createdAtOf(row.mint) ?? row.createdAt;
             background?.send({ t: "quality?", mint: row.mint, buyers: f30.map((b) => ({ wallet: b.wallet, at: created + b.afterMs })) });

@@ -1,6 +1,7 @@
 import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from "node:fs";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { type Organic, organicOf } from "./organic.ts";
+import type { Staircase } from "./radar-trades.ts";
 import type { WalletQuality } from "./wallet-quality.ts";
 
 /**
@@ -254,6 +255,8 @@ export interface At20Extra {
   held30?: { held: number; of: number } | null;
   /** Of the first 30 buyers with a traced first transaction, how many made it under a day before buying. */
   chainAge?: { fresh: number; known: number } | null;
+  /** Staircase features of the trades from minute 5 to 20 (radar-trades.ts), for the botted label and the regrade. */
+  stairs?: Staircase | null;
 }
 
 export interface Signal {
@@ -545,13 +548,13 @@ export class Radar {
     let organic: Organic | null = null;
     if (live) {
       try {
-        organic = organicOf({ buyers: x.buyers ?? null, buys: x.buys ?? null, sells: x.sells ?? null, solIn: x.solIn ?? null, solOut: x.solOut, creatorFeesSol: x.creatorFeesSol, buys5: s.at5?.buys, sells5: s.at5?.sells, held30: extra.held30, wallets: s.wallets, sizes: extra.sizes });
+        organic = organicOf({ buyers: x.buyers ?? null, buys: x.buys ?? null, sells: x.sells ?? null, solIn: x.solIn ?? null, solOut: x.solOut, creatorFeesSol: x.creatorFeesSol, buys5: s.at5?.buys, sells5: s.at5?.sells, held30: extra.held30, wallets: s.wallets, sizes: extra.sizes, stairs: extra.stairs });
         if (s.wallets && extra.chainAge) s.wallets = { ...s.wallets, chainFresh: extra.chainAge.fresh, chainKnown: extra.chainAge.known };
       } catch {
         /* the stage stands without a label */
       }
     }
-    const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}) };
+    const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}), ...(extra.stairs ? { stairs: extra.stairs } : {}) };
     applyStage(s, line);
     this.append(line);
     return ok ? s : null;
@@ -679,6 +682,8 @@ export interface StageLine {
   organic?: Organic;
   /** The wallet-quality aggregates as they stood at minute twenty, for the regrade. */
   wallets?: Signal["wallets"];
+  /** Staircase features of minute 5 to 20 from the live reading (added 28 Nov), for the regrade. */
+  stairs?: Staircase;
 }
 
 function applyStage(s: Signal, l: StageLine) {

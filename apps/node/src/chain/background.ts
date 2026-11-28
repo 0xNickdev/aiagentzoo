@@ -2,6 +2,7 @@ import { Worker } from "node:worker_threads";
 import type { RadarRecord } from "./radar-record.ts";
 import type { Mark20 } from "./radar.ts";
 import type { BuyerRow } from "./radar-buyers.ts";
+import type { TradeRow } from "./radar-trades.ts";
 import type { WalletQuality } from "./wallet-quality.ts";
 import { PNL, type SmartWallets, WalletLedger } from "./walletpnl.ts";
 
@@ -43,6 +44,8 @@ export type BgIn =
   | { t: "score" }
   /** A radar candidate's first 100 buyers at minute twenty, for the slim buyer record. */
   | { t: "buyers"; mint: string; at: number; rows: BuyerRow[] }
+  /** A radar candidate's trades from minute five to twenty, for the per-trade record. */
+  | { t: "trades"; mint: string; at: number; rows: TradeRow[] }
   /** A new candidate's first 30 buyers (wallet, first buy ms), for the wallet-quality read from history. */
   | { t: "quality?"; mint: string; buyers: Array<{ wallet: string; at: number }> }
   | { t: "stop" };
