@@ -1,5 +1,6 @@
 /** Simplified Chinese, keyed by the English text. Crypto terms follow the Chinese meme-coin community's own usage. */
 export const ZH: Record<string, string> = {
+  "How it works: at minute five a model frozen on 21 Nov scores every new pump.fun coin. At minute twenty the coin is checked again: it must be up at least 20% and the dev must not have sold half. Only coins that pass become signals. Most still fall later, so this is a watchlist, not advice.": "工作原理：在第五分钟，一个 11 月 21 日冻结的模型给每个新的 pump.fun 币打分。第二十分钟再检查一次：币价至少上涨 20%，开发者没有卖出一半。只有通过的币才会成为信号。多数之后仍会下跌，所以这是观察名单，不是投资建议。",
   "best signal of the last 24 hours": "过去 24 小时最佳信号",
   "from confirmation to peak": "从确认到峰值",
   "A signal is confirmed at minute 20: the coin is up at least 20% since minute five and the dev has not sold half. About 20-30 a day.": "信号在第 20 分钟确认：币比第五分钟至少涨了 20%，且开发者没有卖掉一半。每天大约 20-30 个。",
