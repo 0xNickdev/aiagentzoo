@@ -117,21 +117,32 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     }
     const birth = found ? tape.birthOf(mint) : null;
     const born = birth && (birth.adopted || birth.mintCreatedAt) ? { birth } : {};
-    const within = <T>(p: Promise<T>, ms = 4_000) => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+    // Each slow part is timed into a Server-Timing header, so a slow x-ray says which read held it up.
+    const stages: string[] = [];
+    const t0 = Date.now();
+    const timed = <T>(name: string, p: Promise<T>): Promise<T> => {
+      const s = Date.now();
+      return p.finally(() => stages.push(`${name};dur=${Date.now() - s}`));
+    };
+    const within = <T>(p: Promise<T>, ms = 2_500) => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+    const timing = () => res.setHeader("server-timing", [...stages, `total;dur=${Date.now() - t0}`].join(", "));
     // Who holds it now and who paid for the creator cost RPC calls: holders only on request, never longer than four seconds.
     const pool = deep && found && holdersEnabled() ? tape.poolOf(mint) : null;
     // The biggest buyers' money traced back: a hand spread over wallets and minutes. Launches the tape holds.
-    const handP = deep && found ? handWithin(mint, tape.bigBuyersOf(mint), found.creator) : Promise.resolve(null);
+    const handP = deep && found ? timed("hand", handWithin(mint, tape.bigBuyersOf(mint), found.creator, 2_500)) : Promise.resolve(null);
+    // The launch bundle's funders, started beside the other reads instead of after them.
+    const launchBundle = found ? (memo && !found.bundle.length ? memo.bundle : found.bundle) : (past?.bundle ?? []);
+    const bundleP = xrayOf && (found || past) && launchBundle.length >= 2 ? within(timed("bundle", traceFunders(mint, launchBundle.map((b) => b.wallet)))) : Promise.resolve(null);
     // Creator fees still waiting in pump.fun's two vaults: pump.fun and PumpSwap coins, on an x-ray only. The vaults
     // are the creator's, across all of their coins.
     const feeCreator = found?.creator || past?.creator || "";
     const pumpCoin = found ? tape.venueOf(mint) === "pump.fun" : past ? !history?.venueOf(mint) : false;
     const [holders, , poolSol, unclaimed] = await Promise.all([
-      deep && (found || past) && holdersEnabled() ? within(holderReport(mint, fetch, Date.now(), found?.creator ?? past?.creator ?? null)) : Promise.resolve(undefined),
-      deep && found && found.creator && fundersEnabled() && !lineage.view(found.creator) ? within(lineage.trace(found.creator)) : Promise.resolve(null),
+      deep && (found || past) && holdersEnabled() ? within(timed("holders", holderReport(mint, fetch, Date.now(), found?.creator ?? past?.creator ?? null))) : Promise.resolve(undefined),
+      deep && found && found.creator && fundersEnabled() && !lineage.view(found.creator) ? within(timed("lineage", lineage.trace(found.creator))) : Promise.resolve(null),
       // The pool's SOL as it is now, not as the last trade the tape saw left it.
-      pool ? within(poolSolOf(pool)) : Promise.resolve(null),
-      deep && feeCreator && pumpCoin && holdersEnabled() ? within(unclaimedCreatorFees(feeCreator, solanaRpc)) : Promise.resolve(null),
+      pool ? within(timed("pool", poolSolOf(pool))) : Promise.resolve(null),
+      deep && feeCreator && pumpCoin && holdersEnabled() ? within(timed("fees", unclaimedCreatorFees(feeCreator, solanaRpc))) : Promise.resolve(null),
     ]);
     if (poolSol !== null && poolSol !== undefined) {
       tape.notePoolSol(mint, poolSol);
@@ -144,7 +155,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     }
     if (past) funding = (fundersEnabled() ? lineage.view(past.creator) : null) ?? (past.funder ? { creator: past.creator, funder: past.funder, funderIsHot: exchangeOf(past.funder) != null || launcherOf(past.funder) != null, funderLabel: exchangeOf(past.funder), funderService: launcherOf(past.funder), siblings: [], siblingLaunches48h: 0, siblingDumped48h: 0, tracedAt: past.recordedAt } : null);
     // Holders that could not be ranked (USDC has too many accounts) still leave the mint's rights to read.
-    const rights = deep && (found || past) && !holders ? await within(mintRights(mint)) : null;
+    const rights = deep && (found || past) && !holders ? await within(timed("rights", mintRights(mint))) : null;
     const linked = found || past ? socials.forMint(mint) : [];
     const check = checkToken(mint, found ?? past, { stream, chain, ...(deep && (found || past) ? { holders: holders ?? null } : {}), ...(rights ? { rights } : {}), hand: await handP, ...(funding !== undefined ? { lineage: funding } : {}), socials: linked, ...(opGraph && (found || past) ? { graph: opGraph.summary((found ?? past)!.creator) } : {}), ...(found ? { tool: tape.printOf(mint), toolShape: tape.shapeOf(mint), operator: tape.operatorOf(found.creator) } : {}) });
     if (unclaimed && check.facts) check.facts.creatorFees = { ...(check.facts.creatorFees ?? { total: 0, curve: 0, pool: 0 }), unclaimed: { ...unclaimed, perCreator: true } };
@@ -219,7 +230,8 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     const launchedAt = found?.createdAt ?? past?.createdAt;
     if (checkOf) return json(res, 200, { ...check, ...(launchedAt ? { createdAt: launchedAt } : {}), ...(image ? { image } : {}), ...memory, ...born, access: tier });
     if (past) {
-      const bundle = past.bundle.length >= 2 ? await within(traceFunders(mint, past.bundle.map((b) => b.wallet))) : null;
+      const bundle = await bundleP;
+      timing();
       return json(res, 200, {
         mint,
         chain,
@@ -243,8 +255,8 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
       return json(res, 404, { error: history ? `not a launch the stream saw (${where})` : `not a launch the stream saw in the last two days (${where})`, check });
     }
     // An adopted coin the long memory knew: its first wallets and launch bundle come from that record.
-    const launchBundle = memo && !found.bundle.length ? memo.bundle : found.bundle;
-    const bundle = launchBundle.length >= 2 ? await within(traceFunders(found.mint, launchBundle.map((b) => b.wallet))) : null;
+    const bundle = await bundleP;
+    timing();
     const earlyTagged = withCabal(tagAll(memo && !(tape.earlyOf(mint) ?? []).length ? memo.early : (tape.earlyOf(mint) ?? []), kept));
     return json(res, 200, {
       mint,
