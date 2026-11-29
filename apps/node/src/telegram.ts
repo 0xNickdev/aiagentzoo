@@ -268,7 +268,7 @@ const HELP_LINES = () => [
   T("/watch &lt;token&gt; · alert on dumps, drained pools, graduation, big buys (up to {n})", { n: WATCH_MAX }),
   T("/radar on · holders: runner radar signals, and a ping the moment a coin with no red flags turns"),
   T("/radar · the latest confirmed runner radar signals · /radar all adds the minute-five candidates"),
-  T("/link &lt;code&gt; · holders of {h}+ $ZOOAGENCY get alerts {m} minutes first", { h: HOLDER_MIN.toLocaleString("en-US"), m: HOLDER_HEAD_START_MS / 60_000 }),
+  T("/link &lt;code&gt; · holders of {h}+ $ZOOAGENCY: radar signals live (an hour early), /watch alerts {m} minutes first", { h: HOLDER_MIN.toLocaleString("en-US"), m: HOLDER_HEAD_START_MS / 60_000 }),
   "/unwatch &lt;token&gt; · /list",
   "/leaderboard · the contests: guest agents and the odds model on one honest scale",
   "/token · $ZOOAGENCY",
@@ -968,7 +968,7 @@ export function startTelegram(opts: TelegramOptions): () => void {
     await send(
       chat,
       holder
-        ? T("Linked. You hold {h}+ $ZOOAGENCY: alerts on tokens you /watch reach you {m} minutes before everyone else.", { h: HOLDER_MIN.toLocaleString("en-US"), m: HOLDER_HEAD_START_MS / 60_000 })
+        ? T("Linked. You hold {h}+ $ZOOAGENCY: runner radar signals live (everyone else gets them an hour late, turn them on with /radar on), and alerts on tokens you /watch {m} minutes before everyone else.", { h: HOLDER_MIN.toLocaleString("en-US"), m: HOLDER_HEAD_START_MS / 60_000 })
         : T("Linked, but this wallet holds less than {h} $ZOOAGENCY, so alerts arrive with everyone else's. Top up and they come first, no need to link again.", { h: HOLDER_MIN.toLocaleString("en-US") }),
     );
   };
