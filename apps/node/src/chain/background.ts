@@ -29,6 +29,9 @@ export interface BgOptions {
   /** Tokens per graph transaction, and the pause between transactions. */
   txTokens?: number;
   pauseMs?: number;
+  /** Rows per history.db write transaction in the worker, and the gap after each (main gets the lock in the gap). */
+  historyRows?: number;
+  historyGapMs?: number;
   graphFirstMs?: number;
   graphEveryMs?: number;
   scoreFirstMs?: number;

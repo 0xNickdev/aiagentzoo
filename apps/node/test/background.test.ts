@@ -132,3 +132,62 @@ test("the worker keeps building while the main thread writes the same store", as
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the worker's startup writes never lock out the main thread's history writes (busy_timeout 1000)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "zoo-bg-"));
+  const store = new HistoryStore(join(dir, "history.db"));
+  try {
+    const now = Date.now();
+    // A backlog to prune (pairs past 90 days) and the first flush after a restart (the catch-up's fills).
+    new WalletLedger(store.db);
+    const put = store.db.prepare("INSERT INTO wallet_pnl (wallet, mint, sol_in, sol_out, first_ts, last_ts) VALUES (?, ?, 1, 0, ?, ?)");
+    store.db.exec("BEGIN");
+    for (let i = 0; i < 30_000; i++) put.run(`old${i}`, "m", now - 100 * 86_400_000, now - 100 * 86_400_000);
+    store.db.exec("COMMIT");
+    const ledger = new WalletLedger(null);
+    for (let i = 0; i < 60_000; i++) ledger.fill(`w${i % 6000}`, `m${i}`, 0.5, true, now - 1000);
+    store.db.exec("PRAGMA busy_timeout = 1000; CREATE TABLE IF NOT EXISTS beat (at INTEGER)");
+    const beat = store.db.prepare("INSERT INTO beat (at) VALUES (?)");
+    const msgs: BgOut[] = [];
+    const bg = startBackground(
+      { dbPath: join(dir, "history.db"), opgraph: false, pnl: true, smartFile: join(dir, "smart.json"), scoreFirstMs: 3_600_000 },
+      { ledger, smart: new SmartWallets(join(dir, "smart.json")), onMessage: (m) => msgs.push(m), flushMs: 3_600_000 },
+    );
+    await waitFor(msgs, (m) => m.t === "ready");
+    const errors: string[] = [];
+    let writes = 0;
+    let slowest = 0;
+    let beating = true;
+    const pulse = (async () => {
+      while (beating) {
+        const t = performance.now();
+        try {
+          store.db.exec("BEGIN IMMEDIATE");
+          beat.run(Date.now());
+          store.db.exec("COMMIT");
+          writes++;
+        } catch (error) {
+          errors.push((error as Error).message);
+          try { store.db.exec("ROLLBACK"); } catch { /* none open */ }
+        }
+        slowest = Math.max(slowest, performance.now() - t);
+        await new Promise((r) => setTimeout(r, 3));
+      }
+    })();
+    bg.flush();
+    bg.send({ t: "score" });
+    await waitFor(msgs, (m) => m.t === "smart", 120_000);
+    const count = () => (store.db.prepare("SELECT count(*) AS n FROM wallet_pnl").get() as { n: number }).n;
+    for (let i = 0; i < 1500 && count() < 60_000; i++) await new Promise((r) => setTimeout(r, 20));
+    beating = false;
+    await pulse;
+    await bg.stop();
+    assert.deepEqual(errors, []);
+    assert.equal(count(), 60_000, "the backlog pruned, the flush written");
+    assert.ok(writes > 500, `main kept writing (${writes} writes, slowest ${Math.round(slowest)} ms)`);
+    assert.ok(slowest < 1000, `slowest main write ${Math.round(slowest)} ms`);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

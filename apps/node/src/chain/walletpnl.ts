@@ -114,8 +114,9 @@ export class WalletLedger {
         sum(sol_out > 0) AS sold, sum(sol_out > sol_in) AS wins, max(last_ts) AS last
         FROM wallet_pnl WHERE wallet > ? GROUP BY wallet ORDER BY wallet LIMIT ?`),
       // Deletes go a few thousand rows at a time so no one statement holds the write lock for long.
-      old: db.prepare("DELETE FROM wallet_pnl WHERE (wallet, mint) IN (SELECT wallet, mint FROM wallet_pnl WHERE last_ts < ? LIMIT 5000)"),
-      dust: db.prepare("DELETE FROM wallet_pnl WHERE (wallet, mint) IN (SELECT wallet, mint FROM wallet_pnl WHERE last_ts < ? AND sol_in + sol_out < ? LIMIT 5000)"),
+      old: db.prepare("DELETE FROM wallet_pnl WHERE (wallet, mint) IN (SELECT wallet, mint FROM wallet_pnl WHERE last_ts < ? LIMIT ?)"),
+      dust: db.prepare("DELETE FROM wallet_pnl WHERE (wallet, mint) IN (SELECT wallet, mint FROM wallet_pnl WHERE last_ts < ? AND sol_in + sol_out < ? LIMIT ?)"),
+      cap: db.prepare("DELETE FROM wallet_pnl WHERE (wallet, mint) IN (SELECT wallet, mint FROM wallet_pnl WHERE last_ts <= ? LIMIT ?)"),
       count: db.prepare("SELECT count(*) AS n FROM wallet_pnl"),
     };
   }
@@ -188,22 +189,34 @@ export class WalletLedger {
     return rows ? this.writeRows(rows) : 0;
   }
 
-  prune(now = Date.now(), maxRows: number = PNL.maxRows): { old: number; dust: number; capped: number } {
-    const drain = (st: StatementSync, ...args: number[]) => {
+  /**
+   * Drops old, dust and over-the-cap pairs, `chunk` rows per statement (each its own short transaction), awaiting
+   * `pause` between statements so another connection's writes get the lock in between.
+   */
+  async prune(
+    now = Date.now(),
+    maxRows: number = PNL.maxRows,
+    opts: { chunk?: number; pause?: () => Promise<void> } = {},
+  ): Promise<{ old: number; dust: number; capped: number }> {
+    const chunk = opts.chunk ?? 500;
+    const pause = opts.pause ?? (() => Promise.resolve());
+    const drain = async (st: StatementSync, limit: number, ...args: number[]) => {
       let n = 0;
-      for (;;) {
-        const c = Number(st.run(...args).changes);
+      while (n < limit) {
+        const c = Number(st.run(...args, Math.min(chunk, limit - n)).changes);
         n += c;
-        if (c < 5000) return n;
+        if (c < chunk) break;
+        await pause();
       }
+      return n;
     };
-    const old = drain(this.s.old!, now - PNL.keepMs);
-    const dust = drain(this.s.dust!, now - PNL.dustAfterMs, PNL.dustSol);
+    const old = await drain(this.s.old!, Infinity, now - PNL.keepMs);
+    const dust = await drain(this.s.dust!, Infinity, now - PNL.dustAfterMs, PNL.dustSol);
     let capped = 0;
     const over = this.rows() - maxRows;
     if (over > 0) {
       const cut = this.db!.prepare("SELECT last_ts FROM wallet_pnl ORDER BY last_ts LIMIT 1 OFFSET ?").get(over - 1) as { last_ts: number } | undefined;
-      if (cut) capped = Number(this.db!.prepare("DELETE FROM wallet_pnl WHERE last_ts <= ?").run(cut.last_ts).changes);
+      if (cut) capped = await drain(this.s.cap!, over, cut.last_ts);
     }
     return { old, dust, capped };
   }

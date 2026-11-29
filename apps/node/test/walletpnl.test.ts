@@ -54,7 +54,7 @@ test("scoring: realized PnL with recency decay, minimum coins sold, operators ou
   assert.deepEqual(s.excluded, { operators: 1, linked: 1 });
 });
 
-test("prune drops pairs past 90 days, two-day-old dust and rows over the cap", () => {
+test("prune drops pairs past 90 days, two-day-old dust and rows over the cap", async () => {
   const db = new DatabaseSync(":memory:");
   const l = new WalletLedger(db);
   const now = Date.now();
@@ -64,10 +64,10 @@ test("prune drops pairs past 90 days, two-day-old dust and rows over the cap", (
   l.fill("a", "keep2", 1, true, now - 2 * DAY);
   l.fill("a", "keep3", 1, true, now - 1);
   l.flush();
-  assert.deepEqual(l.prune(now), { old: 1, dust: 1, capped: 0 });
+  assert.deepEqual(await l.prune(now), { old: 1, dust: 1, capped: 0 });
   assert.equal(l.rows(), 3);
   // Over the cap: the least recently traded go first.
-  assert.equal(l.prune(now, 2).capped, 1);
+  assert.equal((await l.prune(now, 2)).capped, 1);
   assert.equal(db.prepare("SELECT count(*) AS n FROM wallet_pnl WHERE mint = 'keep2'").get()!.n, 0);
 });
 

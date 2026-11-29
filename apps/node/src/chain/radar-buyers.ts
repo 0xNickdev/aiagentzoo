@@ -51,11 +51,11 @@ export function writeBuyers(db: DatabaseSync, mint: string, at: number, rows: Bu
 }
 
 /** Drops rows older than the keep, a chunk per transaction; returns how many went. */
-export function pruneBuyers(db: DatabaseSync, now = Date.now(), chunk = 5_000): number {
+export function pruneBuyers(db: DatabaseSync, now = Date.now(), chunk = 5_000, passes = Infinity): number {
   const pick = db.prepare("SELECT mint, wallet FROM radar_buyers WHERE at < ? LIMIT ?");
   const del = db.prepare("DELETE FROM radar_buyers WHERE mint=? AND wallet=?");
   let n = 0;
-  for (;;) {
+  for (let pass = 0; pass < passes; pass++) {
     const rows = pick.all(now - BUYERS_KEEP_MS, chunk) as Array<{ mint: string; wallet: string }>;
     if (!rows.length) return n;
     db.exec("BEGIN IMMEDIATE");
@@ -69,4 +69,5 @@ export function pruneBuyers(db: DatabaseSync, now = Date.now(), chunk = 5_000): 
     n += rows.length;
     if (rows.length < chunk) return n;
   }
+  return n;
 }

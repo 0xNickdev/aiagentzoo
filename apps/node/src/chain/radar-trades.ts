@@ -223,11 +223,11 @@ export function writeTrades(db: DatabaseSync, mint: string, at: number, rows: Tr
 }
 
 /** Drops rows older than the keep, a chunk per transaction; returns how many went. */
-export function pruneTrades(db: DatabaseSync, now = Date.now(), chunk = 5_000): number {
+export function pruneTrades(db: DatabaseSync, now = Date.now(), chunk = 5_000, passes = Infinity): number {
   const pick = db.prepare("SELECT mint, i FROM radar_trades WHERE at < ? LIMIT ?");
   const del = db.prepare("DELETE FROM radar_trades WHERE mint=? AND i=?");
   let n = 0;
-  for (;;) {
+  for (let pass = 0; pass < passes; pass++) {
     const rows = pick.all(now - TRADES_KEEP_MS, chunk) as Array<{ mint: string; i: number }>;
     if (!rows.length) return n;
     db.exec("BEGIN IMMEDIATE");
@@ -241,6 +241,7 @@ export function pruneTrades(db: DatabaseSync, now = Date.now(), chunk = 5_000): 
     n += rows.length;
     if (rows.length < chunk) return n;
   }
+  return n;
 }
 
 /**

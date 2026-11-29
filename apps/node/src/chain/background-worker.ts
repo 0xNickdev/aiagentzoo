@@ -61,6 +61,11 @@ const smart = o.pnl && o.smartFile ? new SmartWallets(o.smartFile) : null;
 
 const tx = o.txTokens ?? 250;
 const pauseMs = o.pauseMs ?? 5;
+// history.db is shared with the main thread, whose busy handler sleeps up to 100 ms between tries: the worker writes
+// at most HISTORY_ROWS rows per transaction and then stays off the lock longer than that, so main always gets in.
+const HISTORY_ROWS = o.historyRows ?? 500;
+const historyGapMs = o.historyGapMs ?? 120;
+const historyGap = () => sleep(historyGapMs);
 let stopped = false;
 
 /** Reads every settled token not read yet, a short transaction at a time. */
@@ -100,9 +105,9 @@ async function writePnl(): Promise<void> {
   try {
     while (queue.length) {
       const rows = queue.shift()!;
-      for (let i = 0; i < rows.keys.length; i += 5_000) {
-        await retry("wallet ledger", () => ledger.writeRows(rows, i, Math.min(rows.keys.length, i + 5_000)));
-        await sleep(pauseMs);
+      for (let i = 0; i < rows.keys.length; i += HISTORY_ROWS) {
+        await retry("wallet ledger", () => ledger.writeRows(rows, i, Math.min(rows.keys.length, i + HISTORY_ROWS)));
+        await historyGap();
       }
     }
   } catch (error) {
@@ -126,7 +131,7 @@ async function score(): Promise<void> {
   if (!ledger || !smart || scoring) return;
   scoring = true;
   try {
-    const p = await retry("wallet ledger prune", () => ledger.prune());
+    const p = await ledger.prune(Date.now(), undefined, { chunk: HISTORY_ROWS, pause: historyGap });
     const list = await ledger.score(Date.now(), { isOperator: (w) => graph?.idOf(w) != null, clustersOf });
     smart.set(list);
     post({ t: "smart", wallets: list.wallets.length });
@@ -268,7 +273,7 @@ async function writeBuyerQueue(): Promise<void> {
       const b = buyerQueue.shift()!;
       if (b.kind === "buyers") await retry("radar buyers", () => writeBuyers(db, b.mint, b.at, b.rows));
       else await retry("radar trades", () => writeTrades(db, b.mint, b.at, b.trades));
-      await sleep(pauseMs);
+      await historyGap();
     }
   } catch (error) {
     log(`radar buyers not written: ${(error as Error).message}`);
@@ -282,9 +287,19 @@ if (o.record) {
       if (!buyersReady || buyersWriting || stopped) return;
       buyersWriting = true;
       try {
-        const n = await retry("radar buyers prune", () => pruneBuyers(db));
+        // One small chunk per transaction, a gap between, so a big first prune never starves the main thread.
+        const chunked = async (what: string, f: () => number) => {
+          let n = 0;
+          for (;;) {
+            const c = await retry(what, f);
+            n += c;
+            if (c < HISTORY_ROWS || stopped) return n;
+            await historyGap();
+          }
+        };
+        const n = await chunked("radar buyers prune", () => pruneBuyers(db, Date.now(), HISTORY_ROWS, 1));
         if (n) log(`radar buyers: pruned ${n} rows past 14 days`);
-        const k = await retry("radar trades prune", () => pruneTrades(db));
+        const k = await chunked("radar trades prune", () => pruneTrades(db, Date.now(), HISTORY_ROWS, 1));
         if (k) log(`radar trades: pruned ${k} rows past 14 days`);
       } catch (error) {
         log(`radar buyers not pruned: ${(error as Error).message}`);
