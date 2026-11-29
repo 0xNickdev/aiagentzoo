@@ -59,6 +59,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
   const xrayOf = ROUTE.xray.exec(path);
   if (req.method === "GET" && (checkOf || xrayOf)) {
     const mint = norm((checkOf ?? xrayOf)![1]!);
+    const tReq = Date.now();
     // Solana only since 2026-11-20: a 0x address never reaches here (goneRoutes answers it 410).
     const chain = "solana" as const;
     // A tape with nothing on it and nothing heard reads no chain; a restored one answers while its stream reconnects.
@@ -118,8 +119,9 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     const birth = found ? tape.birthOf(mint) : null;
     const born = birth && (birth.adopted || birth.mintCreatedAt) ? { birth } : {};
     // Each slow part is timed into a Server-Timing header, so a slow x-ray says which read held it up.
-    const stages: string[] = [];
     const t0 = Date.now();
+    const stages: string[] = [`before;dur=${t0 - tReq}`];
+    const mark = (name: string, since: number) => stages.push(`${name};dur=${Date.now() - since}`);
     const timed = <T>(name: string, p: Promise<T>): Promise<T> => {
       const s = Date.now();
       return p.finally(() => stages.push(`${name};dur=${Date.now() - s}`));
@@ -148,6 +150,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
       tape.notePoolSol(mint, poolSol);
       found = tape.token(mint);
     }
+    const tSync = Date.now();
     let funding: LineageView | null | undefined;
     if (found && found.creator && fundersEnabled()) {
       funding = lineage.view(found.creator);
@@ -156,8 +159,17 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     if (past) funding = (fundersEnabled() ? lineage.view(past.creator) : null) ?? (past.funder ? { creator: past.creator, funder: past.funder, funderIsHot: exchangeOf(past.funder) != null || launcherOf(past.funder) != null, funderLabel: exchangeOf(past.funder), funderService: launcherOf(past.funder), siblings: [], siblingLaunches48h: 0, siblingDumped48h: 0, tracedAt: past.recordedAt } : null);
     // Holders that could not be ranked (USDC has too many accounts) still leave the mint's rights to read.
     const rights = deep && (found || past) && !holders ? await within(timed("rights", mintRights(mint))) : null;
+    mark("lineage-view", tSync);
+    const tSoc = Date.now();
     const linked = found || past ? socials.forMint(mint) : [];
-    const check = checkToken(mint, found ?? past, { stream, chain, ...(deep && (found || past) ? { holders: holders ?? null } : {}), ...(rights ? { rights } : {}), hand: await handP, ...(funding !== undefined ? { lineage: funding } : {}), socials: linked, ...(opGraph && (found || past) ? { graph: opGraph.summary((found ?? past)!.creator) } : {}), ...(found ? { tool: tape.printOf(mint), toolShape: tape.shapeOf(mint), operator: tape.operatorOf(found.creator) } : {}) });
+    mark("socials", tSoc);
+    const tGraph = Date.now();
+    const graph = opGraph && (found || past) ? opGraph.summary((found ?? past)!.creator) : undefined;
+    mark("graph", tGraph);
+    const tCheck = Date.now();
+    const check = checkToken(mint, found ?? past, { stream, chain, ...(deep && (found || past) ? { holders: holders ?? null } : {}), ...(rights ? { rights } : {}), hand: await handP, ...(funding !== undefined ? { lineage: funding } : {}), socials: linked, ...(graph !== undefined ? { graph } : {}), ...(found ? { tool: tape.printOf(mint), toolShape: tape.shapeOf(mint), operator: tape.operatorOf(found.creator) } : {}) });
+    mark("check", tCheck);
+    const tOdds = Date.now();
     if (unclaimed && check.facts) check.facts.creatorFees = { ...(check.facts.creatorFees ?? { total: 0, curve: 0, pool: 0 }), unclaimed: { ...unclaimed, perCreator: true } };
     // The odds the first five minutes give, for pump.fun launches the tape still holds.
     if (found) {
@@ -174,6 +186,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
         if (runs) check.notes.unshift(runs);
       }
     }
+    mark("odds", tOdds);
     if (birth?.mintCreatedAt) check.notes.unshift(`coin created ${dayOf(birth.mintCreatedAt)}, pool opened ${dayOf(birth.poolOpenedAt)}`);
     if (birth?.adopted && birth.adoptedAt) check.notes.unshift(`launched before we watched: read live since ${dayOf(birth.adoptedAt)}, trades before that are the last ones read back from the chain`);
     res.setHeader("cache-control", "no-store");
