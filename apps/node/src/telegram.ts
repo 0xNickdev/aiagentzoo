@@ -1,3 +1,4 @@
+import { EXIT_GUIDE } from "./chain/radar.ts";
 import { solUsd } from "./chain/price.ts";
 import type { Claims } from "./claims/claims.ts";
 import { CURVE_ALIVE_SOL } from "./agents/judgement.ts";
@@ -95,6 +96,10 @@ export interface RadarSignal {
   outcome?: { peakX: number; graduated: boolean };
   /** The organic label from the minute-20 reading (a label, nothing hidden by it). */
   organic?: { tag: "organic" | "mixed" | "pumped" | "botted"; lines: string[] };
+  /** Exit size at the confirmation, under 5% price impact. */
+  exit?: { sol: number; usd: number | null };
+  /** Hard stops that rejected it. */
+  stops?: Array<{ key: string; line: string }>;
 }
 interface RadarStats {
   days: number;
@@ -130,6 +135,9 @@ export function runnerAlert(s: RadarSignal): string {
     up ? `${capLine(s.capAtSignal, true)} · ${up}` : capLine(s.capAtSignal, confirmed),
     ...s.reasons.slice(0, 3).map((r) => `• ${esc(TC(dollarReason(r)))}`),
     ...(s.organic ? [`<b>${T(ORGANIC_TAG[s.organic.tag])}</b>`, ...s.organic.lines.slice(0, 3).map((r) => `• ${esc(TC(r))}`)] : []),
+    ...(confirmed ? [`${T("Exit guide")}: ${esc(T(EXIT_GUIDE))}`] : []),
+    ...(confirmed && s.exit ? [s.exit.usd != null ? T("You could sell about {sol} SOL (${usd}) with under 5% price impact now", { sol: s.exit.sol, usd: s.exit.usd.toLocaleString("en-US") }) : T("You could sell about {sol} SOL with under 5% price impact now", { sol: s.exit.sol })] : []),
+    ...(s.stops?.length ? [`<b>${T("Rejected")}</b>`, ...s.stops.map((x) => `• ${esc(TC(x.line))}`)] : []),
     `<code>${s.mint}</code>`,
     T("<i>Not a call to buy. Most coins still die.</i>"),
   ].join("\n");

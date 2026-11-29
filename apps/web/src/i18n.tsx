@@ -114,6 +114,15 @@ const TIE_ZH: Record<string, string> = { "same funder": "同一个资助者", "S
  * after graduation", the judges' rule flags. Known patterns are translated; anything else passes through.
  */
 const CHAIN: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
+  [/^launch bundles still hold (\d+)%$/, (m) => `开盘捆绑仍持有 ${m[1]}%`],
+  [/^bump bot activity: (\d+) tiny buy-sell pairs from (\d+) wallets?$/, (m) => `刷量机器人：${m[2]} 个钱包做了 ${m[1]} 对小额买卖`],
+  [/^freeze authority not revoked: one wallet can freeze holders$/, () => "冻结权限未放弃：一个钱包可以冻结持有人"],
+  [/^mint authority not revoked: one wallet can mint more$/, () => "增发权限未放弃：一个钱包可以继续增发"],
+  [/^top 10 holders hold (\d+)%$/, (m) => `前 10 大持有人持有 ${m[1]}%`],
+  [/^dev holds (\d+)% of supply$/, (m) => `开发者持有 ${m[1]}% 的供应量`],
+  [/^bundlers hold (\d+)% of supply$/, (m) => `捆绑者持有 ${m[1]}% 的供应量`],
+  [/^(\d+)% of supply sent to wallets that never bought it$/, (m) => `${m[1]}% 的供应量转给了从未买入的钱包`],
+  [/^only ([\d.]+)x at minute (10|15), under 1\.2x$/, (m) => `第 ${m[2]} 分钟只有 ${m[1]} 倍，低于 1.2 倍`],
   [/^(\d+) wallets have bought in: with a crowd like that, .*$/, (m) => `已有 ${m[1]} 个钱包买入：人这么多时，开发者卖出、砸盘记录、捆绑和开发者自己的狙击钱包是大多数发币的常态，所以这里只是警告，不决定结论`],
   [/^this dev sells early, yet (\d+)% of their last (\d+) launches went past \$20K(?: \(usual peak (\$[\d.]+[KM])\))?: .*$/, (m) => `这个开发者习惯早卖，但他最近 ${m[2]} 次发币中有 ${m[1]}% 涨过 $20K${m[3] ? `（通常峰值 ${m[3]}）` : ""}：快速卖出是他的套路，风险在于能否及时离场，而不是跑路`],
   [/^creator sold (\d+)% after (\d+)(s| min| h)$/, (m) => `开发者 ${m[2]}${m[3] === "s" ? " 秒" : m[3] === " h" ? " 小时" : " 分钟"}后卖出 ${m[1]}%`],

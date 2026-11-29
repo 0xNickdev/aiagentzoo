@@ -29,7 +29,10 @@ import { writeMarks } from "./chain/marks.ts";
 import { markField } from "./chain/earlycalls.ts";
 import { curveCap, Radar } from "./chain/radar.ts";
 import { sizeBucketsOf } from "./chain/organic.ts";
-import { type Staircase, staircaseOf } from "./chain/radar-trades.ts";
+import { bumpsOf, capAtMs, type Staircase, staircaseOf } from "./chain/radar-trades.ts";
+import { holderReport, holdersEnabled } from "./chain/holders.ts";
+import { solUsd } from "./chain/price.ts";
+import { type HardFacts, transferShareOf } from "./chain/radar.ts";
 import { RadarV2, type V2Row } from "./chain/radar-v2.ts";
 import type { RadarRecord } from "./chain/radar-record.ts";
 import { earlyCallsAt, startCallers } from "./routes/calls.ts";
@@ -199,11 +202,18 @@ if (config.role === "north") {
         let chainAge: { fresh: number; known: number } | null = null;
         let sizes: { top3: number; of: number } | null = null;
         let stairs: Staircase | null = null;
-        if (row.min === 20 && radar.has(row.mint)) {
+        let caps: { cap10: number | null; cap15: number | null } | null = null;
+        let bumps: { pairs: number; wallets: number } | null = null;
+        const due20 = row.min === 20 && radar.has(row.mint);
+        if (due20) {
           try {
             // The per-trade record from minute 5: staircase features here, the rows to history.db in the worker.
             const trades = tape.takeTrades(row.mint);
             stairs = staircaseOf(trades);
+            if (trades.length) {
+              caps = { cap10: capAtMs(trades, 10 * 60_000), cap15: capAtMs(trades, 15 * 60_000) };
+              bumps = bumpsOf(trades);
+            }
             if (trades.length) background?.send({ t: "trades", mint: row.mint, at: row.at, rows: trades });
           } catch (error) {
             console.log(`[${config.id}] radar trades not read: ${(error as Error).message}`);
@@ -228,7 +238,22 @@ if (config.role === "north") {
             console.log(`[${config.id}] radar buyers not read: ${(error as Error).message}`);
           }
         }
-        const sig = radar.consider(row, { ...info, held30, chainAge, sizes, stairs });
+        const extra = { ...info, held30, chainAge, sizes, stairs, caps, bumps, solUsd: solUsd() };
+        let sig: ReturnType<typeof radar.consider> = null;
+        if (due20 && holdersEnabled()) {
+          // The hard stops read holders and rights first (a few RPC calls, ~60 candidates a day); then the stage.
+          const r = radar;
+          const { net, creator } = tape.netTokensOf(row.mint);
+          holderReport(row.mint, fetch, Date.now(), creator)
+            .catch(() => null)
+            .then((h) => {
+              const hard: HardFacts | null = h
+                ? { rights: h.rights ?? null, top10Share: h.top10Share, devShare: h.creatorShare, transferShare: h.wallets && h.supply ? transferShareOf(h.wallets, net, h.supply, creator) : null }
+                : null;
+              r.consider(row, { ...extra, hard });
+            })
+            .catch((error) => console.log(`[${config.id}] radar stage not read: ${(error as Error).message}`));
+        } else sig = radar.consider(row, extra);
         // A new minute-5 candidate: its first 30 buyers' funders traced, at most 2k new wallets a day.
         if (sig && row.min === 5) {
           try {

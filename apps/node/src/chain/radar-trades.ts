@@ -242,3 +242,42 @@ export function pruneTrades(db: DatabaseSync, now = Date.now(), chunk = 5_000): 
     if (rows.length < chunk) return n;
   }
 }
+
+/**
+ * The cap in SOL at `ms` after launch from the recorded trades: the price after the last trade at or before then,
+ * times the 1B supply. Null when nothing traded in the record by then (the record starts at minute five).
+ */
+export function capAtMs(all: TradeRow[], ms: number): number | null {
+  let best: TradeRow | null = null;
+  for (const t of all) if (t.price > 0 && t.ms <= ms && (!best || t.ms >= best.ms)) best = t;
+  return best ? Math.round(best.price * 1e9 * 10) / 10 : null;
+}
+
+/** A bump: a tiny buy and a sell by the same wallet within this long and under this much SOL each. */
+export const BUMP = { gapMs: 2_000, maxSol: 0.05 } as const;
+
+/**
+ * Bump-bot activity: tiny buy and sell pairs by the same wallet a moment apart (the record has no slots, so
+ * within two seconds stands in for the same slot). Bumps keep a coin on the front page; they move no price.
+ */
+export function bumpsOf(all: TradeRow[]): { pairs: number; wallets: number } {
+  const by = new Map<string, TradeRow[]>();
+  for (const t of all) if (t.sol > 0 && t.sol <= BUMP.maxSol) by.set(t.wallet, [...(by.get(t.wallet) ?? []), t]);
+  let pairs = 0;
+  let wallets = 0;
+  for (const xs of by.values()) {
+    xs.sort((a, b) => a.ms - b.ms);
+    let n = 0;
+    for (let i = 1; i < xs.length; i++) {
+      const a = xs[i - 1]!;
+      const b = xs[i]!;
+      if (a.buy !== b.buy && b.ms - a.ms <= BUMP.gapMs) {
+        n++;
+        i++;
+      }
+    }
+    pairs += n;
+    if (n) wallets++;
+  }
+  return { pairs, wallets };
+}

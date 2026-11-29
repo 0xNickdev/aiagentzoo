@@ -1134,6 +1134,15 @@ export class PumpTape {
     return { at: b.at ?? null, soldOut: b.exitAt !== undefined, exitAt: b.exitAt ?? null };
   }
 
+  /** Every buyer's tokens bought less sold on the tape, and the creator: for the radar's transfer stop. */
+  netTokensOf(mint: string): { net: Map<string, number>; creator: string | null } {
+    const t = this.tokens.get(mint);
+    const net = new Map<string, number>();
+    if (!t) return { net, creator: null };
+    for (const [wallet, b] of t.buyers) net.set(wallet, (b.tok ?? 0) - (b.sold ?? 0));
+    return { net, creator: t.creator ?? null };
+  }
+
   /**
    * The first buyers by their first buy, the creator left out: wallet, ms after launch, SOL in, tokens bought, and
    * whether they still hold. For the radar's slim buyer record and its first-30-holding count.

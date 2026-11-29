@@ -36,7 +36,28 @@ interface Signal {
   outcome?: { peakCap: number; peakX: number; graduated: boolean };
   /** The organic label from the minute-20 reading: a label only, nothing is hidden by it. */
   organic?: { tag: "organic" | "mixed" | "pumped" | "botted"; lines: string[] };
+  /** The hard stops that rejected it at minute 20. */
+  stops?: Array<{ key: string; line: string }>;
+  /** Exit size at the confirmation: sellable under 5% price impact. */
+  exit?: { sol: number; usd: number | null };
 }
+
+/** Exit guidance from the record (median peak 1.6x, most fall after): guidance, not advice. */
+const EXIT_GUIDE = "take part at 2x from confirmation, the rest within 60 minutes or at a 50% drawdown from the peak";
+/** The stops that rejected a coin, or the exit guidance on a confirmed one. */
+const StopsExit = ({ s }: { s: Signal }) =>
+  s.stops?.length ? (
+    <div className="mt-1.5 text-[12px]">
+      <span className="text-faint">{t("Rejected")}: </span>
+      <span className="text-dim">{s.stops.map((x) => tChain(x.line)).join(" · ")}</span>
+    </div>
+  ) : s.stage === "confirmed" ? (
+    <div className="mt-1.5 text-[12px] text-dim">
+      <span className="text-faint">{t("Exit guide")}: </span>
+      {t(EXIT_GUIDE)}
+      {s.exit ? <span>. {s.exit.usd != null ? t("You could sell about {sol} SOL (${usd}) with under 5% price impact at confirmation", { sol: s.exit.sol, usd: s.exit.usd.toLocaleString("en-US") }) : t("You could sell about {sol} SOL with under 5% price impact at confirmation", { sol: s.exit.sol })}</span> : null}
+    </div>
+  ) : null;
 /** When a signal counts as fired: its confirmation, or minute five for a candidate. */
 const when = (s: Signal) => s.confirmedAt ?? s.at;
 interface Tally {
@@ -462,6 +483,13 @@ const OrganicLines = ({ s }: { s: Signal }) =>
       </ul>
     </div>
   ) : null;
+/** The organic lines, then the stops or the exit guidance. */
+const SignalNotes = ({ s }: { s: Signal }) => (
+  <>
+    <SignalNotes s={s} />
+    <StopsExit s={s} />
+  </>
+);
 
 function Line({ s }: { s: Signal }) {
   return (
@@ -475,7 +503,7 @@ function Line({ s }: { s: Signal }) {
             <li key={r}>{tChain(dollarReason(r))}</li>
           ))}
         </ul>
-        <OrganicLines s={s} />
+        <SignalNotes s={s} />
       </div>
       <span className="pt-0.5 text-dim tabular-nums">{ago(when(s))}</span>
       <span className="pt-0.5 text-right text-fg-2 tabular-nums">
@@ -552,6 +580,7 @@ function PastCard({ s }: { s: Signal }) {
         {s.organic ? fact(t("Buying"), t(TAG[s.organic.tag])) : null}
       </div>
       {s.organic ? <p className="text-[12px] text-dim">{s.organic.lines.map((r) => tChain(r)).join(" · ")}</p> : null}
+      <StopsExit s={s} />
     </div>
   );
 }

@@ -50,7 +50,16 @@ export interface OrganicInput {
   sizes?: { top3: number; of: number } | null;
   /** Staircase features from minute 5 to 20 (radar-trades.ts): when they fired, the coin is tagged botted. */
   stairs?: { fired: boolean; up: number; windows: number; top10Buys: number } | null;
+  /** Share of supply the launch bundles still hold at minute twenty, percent: counts against (added 29 Nov). */
+  bundleHeldPct?: number | null;
+  /** Tiny same-wallet buy and sell pairs from minute 5 to 20 (radar-trades.ts bumpsOf): said, never scored. */
+  bumps?: { pairs: number; wallets: number } | null;
 }
+
+/** The bump-bot line, neutral: shown when there were at least this many pairs. */
+export const BUMP_LINE_MIN = 5;
+export const bumpLine = (b: { pairs: number; wallets: number } | null | undefined) =>
+  b && b.pairs >= BUMP_LINE_MIN ? `bump bot activity: ${b.pairs} tiny buy-sell pairs from ${b.wallets} wallet${b.wallets === 1 ? "" : "s"}` : null;
 
 /** The three most common buy sizes among buyers, by one significant figure of SOL. */
 export function sizeBucketsOf(sols: number[]): { top3: number; of: number } | null {
@@ -76,6 +85,7 @@ export const ORGANIC = {
   freshShare: 0.5,
   botShare: 0.5,
   sizeTop3: 0.7,
+  bundleHeldBad: 10,
 } as const;
 
 const s1 = (v: number) => (v >= 10 ? Math.round(v).toString() : v >= 0.1 ? v.toFixed(1) : v.toFixed(2));
@@ -110,6 +120,7 @@ export function organicOf(x: OrganicInput): Organic | null {
     if (w.seasoned / w.of >= ORGANIC.seasonedShare) parts.push({ v: 1, w: 2, line: `${w.seasoned} of the first ${w.of} buyers are seasoned wallets (traded 50+ coins, not bots)` });
     else if (w.fresh / w.of >= ORGANIC.freshShare) parts.push({ v: -1, w: 2, line: `${w.fresh} of the first ${w.of} buyers are brand new wallets` });
   }
+  if (num(x.bundleHeldPct) && x.bundleHeldPct >= ORGANIC.bundleHeldBad) parts.push({ v: -1, w: 2, line: `launch bundles still hold ${Math.round(x.bundleHeldPct)}%` });
   if (num(x.creatorFeesSol) && x.creatorFeesSol >= ORGANIC.feesGood) parts.push({ v: 1, w: 1, line: `creator fees ${s1(x.creatorFeesSol)} SOL` });
   const score = parts.reduce((a, p) => a + p.v, 0);
   const w = x.wallets;
@@ -121,6 +132,8 @@ export function organicOf(x: OrganicInput): Organic | null {
     if (stairLine) lines.unshift(stairLine);
     if (x.sizes && x.sizes.top3 / x.sizes.of >= ORGANIC.sizeTop3) lines.push(`buy sizes nearly identical: ${Math.round((x.sizes.top3 / x.sizes.of) * 100)}% of buyers in 3 sizes`);
     for (const p of parts) if (p.v === -1 && lines.length < 3) lines.push(p.line);
+    const bl = bumpLine(x.bumps);
+    if (bl) lines.push(bl);
     return { tag: "botted", lines, score };
   }
   const tag: OrganicTag = score >= 2 ? "organic" : score <= -2 ? "pumped" : "mixed";
@@ -128,5 +141,7 @@ export function organicOf(x: OrganicInput): Organic | null {
   const sign = tag === "organic" ? 1 : tag === "pumped" ? -1 : 0;
   const ranked = parts.filter((p) => p.v !== 0 || parts.length === 1).sort((a, b) => (sign ? Number(b.v === sign) - Number(a.v === sign) : 0) || b.w - a.w);
   const lines = (ranked.length ? ranked : parts).slice(0, 3).map((p) => p.line);
+  const bl = bumpLine(x.bumps);
+  if (bl) lines.push(bl);
   return { tag, lines, score };
 }

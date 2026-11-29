@@ -229,6 +229,80 @@ export function confirms(capAt5: number, m: At20): boolean {
   return true;
 }
 
+/**
+ * Hard stops at the confirmation (29 Nov, stage 1): a candidate that passes the rise rule is still rejected when any
+ * of these hold at minute twenty, and the stage line says which. Facts that could not be read never stop a coin;
+ * the line says they were not read.
+ */
+export const STOPS = { top10: 0.6, devHeld: 0.1, bundlersPct: 30, transferShare: 0.1 } as const;
+export type StopKey = "rights" | "top10" | "dev" | "bundlers" | "transfer" | "held10" | "held15";
+export interface Stop {
+  key: StopKey;
+  line: string;
+}
+/** What the hard stops read at minute twenty; null fields were not read. */
+export interface HardFacts {
+  /** Read from the mint account; undefined when not read. */
+  rights?: { mintAuthority: string | null; freezeAuthority: string | null } | null;
+  /** Ten largest plain wallets, curve and pool accounts left out, 0..1. */
+  top10Share?: number | null;
+  devShare?: number | null;
+  /** Percent of supply the launch bundles still hold (the tape's bundlersHeldPct). */
+  bundlersHeldPct?: number | null;
+  /** Share of supply in large wallets beyond what they bought on the tape: received by transfer, 0..1. */
+  transferShare?: number | null;
+}
+
+const p0 = (v: number) => `${Math.round(v * 100)}%`;
+export function stopsOf(h: HardFacts): Stop[] {
+  const out: Stop[] = [];
+  if (h.rights?.mintAuthority || h.rights?.freezeAuthority)
+    out.push({ key: "rights", line: h.rights.freezeAuthority ? "freeze authority not revoked: one wallet can freeze holders" : "mint authority not revoked: one wallet can mint more" });
+  if (h.top10Share != null && h.top10Share > STOPS.top10) out.push({ key: "top10", line: `top 10 holders hold ${p0(h.top10Share)}` });
+  if (h.devShare != null && h.devShare > STOPS.devHeld) out.push({ key: "dev", line: `dev holds ${p0(h.devShare)} of supply` });
+  if (h.bundlersHeldPct != null && h.bundlersHeldPct > STOPS.bundlersPct) out.push({ key: "bundlers", line: `bundlers hold ${Math.round(h.bundlersHeldPct)}% of supply` });
+  if (h.transferShare != null && h.transferShare >= STOPS.transferShare) out.push({ key: "transfer", line: `${p0(h.transferShare)} of supply sent to wallets that never bought it` });
+  return out;
+}
+
+/**
+ * The share of supply large wallets hold beyond what the tape saw them buy: tokens that came by transfer. `net` is
+ * each wallet's tokens bought less sold on the tape; the creator is left out (the dev stop covers it).
+ */
+export function transferShareOf(wallets: Array<{ owner: string; amount: number }>, net: Map<string, number>, supply: number, creator?: string | null): number | null {
+  if (!supply || !wallets.length) return null;
+  let extra = 0;
+  for (const w of wallets) {
+    if (w.owner === creator) continue;
+    // 2% slack for rounding between the tape's amounts and the account's.
+    extra += Math.max(0, w.amount - Math.max(0, net.get(w.owner) ?? 0) * 1.02);
+  }
+  return Math.round((extra / supply) * 1000) / 1000;
+}
+
+/**
+ * The rise must hold at minute 10 and 15 too, not only at 20 (29 Nov): the cap at each, read from the per-trade
+ * record, at least 1.2x minute five. The dev's sold share only grows, so under half at 20 means under half before.
+ * A minute with no reading (no trades recorded by then) does not stop a coin.
+ */
+export function heldStops(capAt5: number, caps: { cap10: number | null; cap15: number | null } | null | undefined): Stop[] {
+  const out: Stop[] = [];
+  if (!caps) return out;
+  if (caps.cap10 != null && caps.cap10 < CONFIRM_UP * capAt5) out.push({ key: "held10", line: `only ${(caps.cap10 / Math.max(capAt5, 1e-9)).toFixed(2)}x at minute 10, under 1.2x` });
+  if (caps.cap15 != null && caps.cap15 < CONFIRM_UP * capAt5) out.push({ key: "held15", line: `only ${(caps.cap15 / Math.max(capAt5, 1e-9)).toFixed(2)}x at minute 15, under 1.2x` });
+  return out;
+}
+
+/** Price impact the exit size is read at. */
+export const EXIT_IMPACT = 0.05;
+/**
+ * SOL you could sell for with under 5% price impact, constant product: selling tokens until the average price is 5%
+ * under spot returns 5% of the SOL reserve (fees left out). The curve's reserve counts its 30 virtual SOL.
+ */
+export const exitSolOf = (reserveSol: number) => Math.round(reserveSol * EXIT_IMPACT * 10) / 10;
+/** The exit guidance shown on a confirmed signal: from our record (median peak 1.6x, most fall after), not advice. */
+export const EXIT_GUIDE = "take part at 2x from confirmation, the rest within 60 minutes or at a 50% drawdown from the peak";
+
 /** Where a graduated coin's market stands: the cap from the pool's last price and the SOL left in the pool. */
 export type Market = (mint: string) => { cap: number | null; poolSol: number | null } | null;
 
@@ -246,6 +320,7 @@ export interface Mark20 {
   solIn?: number | null;
   solOut?: number | null;
   creatorFeesSol?: number | null;
+  bundlersHeldPct?: number | null;
 }
 
 /** What the main thread adds to a minute-20 reading from the tape: how many of the first 30 buyers still hold. */
@@ -257,6 +332,13 @@ export interface At20Extra {
   chainAge?: { fresh: number; known: number } | null;
   /** Staircase features of the trades from minute 5 to 20 (radar-trades.ts), for the botted label and the regrade. */
   stairs?: Staircase | null;
+  /** The hard-stop facts read at minute twenty (holders, rights, transfers); absent when not read. */
+  hard?: HardFacts | null;
+  /** The cap at minute 10 and 15 from the per-trade record, for the consecutive rule. */
+  caps?: { cap10: number | null; cap15: number | null } | null;
+  bumps?: { pairs: number; wallets: number } | null;
+  /** SOL in dollars now, for the exit size. */
+  solUsd?: number | null;
 }
 
 export interface Signal {
@@ -288,6 +370,12 @@ export interface Signal {
   /** How seasoned the first 30 buyers were (history.db, read at minute five in the worker), plus on-chain age where traced. */
   wallets?: WalletQuality & { chainFresh?: number; chainKnown?: number };
   outcome?: Outcome;
+  /** The hard stops that fired at minute twenty (a rejected signal), or none. */
+  stops?: Stop[];
+  /** Which hard-stop facts were read at minute twenty. */
+  stopsRead?: boolean;
+  /** Exit size at the confirmation: SOL (and dollars) sellable under 5% price impact. */
+  exit?: { sol: number; usd: number | null };
 }
 
 const DAY = 24 * 3_600_000;
@@ -544,17 +632,22 @@ export class Radar {
       poolSol = m?.poolSol ?? null;
     }
     const capAt5 = s.capAt5 ?? s.capAtSignal;
-    const ok = confirms(capAt5, { cap, graduated, devSold: x.creatorSoldPct, poolSol });
+    const rose = confirms(capAt5, { cap, graduated, devSold: x.creatorSoldPct, poolSol });
+    // Hard stops only on the live reading (the backfill has no holders): a coin that rose and trips one is rejected.
+    const stops = rose && live ? [...heldStops(capAt5, extra.caps), ...stopsOf({ ...(extra.hard ?? {}), bundlersHeldPct: extra.hard?.bundlersHeldPct ?? x.bundlersHeldPct ?? null })] : [];
+    const ok = rose && !stops.length;
+    const reserve = graduated ? poolSol : 30 + (x.curveSol ?? 0);
+    const exit = ok && live && reserve != null ? { sol: exitSolOf(reserve), usd: extra.solUsd ? Math.round(exitSolOf(reserve) * extra.solUsd) : null } : null;
     let organic: Organic | null = null;
     if (live) {
       try {
-        organic = organicOf({ buyers: x.buyers ?? null, buys: x.buys ?? null, sells: x.sells ?? null, solIn: x.solIn ?? null, solOut: x.solOut, creatorFeesSol: x.creatorFeesSol, buys5: s.at5?.buys, sells5: s.at5?.sells, held30: extra.held30, wallets: s.wallets, sizes: extra.sizes, stairs: extra.stairs });
+        organic = organicOf({ buyers: x.buyers ?? null, buys: x.buys ?? null, sells: x.sells ?? null, solIn: x.solIn ?? null, solOut: x.solOut, creatorFeesSol: x.creatorFeesSol, bundleHeldPct: x.bundlersHeldPct, bumps: extra.bumps, buys5: s.at5?.buys, sells5: s.at5?.sells, held30: extra.held30, wallets: s.wallets, sizes: extra.sizes, stairs: extra.stairs });
         if (s.wallets && extra.chainAge) s.wallets = { ...s.wallets, chainFresh: extra.chainAge.fresh, chainKnown: extra.chainAge.known };
       } catch {
         /* the stage stands without a label */
       }
     }
-    const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}), ...(extra.stairs ? { stairs: extra.stairs } : {}) };
+    const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}), ...(extra.stairs ? { stairs: extra.stairs } : {}), ...(stops.length ? { stops } : {}), ...(live && rose ? { stopsRead: Boolean(extra.hard) } : {}), ...(exit ? { exit } : {}) };
     applyStage(s, line);
     this.append(line);
     return ok ? s : null;
@@ -684,10 +777,17 @@ export interface StageLine {
   wallets?: Signal["wallets"];
   /** Staircase features of minute 5 to 20 from the live reading (added 28 Nov), for the regrade. */
   stairs?: Staircase;
+  /** The hard stops that rejected it (added 29 Nov). */
+  stops?: Stop[];
+  stopsRead?: boolean;
+  exit?: Signal["exit"];
 }
 
 function applyStage(s: Signal, l: StageLine) {
   if (l.organic) s.organic = l.organic;
+  if (l.stops) s.stops = l.stops;
+  if (l.stopsRead !== undefined) s.stopsRead = l.stopsRead;
+  if (l.exit) s.exit = l.exit;
   if (l.wallets) s.wallets = l.wallets;
   if (l.stage === "rejected") {
     s.stage = "rejected";

@@ -77,6 +77,8 @@ export interface HolderReport {
   creator: string | null;
   /** Share of supply the creator still holds; null when the creator is unknown. */
   creatorShare: number | null;
+  /** The largest plain wallets with their whole-token balances (pools and programs left out), largest first. */
+  wallets?: Array<{ owner: string; amount: number }>;
 }
 
 const cache = new Map<string, { at: number; report: HolderReport | null }>();
@@ -236,6 +238,7 @@ export async function holderReport(mint: string, f: typeof fetch = fetch, now = 
     ...(rights ? { rights } : {}),
     creator,
     creatorShare: creatorShare === null ? null : round(creatorShare),
+    wallets: [...byWallet].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([owner, amount]) => ({ owner, amount })),
   };
   cache.set(mint, { at: now, report });
   if (cache.size > 5_000) for (const [k, v] of cache) if (now - v.at > CACHE_MS) cache.delete(k);
