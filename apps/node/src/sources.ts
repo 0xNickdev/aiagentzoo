@@ -58,10 +58,21 @@ interface PumpCoin {
 
 /** Newest pump.fun launches, newest first. */
 /** The tape's facts on a launch with the odds the first five minutes give, so every judge can weigh what 34,183 launches taught. */
+/**
+ * The odds' outside inputs (linked socials, the dev's funder) as the check route reads them, set by the node that holds
+ * the registries. Without it the bot and the site fed the model different inputs and the same coin read 13% here, 21%
+ * there (item 15, 29 Nov).
+ */
+export type OddsOutside = (mint: string) => { social: boolean; funderExchange: boolean; funderMany: boolean } | null;
+let oddsOutside: OddsOutside | null = null;
+export const setOddsOutside = (f: OddsOutside | null) => {
+  oddsOutside = f;
+};
+
 function factsWithOdds(mint: string, social: boolean): ChainFacts | null {
   const facts = tape.facts(mint);
   if (!facts) return null;
-  const read = tape.oddsInputs(mint, { social, funderExchange: false, funderMany: false });
+  const read = tape.oddsInputs(mint, oddsOutside?.(mint) ?? { social, funderExchange: false, funderMany: false });
   const o = read ? oddsOf(read.inputs, read.at) : null;
   return { ...facts, odds: o ? { run: o.run, devDumps: o.devDumps, vsAverage: o.vsAverage } : null };
 }

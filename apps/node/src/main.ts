@@ -9,7 +9,7 @@ import { startWatchdog } from "./watchdog.ts";
 import { agentOfWeek, canyonStats, leaderboard, oddsRecord } from "./stats.ts";
 import { PassportIndex } from "./passport.ts";
 import { createNodeServer } from "./server.ts";
-import { allTools, chainClean } from "./sources.ts";
+import { allTools, chainClean, setOddsOutside } from "./sources.ts";
 import { startPumpStream, startRelayFeed, tape } from "./chain/pump.ts";
 import { PoolMetaQueue } from "./chain/poolMeta.ts";
 import { Adopter, adoption, patient } from "./chain/adopt.ts";
@@ -22,6 +22,7 @@ import { catchUpPinned, seedPinned } from "./chain/replay.ts";
 import { CabalIndex, startCabals } from "./chain/cabals.ts";
 import { labels } from "./chain/labels.ts";
 import { SideWallets } from "./chain/sidewallets.ts";
+import { oddsOutsideOf } from "./routes/check.ts";
 import { type FundCluster, fundClusterOf } from "./chain/fund-clusters.ts";
 import { Mentions } from "./chain/mentions.ts";
 import { lineage } from "./chain/lineage.ts";
@@ -176,6 +177,11 @@ if (config.role === "north") {
     };
   }
   sideWallets.start(Number(process.env.ZOO_SIDE_GAP_MS ?? 500));
+  // The bot's chain.facts read the odds with the same outside inputs as the check (item 15).
+  setOddsOutside((mint) => {
+    const creator = tape.netTokensOf(mint).creator;
+    return creator ? oddsOutsideOf(mint, creator, lineage.funderOf(creator) ?? null) : null;
+  });
   // A creator traced every 250 ms by default, about 3 RPC calls each; ZOO_TRACE_GAP_MS slows it for a smaller RPC plan.
   lineage.start(Number(process.env.ZOO_TRACE_GAP_MS ?? 250));
   if (existsSync(socialsFile)) console.log(`[${config.id}] socials restored: ${socials.load(readFileSync(socialsFile, "utf8"))} launches`);

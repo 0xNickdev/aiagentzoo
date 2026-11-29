@@ -20,6 +20,11 @@ import { adoption } from "../chain/adopt.ts";
 import { ROUTE, norm, fromPeer, clientIp, readJson, json } from "./http.ts";
 import type { RouteContext } from "./context.ts";
 
+/** The odds' outside inputs, one reading for the check and the bot's chain.facts alike (sources.ts setOddsOutside). */
+export function oddsOutsideOf(mint: string, _creator: string, funder: string | null) {
+  return { social: socials.linksSocial(mint), funderExchange: exchangeOf(funder) != null, funderMany: funder ? lineage.devsOf(funder).size >= 3 : false };
+}
+
 /** The pre-trade check and the X-Ray, its track record and holder keys. */
 /** A kept record stops where the record stops: a green on it says nothing about what came after. */
 export function recordNote(recordedAt: number, createdAt: number): string {
@@ -174,7 +179,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     // The odds the first five minutes give, for pump.fun launches the tape still holds.
     if (found) {
       const funder = lineage.funderOf(found.creator) ?? null;
-      const read = tape.oddsInputs(mint, { social: socials.linksSocial(mint), funderExchange: exchangeOf(funder) != null, funderMany: funder ? lineage.devsOf(funder).size >= 3 : false });
+      const read = tape.oddsInputs(mint, oddsOutsideOf(mint, found.creator, funder));
       if (read) {
         const odds = oddsOf(read.inputs, read.at, read);
         // What the dev did since: the odds stay, as the record of what minute five said.

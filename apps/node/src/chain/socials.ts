@@ -249,7 +249,9 @@ export class SocialsRegistry {
    * read is never undone by a later miss, so the same coin reads the same odds from one ask to the next.
    */
   linksSocial(mint: string): boolean {
-    return (this.byMint.get(mint)?.length ?? 0) > 0;
+    // Past the two days in memory the disk still knows: a coin must not lose its socials input when it ages out.
+    if ((this.byMint.get(mint)?.length ?? 0) > 0) return true;
+    return this.db ? this.db.ofMint.all(mint).length > 0 : false;
   }
 
   /** The token's picture, once its metadata was read. */
