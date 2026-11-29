@@ -1,4 +1,5 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
+import type { SniperCohort } from "./sniper-cohort.ts";
 
 /**
  * How seasoned the first buyers of a radar candidate are, from our own history.db only (no RPC): when we first saw
@@ -39,6 +40,8 @@ export interface WalletQuality {
   pnlDown: number;
   /** Median days since we first saw the wallet (seen wallets only), or null. */
   medianAgeDays: number | null;
+  /** First buyers that sniped earlier launches together (sniper-cohort.ts), added 29 Nov. */
+  cohort?: SniperCohort | null;
 }
 
 const median = (xs: number[]) => {

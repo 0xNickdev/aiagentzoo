@@ -9,6 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parentPort, workerData } from "node:worker_threads";
 import { RecordBuilder } from "./radar-record.ts";
 import { QualityReader } from "./wallet-quality.ts";
+import { CohortReader } from "./sniper-cohort.ts";
 import { type BuyerRow, ensureBuyers, pruneBuyers, writeBuyers } from "./radar-buyers.ts";
 import { ensureTrades, pruneTrades, type TradeRow, writeTrades } from "./radar-trades.ts";
 import { OPGRAPH, OperatorGraph, openOpGraphDb } from "./opgraph.ts";
@@ -175,6 +176,13 @@ port.on("message", (m: BgIn) => {
         try {
           quality ??= new QualityReader(db);
           const q = await retry("wallet quality", () => quality!.read(m.buyers));
+          try {
+            cohorts ??= new CohortReader(db);
+            const c = await retry("sniper cohort", () => cohorts!.read(m.buyers));
+            if (c) q.cohort = c;
+          } catch (error) {
+            log(`sniper cohort not read: ${(error as Error).message}`);
+          }
           post({ t: "quality", mint: m.mint, q });
         } catch (error) {
           log(`wallet quality not read: ${(error as Error).message}`);
@@ -257,6 +265,7 @@ if (ledger && smart) {
 }
 // The radar's slim buyer record: one short transaction per coin, a pause between, pruned past 14 days every hour.
 let quality: QualityReader | null = null;
+let cohorts: CohortReader | null = null;
 const buyerQueue: Array<{ kind: "buyers"; mint: string; at: number; rows: BuyerRow[] } | { kind: "trades"; mint: string; at: number; trades: TradeRow[] }> = [];
 let buyersWriting = false;
 let buyersReady = false;

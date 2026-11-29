@@ -1,4 +1,5 @@
 import { type FundCluster, fundClusterLine } from "./fund-clusters.ts";
+import { cohortLine, type SniperCohort } from "./sniper-cohort.ts";
 /**
  * The organic label on a radar signal: rule-based, read from the minute-20 reading the radar already has. A label
  * only, it never hides a signal. Thresholds come from the 28 Nov research (2,646 pump.fun coins with cap >= 100 SOL,
@@ -46,7 +47,7 @@ export interface OrganicInput {
   /** Of the first 30 buyers, how many still hold at minute twenty, and how many there were. */
   held30?: { held: number; of: number } | null;
   /** How seasoned the first 30 buyers were (wallet-quality.ts). */
-  wallets?: { of: number; fresh: number; seasoned: number; bot?: number; botDay?: number } | null;
+  wallets?: { of: number; fresh: number; seasoned: number; bot?: number; botDay?: number; cohort?: SniperCohort | null } | null;
   /** Of the first 100 buyers, how many fall in the three most common buy-size buckets (one significant figure of SOL). */
   sizes?: { top3: number; of: number } | null;
   /** Staircase features from minute 5 to 20 (radar-trades.ts): when they fired, the coin is tagged botted. */
@@ -137,8 +138,7 @@ export function organicOf(x: OrganicInput): Organic | null {
     for (const p of parts) if (p.v === -1 && lines.length < 3) lines.push(p.line);
     const bl = bumpLine(x.bumps);
     if (bl) lines.push(bl);
-    const fl = fundClusterLine(x.fund);
-    if (fl) lines.push(fl);
+    for (const l of [fundClusterLine(x.fund), cohortLine(x.wallets?.cohort)]) if (l) lines.push(l);
     return { tag: "botted", lines, score };
   }
   const tag: OrganicTag = score >= 2 ? "organic" : score <= -2 ? "pumped" : "mixed";
@@ -148,7 +148,6 @@ export function organicOf(x: OrganicInput): Organic | null {
   const lines = (ranked.length ? ranked : parts).slice(0, 3).map((p) => p.line);
   const bl = bumpLine(x.bumps);
   if (bl) lines.push(bl);
-  const fl = fundClusterLine(x.fund);
-  if (fl) lines.push(fl);
+  for (const l of [fundClusterLine(x.fund), cohortLine(x.wallets?.cohort)]) if (l) lines.push(l);
   return { tag, lines, score };
 }
