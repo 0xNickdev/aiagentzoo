@@ -40,8 +40,15 @@ test("same funder joins launch wallets into one operator; its record is the dev'
     assert.equal(r.tokens, 6);
     const s = g.summary(pad("Dev5"))!;
     assert.equal(s.creators, 6);
-    assert.equal(s.launches, 5, "the other wallets' launches");
-    assert.equal(s.dumped, 5);
+    assert.equal(s.launches, 6, "the whole group's launches");
+    assert.equal(s.dumped, 6);
+    // Every member sees the same group record.
+    for (let i = 0; i < 5; i++) {
+      const o = g.summary(pad(`Dev${i}`))!;
+      assert.equal(o.id, s.id);
+      assert.equal(o.launches, s.launches);
+      assert.equal(o.dumped, s.dumped);
+    }
     assert.ok((s.ties.funder ?? 0) >= 5);
     const w = operatorGraphWarning(s, pad("Dev5"))!;
     assert.match(w.text, /same funder as 5 other launch wallets/);

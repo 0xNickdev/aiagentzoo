@@ -62,7 +62,7 @@ export interface OperatorSummary {
   /** Launch wallets in the group, this one included. */
   creators: number;
   members: string[];
-  /** Launches and dumps by the group's other wallets, from the long memory. */
+  /** Launches and dumps by all the group's wallets, from the long memory: the same for every member. */
   launches: number;
   dumped: number;
   /** X accounts and Telegram groups the group's launches linked to (evidence only). */
@@ -300,9 +300,8 @@ export class OperatorGraph {
     const rows = this.s.members!.all(root, OPGRAPH.maxMembers) as Array<{ creator: string; first_seen: number }>;
     if (rows.length < 2) return null;
     const all = rows.map((r) => r.creator);
-    const others = all.filter((w) => w !== creator);
     const list = (xs: string[]) => xs.map(() => "?").join(",");
-    const rec = this.src.prepare(`SELECT sum(launches) AS l, sum(dumped) AS d FROM wallets WHERE wallet IN (${list(others)})`).get(...others) as { l: number | null; d: number | null };
+    const rec = this.src.prepare(`SELECT sum(launches) AS l, sum(dumped) AS d FROM wallets WHERE wallet IN (${list(all)})`).get(...all) as { l: number | null; d: number | null };
     const ties: Partial<Record<TieType, number>> = {};
     const tieRows = this.db.prepare(`SELECT type, count(*) AS n FROM op_edges WHERE a IN (${list(all)}) AND b IN (${list(all)}) GROUP BY type`).all(...all, ...all) as Array<{ type: TieType; n: number }>;
     for (const t of tieRows) ties[t.type] = Number(t.n);
@@ -431,7 +430,7 @@ export function operatorGraphWarning(s: OperatorSummary | null | undefined, crea
   const shown = [...new Set([...nearKinds.filter((k) => ONCHAIN_TIES.has(k)), ...kinds])].slice(0, 2).map((k) => TIE_TEXT[k]);
   const acc = s.accounts.slice(0, 1).map((a) => a.replace(/^x:/, "X ").replace(/^telegram:/, "Telegram ").replace(/^x-community:/, "X community "));
   const others = s.creators - 1;
-  const text = `this dev shares ${shown.join(" and ")} as ${others} other launch wallet${others === 1 ? "" : "s"} whose ${s.launches} launches dumped ${s.dumped} times${acc.length ? `; same ${acc[0]}` : ""}`;
+  const text = `this dev shares ${shown.join(" and ")} as ${others} other launch wallet${others === 1 ? "" : "s"}; the group's ${s.launches} launches dumped ${s.dumped} times${acc.length ? `; same ${acc[0]}` : ""}`;
   const strong = kinds.some((k) => k === "funder" || k === "transfer");
   return { text, avoid: strong && s.dumped >= 5 && s.dumped / Math.max(1, s.launches) >= 0.7 };
 }
