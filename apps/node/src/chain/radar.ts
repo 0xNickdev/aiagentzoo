@@ -235,7 +235,7 @@ export function confirms(capAt5: number, m: At20): boolean {
  * the line says they were not read.
  */
 export const STOPS = { top10: 0.6, devHeld: 0.1, bundlersPct: 30, transferShare: 0.1 } as const;
-export type StopKey = "rights" | "top10" | "dev" | "bundlers" | "transfer" | "held10" | "held15";
+export type StopKey = "rights" | "top10" | "dev" | "bundlers" | "transfer" | "held10" | "held15" | "botted";
 export interface Stop {
   key: StopKey;
   line: string;
@@ -635,9 +635,9 @@ export class Radar {
     const rose = confirms(capAt5, { cap, graduated, devSold: x.creatorSoldPct, poolSol });
     // Hard stops only on the live reading (the backfill has no holders): a coin that rose and trips one is rejected.
     const stops = rose && live ? [...heldStops(capAt5, extra.caps), ...stopsOf({ ...(extra.hard ?? {}), bundlersHeldPct: extra.hard?.bundlersHeldPct ?? x.bundlersHeldPct ?? null })] : [];
-    const ok = rose && !stops.length;
+    let ok = rose && !stops.length;
     const reserve = graduated ? poolSol : 30 + (x.curveSol ?? 0);
-    const exit = ok && live && reserve != null ? { sol: exitSolOf(reserve), usd: extra.solUsd ? Math.round(exitSolOf(reserve) * extra.solUsd) : null } : null;
+    let exit = ok && live && reserve != null ? { sol: exitSolOf(reserve), usd: extra.solUsd ? Math.round(exitSolOf(reserve) * extra.solUsd) : null } : null;
     let organic: Organic | null = null;
     if (live) {
       try {
@@ -646,6 +646,12 @@ export class Radar {
       } catch {
         /* the stage stands without a label */
       }
+    }
+    // Quality over quantity: a coin whose buying looks botted is not confirmed, whatever else it shows.
+    if (ok && organic?.tag === "botted") {
+      stops.push({ key: "botted", line: `buying looks botted: ${organic.lines[0] ?? "bot wallets did most of the buying"}` });
+      ok = false;
+      exit = null;
     }
     const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}), ...(extra.stairs ? { stairs: extra.stairs } : {}), ...(stops.length ? { stops } : {}), ...(live && rose ? { stopsRead: Boolean(extra.hard) } : {}), ...(exit ? { exit } : {}) };
     applyStage(s, line);
