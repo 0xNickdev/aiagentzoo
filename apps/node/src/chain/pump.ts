@@ -1293,6 +1293,8 @@ export class PumpTape {
         // Fields added after a snapshot was written start empty.
         const t: Tracked = {
           ...s,
+          // A trade record comes back from JSON as a bare object, not a TradeRing: it starts again on the next watch.
+          ring: undefined,
           pool: s.pool ?? null,
           poolSol: s.poolSol ?? null,
           poolPeak: s.poolPeak ?? null,
