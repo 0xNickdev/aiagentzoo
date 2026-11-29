@@ -35,6 +35,22 @@ type Rpc = <T>(method: string, params: unknown[]) => Promise<T | null>;
 type Account = { lamports: number; space?: number; data?: { parsed?: { info?: { tokenAmount?: { amount?: string } } } } | [string, string] } | null;
 
 /** Both vaults in one getMultipleAccounts; null when the RPC did not answer. A vault never paid into is zero. */
+const feesSeen = new Map<string, { at: number; p: Promise<UnclaimedFees | null> }>();
+const FEES_MS = 60_000;
+
+/** unclaimedCreatorFees, kept a minute per creator: a read cut short by the x-ray still lands here for the next ask. */
+export function unclaimedCreatorFeesKept(creator: string, rpc: Rpc, now = Date.now()): Promise<UnclaimedFees | null> {
+  const hit = feesSeen.get(creator);
+  if (hit && now - hit.at < FEES_MS) return hit.p;
+  const p = unclaimedCreatorFees(creator, rpc).then((r) => {
+    if (!r) feesSeen.delete(creator);
+    return r;
+  });
+  feesSeen.set(creator, { at: now, p });
+  if (feesSeen.size > 5_000) for (const [k, v] of feesSeen) if (now - v.at > FEES_MS) feesSeen.delete(k);
+  return p;
+}
+
 export async function unclaimedCreatorFees(creator: string, rpc: Rpc): Promise<UnclaimedFees | null> {
   const curveVault = curveCreatorVaultOf(creator);
   const poolVault = poolCreatorVaultOf(creator);

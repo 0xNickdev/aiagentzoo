@@ -4,7 +4,7 @@ import { fundersEnabled, traceFunders } from "../chain/funders.ts";
 import { lineage, type LineageView } from "../chain/lineage.ts";
 import { socials } from "../chain/socials.ts";
 import { exchangeOf, launcherOf } from "../chain/exchanges.ts";
-import { unclaimedCreatorFees } from "../chain/creatorVault.ts";
+import { unclaimedCreatorFeesKept } from "../chain/creatorVault.ts";
 import { holderReport, holdersEnabled, mintRights, poolSolOf, solanaRpc } from "../chain/holders.ts";
 import { handWithin } from "../chain/hand.ts";
 import { checkToken, oddsRunNote, outsideCheck, poolCheck } from "../chain/check.ts";
@@ -131,20 +131,20 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     // Who holds it now and who paid for the creator cost RPC calls: holders only on request, never longer than four seconds.
     const pool = deep && found && holdersEnabled() ? tape.poolOf(mint) : null;
     // The biggest buyers' money traced back: a hand spread over wallets and minutes. Launches the tape holds.
-    const handP = deep && found ? timed("hand", handWithin(mint, tape.bigBuyersOf(mint), found.creator, 2_500)) : Promise.resolve(null);
+    const handP = deep && found ? timed("hand", handWithin(mint, tape.bigBuyersOf(mint), found.creator, 1_800)) : Promise.resolve(null);
     // The launch bundle's funders, started beside the other reads instead of after them.
     const launchBundle = found ? (memo && !found.bundle.length ? memo.bundle : found.bundle) : (past?.bundle ?? []);
-    const bundleP = xrayOf && (found || past) && launchBundle.length >= 2 ? within(timed("bundle", traceFunders(mint, launchBundle.map((b) => b.wallet)))) : Promise.resolve(null);
+    const bundleP = xrayOf && (found || past) && launchBundle.length >= 2 ? within(timed("bundle", traceFunders(mint, launchBundle.map((b) => b.wallet))), 1_800) : Promise.resolve(null);
     // Creator fees still waiting in pump.fun's two vaults: pump.fun and PumpSwap coins, on an x-ray only. The vaults
     // are the creator's, across all of their coins.
     const feeCreator = found?.creator || past?.creator || "";
     const pumpCoin = found ? tape.venueOf(mint) === "pump.fun" : past ? !history?.venueOf(mint) : false;
     const [holders, , poolSol, unclaimed] = await Promise.all([
-      deep && (found || past) && holdersEnabled() ? within(timed("holders", holderReport(mint, fetch, Date.now(), found?.creator ?? past?.creator ?? null))) : Promise.resolve(undefined),
-      deep && found && found.creator && fundersEnabled() && !lineage.view(found.creator) ? within(timed("lineage", lineage.trace(found.creator))) : Promise.resolve(null),
+      deep && (found || past) && holdersEnabled() ? within(timed("holders", holderReport(mint, fetch, Date.now(), found?.creator ?? past?.creator ?? null)), 2_000) : Promise.resolve(undefined),
+      deep && found && found.creator && fundersEnabled() && !lineage.view(found.creator) ? within(timed("lineage", lineage.trace(found.creator)), 1_200) : Promise.resolve(null),
       // The pool's SOL as it is now, not as the last trade the tape saw left it.
-      pool ? within(timed("pool", poolSolOf(pool))) : Promise.resolve(null),
-      deep && feeCreator && pumpCoin && holdersEnabled() ? within(timed("fees", unclaimedCreatorFees(feeCreator, solanaRpc))) : Promise.resolve(null),
+      pool ? within(timed("pool", poolSolOf(pool)), 1_200) : Promise.resolve(null),
+      deep && feeCreator && pumpCoin && holdersEnabled() ? within(timed("fees", unclaimedCreatorFeesKept(feeCreator, solanaRpc)), 1_500) : Promise.resolve(null),
     ]);
     if (poolSol !== null && poolSol !== undefined) {
       tape.notePoolSol(mint, poolSol);
@@ -158,7 +158,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     }
     if (past) funding = (fundersEnabled() ? lineage.view(past.creator) : null) ?? (past.funder ? { creator: past.creator, funder: past.funder, funderIsHot: exchangeOf(past.funder) != null || launcherOf(past.funder) != null, funderLabel: exchangeOf(past.funder), funderService: launcherOf(past.funder), siblings: [], siblingLaunches48h: 0, siblingDumped48h: 0, tracedAt: past.recordedAt } : null);
     // Holders that could not be ranked (USDC has too many accounts) still leave the mint's rights to read.
-    const rights = deep && (found || past) && !holders ? await within(timed("rights", mintRights(mint))) : null;
+    const rights = deep && (found || past) && !holders ? await within(timed("rights", mintRights(mint)), 800) : null;
     mark("lineage-view", tSync);
     const tSoc = Date.now();
     const linked = found || past ? socials.forMint(mint) : [];
