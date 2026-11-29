@@ -51,7 +51,7 @@ test("scoring: realized PnL with recency decay, minimum coins sold, operators ou
   assert.equal(s.wallets[0]!.linked, 1);
   assert.equal(s.wallets[1]!.realizedSol, 24);
   assert.ok(s.wallets[1]!.score < s.wallets[0]!.score);
-  assert.deepEqual(s.excluded, { operators: 1, linked: 1 });
+  assert.deepEqual(s.excluded, { operators: 1, linked: 1, noisy: 0 });
 });
 
 test("prune drops pairs past 90 days, two-day-old dust and rows over the cap", async () => {
@@ -79,4 +79,13 @@ test("the hot path stays cheap and the pending map is capped", () => {
   const perFillUs = ((performance.now() - t0) * 1000) / 200_000;
   assert.ok(perFillUs < 20, `a fill took ${perFillUs.toFixed(2)} µs`);
   assert.ok(l.queued <= PNL.maxPending);
+});
+
+test("steadiness: a lucky 10x among losses is not steady", async () => {
+  const { steadiness } = await import("../src/chain/walletpnl.ts");
+  const lucky = [10, -0.9, -0.9, -0.9, -0.9, -0.9, -0.9, -0.9, -0.9, -0.9];
+  const steady = [0.3, 0.2, 0.4, -0.1, 0.3, 0.25, 0.1, 0.35, 0.2, 0.3];
+  const of = (xs: number[]) => steadiness(xs.reduce((a, b) => a + b, 0), xs.reduce((a, b) => a + b * b, 0), xs.length)!;
+  assert.ok(of(lucky).t < 1.645 && of(lucky).sd > 1);
+  assert.ok(of(steady).t > 1.645 && of(steady).sd < 1);
 });

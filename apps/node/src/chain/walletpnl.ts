@@ -31,6 +31,14 @@ export const PNL = {
   /** A wallet is ranked once it sold at least this many coins. */
   minSold: 10,
   top: 200,
+  /**
+   * Quality over size (29 Nov): a wallet is listed only when its per-coin return (SOL out over SOL in, minus one,
+   * capped at rMax) is steady: t-stat of the mean over tMin (one-sided 95%) and the spread under sdMax. One lucky 50x
+   * among losses is not skill.
+   */
+  rMax: 10,
+  tMin: 1.645,
+  sdMax: 1,
   /** Wallets grouped per query while scoring, so the event loop breathes between groups. */
   chunk: 5_000,
 } as const;
@@ -52,6 +60,10 @@ export interface SmartWallet {
   wins: number;
   solIn: number;
   lastTs: number;
+  /** Per-coin return: mean, spread and t-stat over the sold coins (added 29 Nov). */
+  meanR?: number;
+  sdR?: number;
+  tStat?: number;
   /** Other wallets of the same cluster that also ranked, left out in favour of this one. */
   linked: number;
 }
@@ -61,7 +73,7 @@ export interface SmartList {
   minSold: number;
   halfLifeDays: number;
   scanned: number;
-  excluded: { operators: number; linked: number };
+  excluded: { operators: number; linked: number; noisy?: number };
   wallets: SmartWallet[];
 }
 
@@ -111,7 +123,10 @@ export class WalletLedger {
         first_ts = min(first_ts, excluded.first_ts), last_ts = max(last_ts, excluded.last_ts)`),
       group: db.prepare(`SELECT wallet, sum(sol_in) AS sin, sum(CASE WHEN sol_out > 0 THEN sol_out - sol_in ELSE 0 END) AS pnl,
         sum(CASE WHEN sol_out > 0 THEN (sol_out - sol_in) * pow(0.5, (? - last_ts) / ?) ELSE 0 END) AS score,
-        sum(sol_out > 0) AS sold, sum(sol_out > sol_in) AS wins, max(last_ts) AS last
+        sum(sol_out > 0) AS sold, sum(sol_out > sol_in) AS wins, max(last_ts) AS last,
+        sum(CASE WHEN sol_out > 0 AND sol_in > 0 THEN min(${PNL.rMax}, (sol_out - sol_in) / sol_in) ELSE 0 END) AS rs,
+        sum(CASE WHEN sol_out > 0 AND sol_in > 0 THEN pow(min(${PNL.rMax}, (sol_out - sol_in) / sol_in), 2) ELSE 0 END) AS rs2,
+        sum(sol_out > 0 AND sol_in > 0) AS rn
         FROM wallet_pnl WHERE wallet > ? GROUP BY wallet ORDER BY wallet LIMIT ?`),
       // Deletes go a few thousand rows at a time so no one statement holds the write lock for long.
       old: db.prepare("DELETE FROM wallet_pnl WHERE (wallet, mint) IN (SELECT wallet, mint FROM wallet_pnl WHERE last_ts < ? LIMIT ?)"),
@@ -235,14 +250,20 @@ export class WalletLedger {
     const keep: SmartWallet[] = [];
     let after = "";
     let scanned = 0;
+    let noisy = 0;
     for (;;) {
-      const rows = this.s.group!.all(now, PNL.halfLifeMs, after, PNL.chunk) as Array<{ wallet: string; sin: number; pnl: number; score: number; sold: number; wins: number; last: number }>;
+      const rows = this.s.group!.all(now, PNL.halfLifeMs, after, PNL.chunk) as Array<{ wallet: string; sin: number; pnl: number; score: number; sold: number; wins: number; last: number; rs: number; rs2: number; rn: number }>;
       if (!rows.length) break;
       after = rows[rows.length - 1]!.wallet;
       scanned += rows.length;
       for (const r of rows) {
         if (Number(r.sold) < minSold || !(r.score > 0)) continue;
-        keep.push({ wallet: r.wallet, score: r4(r.score), realizedSol: r4(r.pnl), sold: Number(r.sold), wins: Number(r.wins), solIn: r4(r.sin), lastTs: Number(r.last), linked: 0 });
+        const q = steadiness(Number(r.rs), Number(r.rs2), Number(r.rn));
+        if (!q || q.t < PNL.tMin || q.sd >= PNL.sdMax) {
+          noisy++;
+          continue;
+        }
+        keep.push({ wallet: r.wallet, score: r4(r.score), realizedSol: r4(r.pnl), sold: Number(r.sold), wins: Number(r.wins), solIn: r4(r.sin), lastTs: Number(r.last), meanR: r4(q.mean), sdR: r4(q.sd), tStat: r4(q.t), linked: 0 });
       }
       // Only the best few times the list size need be kept while scanning.
       if (keep.length > top * 20) {
@@ -278,7 +299,7 @@ export class WalletLedger {
       if (c) seen.set(c, w);
       out.push(w);
     }
-    return { at: now, minSold, halfLifeDays: PNL.halfLifeMs / 86_400_000, scanned, excluded: { operators, linked }, wallets: out };
+    return { at: now, minSold, halfLifeDays: PNL.halfLifeMs / 86_400_000, scanned, excluded: { operators, linked, noisy }, wallets: out };
   }
 }
 
@@ -317,4 +338,13 @@ export class SmartWallets {
     writeFileSync(`${this.file}.tmp`, JSON.stringify(list));
     renameSync(`${this.file}.tmp`, this.file);
   }
+}
+
+/** Mean, spread and t-stat of per-coin returns from their sum, sum of squares and count; null under two coins or no spread. */
+export function steadiness(sum: number, sum2: number, n: number): { mean: number; sd: number; t: number } | null {
+  if (!(n >= 2)) return null;
+  const mean = sum / n;
+  const sd = Math.sqrt(Math.max(0, (sum2 - n * mean * mean) / (n - 1)));
+  if (!(sd > 0)) return mean > 0 ? { mean, sd: 0, t: Infinity } : null;
+  return { mean, sd, t: mean / (sd / Math.sqrt(n)) };
 }
