@@ -1,6 +1,7 @@
 import { appendFileSync, closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from "node:fs";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { type Organic, organicOf } from "./organic.ts";
+import type { FundCluster } from "./fund-clusters.ts";
 import type { Staircase } from "./radar-trades.ts";
 import type { WalletQuality } from "./wallet-quality.ts";
 
@@ -337,6 +338,8 @@ export interface At20Extra {
   /** The cap at minute 10 and 15 from the per-trade record, for the consecutive rule. */
   caps?: { cap10: number | null; cap15: number | null } | null;
   bumps?: { pairs: number; wallets: number } | null;
+  /** The first 30 buyers' funder chains, three hops back (fund-clusters.ts): a label line and a record field only. */
+  fund?: FundCluster | null;
   /** SOL in dollars now, for the exit size. */
   solUsd?: number | null;
 }
@@ -641,7 +644,7 @@ export class Radar {
     let organic: Organic | null = null;
     if (live) {
       try {
-        organic = organicOf({ buyers: x.buyers ?? null, buys: x.buys ?? null, sells: x.sells ?? null, solIn: x.solIn ?? null, solOut: x.solOut, creatorFeesSol: x.creatorFeesSol, bundleHeldPct: x.bundlersHeldPct, bumps: extra.bumps, buys5: s.at5?.buys, sells5: s.at5?.sells, held30: extra.held30, wallets: s.wallets, sizes: extra.sizes, stairs: extra.stairs });
+        organic = organicOf({ buyers: x.buyers ?? null, buys: x.buys ?? null, sells: x.sells ?? null, solIn: x.solIn ?? null, solOut: x.solOut, creatorFeesSol: x.creatorFeesSol, bundleHeldPct: x.bundlersHeldPct, bumps: extra.bumps, fund: extra.fund, buys5: s.at5?.buys, sells5: s.at5?.sells, held30: extra.held30, wallets: s.wallets, sizes: extra.sizes, stairs: extra.stairs });
         if (s.wallets && extra.chainAge) s.wallets = { ...s.wallets, chainFresh: extra.chainAge.fresh, chainKnown: extra.chainAge.known };
       } catch {
         /* the stage stands without a label */
@@ -653,7 +656,7 @@ export class Radar {
       ok = false;
       exit = null;
     }
-    const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}), ...(extra.stairs ? { stairs: extra.stairs } : {}), ...(stops.length ? { stops } : {}), ...(live && rose ? { stopsRead: Boolean(extra.hard) } : {}), ...(exit ? { exit } : {}) };
+    const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}), ...(extra.stairs ? { stairs: extra.stairs } : {}), ...(extra.fund ? { fund: extra.fund } : {}), ...(stops.length ? { stops } : {}), ...(live && rose ? { stopsRead: Boolean(extra.hard) } : {}), ...(exit ? { exit } : {}) };
     applyStage(s, line);
     this.append(line);
     return ok ? s : null;
@@ -783,6 +786,8 @@ export interface StageLine {
   wallets?: Signal["wallets"];
   /** Staircase features of minute 5 to 20 from the live reading (added 28 Nov), for the regrade. */
   stairs?: Staircase;
+  /** The first buyers' funder chains (added 29 Nov), for the regrade. */
+  fund?: FundCluster;
   /** The hard stops that rejected it (added 29 Nov). */
   stops?: Stop[];
   stopsRead?: boolean;

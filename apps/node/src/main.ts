@@ -22,6 +22,7 @@ import { catchUpPinned, seedPinned } from "./chain/replay.ts";
 import { CabalIndex, startCabals } from "./chain/cabals.ts";
 import { labels } from "./chain/labels.ts";
 import { SideWallets } from "./chain/sidewallets.ts";
+import { type FundCluster, fundClusterOf } from "./chain/fund-clusters.ts";
 import { Mentions } from "./chain/mentions.ts";
 import { lineage } from "./chain/lineage.ts";
 import { feedBody } from "./chain/feed.ts";
@@ -204,6 +205,7 @@ if (config.role === "north") {
         let stairs: Staircase | null = null;
         let caps: { cap10: number | null; cap15: number | null } | null = null;
         let bumps: { pairs: number; wallets: number } | null = null;
+        let fund: FundCluster | null = null;
         const due20 = row.min === 20 && radar.has(row.mint);
         if (due20) {
           try {
@@ -233,12 +235,13 @@ if (config.role === "north") {
               if (created + b.afterMs - first < 24 * 3_600_000) fresh++;
             }
             if (known) chainAge = { fresh, known };
+            fund = fundClusterOf(f30.map((b) => b.wallet), (w) => sideWallets.chainOf(w), tape.netTokensOf(row.mint).creator);
             if (first.length) background?.send({ t: "buyers", mint: row.mint, at: row.at, rows: first });
           } catch (error) {
             console.log(`[${config.id}] radar buyers not read: ${(error as Error).message}`);
           }
         }
-        const extra = { ...info, held30, chainAge, sizes, stairs, caps, bumps, solUsd: solUsd() };
+        const extra = { ...info, held30, chainAge, sizes, stairs, caps, bumps, fund, solUsd: solUsd() };
         let sig: ReturnType<typeof radar.consider> = null;
         if (due20 && holdersEnabled()) {
           // The hard stops read holders and rights first (a few RPC calls, ~60 candidates a day); then the stage.
@@ -261,7 +264,9 @@ if (config.role === "north") {
             const f30 = tape.firstBuyersOf(row.mint, 30);
             const created = tape.createdAtOf(row.mint) ?? row.createdAt;
             background?.send({ t: "quality?", mint: row.mint, buyers: f30.map((b) => ({ wallet: b.wallet, at: created + b.afterMs })) });
-            sideWallets.enqueueBudgeted(f30.map((b) => b.wallet), Number(process.env.ZOO_RADAR_FUNDERS_PER_DAY ?? 2_000));
+            // Their funders' funders too, three hops back, and the dev's own chain, for the funder clusters at minute 20.
+            const dev = tape.netTokensOf(row.mint).creator;
+            sideWallets.enqueueHops([...f30.map((b) => b.wallet), ...(dev ? [dev] : [])], Number(process.env.ZOO_RADAR_FUNDERS_PER_DAY ?? 2_000), Number(process.env.ZOO_RADAR_HOPS_PER_DAY ?? 2_000));
           } catch {
             /* traced another time */
           }

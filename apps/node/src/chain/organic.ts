@@ -1,3 +1,4 @@
+import { type FundCluster, fundClusterLine } from "./fund-clusters.ts";
 /**
  * The organic label on a radar signal: rule-based, read from the minute-20 reading the radar already has. A label
  * only, it never hides a signal. Thresholds come from the 28 Nov research (2,646 pump.fun coins with cap >= 100 SOL,
@@ -54,6 +55,8 @@ export interface OrganicInput {
   bundleHeldPct?: number | null;
   /** Tiny same-wallet buy and sell pairs from minute 5 to 20 (radar-trades.ts bumpsOf): said, never scored. */
   bumps?: { pairs: number; wallets: number } | null;
+  /** The first 30 buyers' funder chains (fund-clusters.ts): said, never scored until the regrade. */
+  fund?: FundCluster | null;
 }
 
 /** The bump-bot line, neutral: shown when there were at least this many pairs. */
@@ -134,6 +137,8 @@ export function organicOf(x: OrganicInput): Organic | null {
     for (const p of parts) if (p.v === -1 && lines.length < 3) lines.push(p.line);
     const bl = bumpLine(x.bumps);
     if (bl) lines.push(bl);
+    const fl = fundClusterLine(x.fund);
+    if (fl) lines.push(fl);
     return { tag: "botted", lines, score };
   }
   const tag: OrganicTag = score >= 2 ? "organic" : score <= -2 ? "pumped" : "mixed";
@@ -143,5 +148,7 @@ export function organicOf(x: OrganicInput): Organic | null {
   const lines = (ranked.length ? ranked : parts).slice(0, 3).map((p) => p.line);
   const bl = bumpLine(x.bumps);
   if (bl) lines.push(bl);
+  const fl = fundClusterLine(x.fund);
+  if (fl) lines.push(fl);
   return { tag, lines, score };
 }
