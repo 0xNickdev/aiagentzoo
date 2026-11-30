@@ -332,6 +332,9 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
           publish();
         });
     };
+    // The pool's recent trades are read only for the dev's sell time, and only when the report has none.
+    const ds = r.check.facts?.devSell;
+    const needSells = (ds?.mainSec ?? ds?.firstSec) == null && (r.check.facts?.creatorSoldPct ?? 0) > 0;
     let es: EventSource | null = null;
     if (chain === "solana" && NORTH && typeof EventSource !== "undefined") {
       es = new EventSource(`${NORTH}/v1/chain/live/${r.mint}`);
@@ -340,7 +343,7 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
         rate = b.solUsd ?? rate;
         if (!rate) {
           es?.close();
-          readGt(true);
+          readGt(needSells);
           return;
         }
         own = b.bars.map(([time, o, h, l, c]) => ({ time: time as UTCTimestamp, open: o * rate, high: h * rate, low: l * rate, close: c * rate }));
@@ -350,7 +353,7 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
         // The node's candles start after the launch (a restart, a coin adopted late): the minutes before come from outside.
         // A gap of more than five minutes inside them may be a restart, not a quiet coin: the outside source fills it.
         const gap = own.some((c, i) => i > 0 && c.time - own![i - 1]!.time > 300);
-        if ((!own.length || own[0]!.time > Math.floor(r.createdAt / 1000) + 120 || gap) && gtState === "no") readGt(true);
+        if ((!own.length || own[0]!.time > Math.floor(r.createdAt / 1000) + 120 || gap) && gtState === "no") readGt(needSells);
         publish();
       });
       es.addEventListener("t", (e) => {
@@ -388,10 +391,10 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
         // browser reconnects by itself and the node sends the candles again, so nothing is missed.
         if (own === null) {
           es?.close();
-          readGt(true);
+          readGt(needSells);
         }
       };
-    } else readGt(true);
+    } else readGt(needSells);
     // Not live: the outside candles again every minute while the tab is open.
     const iv = setInterval(() => {
       if (own !== null || document.visibilityState !== "visible") return;
