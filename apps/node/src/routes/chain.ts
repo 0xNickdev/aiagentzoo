@@ -190,6 +190,25 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     }
     return sendGt(res, r.status, body);
   }
+  // Search by ticker: the tape's live coins first, then the long memory's (90 days) for older ones.
+  if (req.method === "GET" && path === "/v1/chain/search") {
+    const q = (url.searchParams.get("q") ?? "").replace(/^\$/, "").trim().slice(0, 32);
+    if (q.length < 1) return json(res, 200, { coins: [] });
+    const live = tape.searchSymbol(q, 8);
+    const seen = new Set(live.map((c) => c.mint));
+    let older: Array<{ mint: string; symbol: string; name: string; createdAt: number }> = [];
+    if (ctx.history && live.length < 8) {
+      try {
+        older = (ctx.history.db.prepare("SELECT mint, symbol, name, created_at AS createdAt FROM tokens WHERE symbol LIKE ? ORDER BY created_at DESC LIMIT 20").all(`${q.replace(/[%_]/g, "")}%`) as typeof older)
+          .filter((c) => !seen.has(c.mint))
+          .slice(0, 8 - live.length);
+      } catch {
+        /* no long memory on this node */
+      }
+    }
+    res.setHeader("cache-control", "public, max-age=5");
+    return json(res, 200, { solUsd: solUsd(), coins: [...live, ...older.map((c) => ({ ...c, createdAt: Number(c.createdAt), capSol: null, venue: null, buyers: 0 }))] });
+  }
   // Sparklines for a list of coins (the radar's rows): the last three hours of minute closes, at most 60 points each.
   if (req.method === "GET" && path === "/v1/chain/sparks") {
     const mints = (url.searchParams.get("mints") ?? "").split(",").filter((m) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)).slice(0, 40);

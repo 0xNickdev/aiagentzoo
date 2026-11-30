@@ -515,3 +515,18 @@
 @media (prefers-reduced-motion: reduce) { .x-tlive.on i { animation: none; } }
 .x-tst dt, .x-tsince, .x-tlive { white-space: nowrap; }
 @media (max-width: 520px) { .x-tbar { gap: 10px; } .x-tsince { display: none; } }
+
+/* Ticker search: matches under the box. */
+.x-search { position: relative; }
+.x-found { position: absolute; left: -1px; right: -1px; top: calc(100% + 6px); z-index: 40; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 18px 40px rgba(0, 0, 0, .55); max-height: 420px; overflow-y: auto; }
+.x-found button { width: 100%; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--fg-2); text-align: left; cursor: pointer; font: inherit; }
+.x-found button.on { background: var(--raised); }
+.x-found img, .x-found .x-fl { width: 28px; height: 28px; border-radius: 7px; object-fit: cover; background: var(--raised); }
+.x-found .x-fl { display: grid; place-items: center; font: 600 12px/1 var(--sans); color: var(--fg-3); }
+.x-fn { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.x-fn b { font: 600 13px/1.2 var(--sans); color: var(--fg); white-space: nowrap; }
+.x-fn span { color: var(--fg-4); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-fm { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font: 500 12.5px/1 var(--mono); color: var(--fg); white-space: nowrap; }
+.x-fm small { font: 10.5px/1 var(--mono); color: var(--fg-4); }
+.x-found code { font: 11px/1 var(--mono); color: var(--fg-4); }
+@media (max-width: 520px) { .x-found code { display: none; } }

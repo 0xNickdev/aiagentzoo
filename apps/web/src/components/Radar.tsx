@@ -281,12 +281,7 @@ export function RadarLive() {
             <span className="text-[12px] text-dim">{t("last confirmed")}</span>
             <span className="text-[22px] font-medium leading-none tracking-[-0.035em] text-white sm:text-[28px] tabular-nums">{lastAt ? t("{a} ago", { a: agoLong(lastAt) }) : "-"}</span>
           </div>
-          <p className="col-span-3 text-[12.5px] leading-[1.55] text-fg-2">
-            {t("A signal is confirmed at minute 20: the coin is up at least 20% since minute five and the dev has not sold half. About 20-30 a day.")}
-          </p>
-          <p className="col-span-3 text-[12.5px] leading-[1.55] text-dim">
-            {t("Each square is a live signal: nearer the centre is fresher, filled is strong, outlined is watch. The model is frozen since {d} and graded publicly.", { d: frozen })}
-          </p>
+          <p className="col-span-3 text-[12.5px] leading-[1.55] text-dim">{t("Confirmed at minute 20: up 20% since minute five, dev kept half.")}</p>
         </div>
       </section>
 

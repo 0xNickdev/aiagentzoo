@@ -9,6 +9,7 @@ import { ZOOAGENCY_CLAWPUMP_URL } from "../../links";
 import WalletProfile from "../WalletProfile";
 import type { XRayReport } from "./types";
 import { mintIn, NORTH, venueLabel } from "./shared";
+import { TickerList, useTickerSearch } from "./TickerSearch";
 import { Start } from "./Start";
 import { useMarket } from "./Market";
 import { callsLine, useCalls } from "./Calls";
@@ -196,6 +197,10 @@ export default function XRay() {
     return () => window.removeEventListener("popstate", read);
   }, []);
 
+  const [focusSearch, setFocusSearch] = useState(false);
+  const [foundAt, setFoundAt] = useState(0);
+  const found = useTickerSearch(focusSearch && !mintIn(input) ? input : "");
+  useEffect(() => setFoundAt(0), [found.coins]);
   const pick = (m: string) => {
     setInput(m);
     toTop();
@@ -204,7 +209,12 @@ export default function XRay() {
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const mint = mintIn(input) ?? mintIn(String(new FormData(e.currentTarget).get("mint") ?? ""));
-    if (!mint) return setError(t("Paste a token address or link."));
+    // A ticker typed: the highlighted match opens.
+    if (!mint && found.coins[foundAt]) {
+      setFocusSearch(false);
+      return pick(found.coins[foundAt]!.mint);
+    }
+    if (!mint) return setError(t("Paste a token address or link, or type a ticker."));
     void run(mint);
   };
 
@@ -345,7 +355,45 @@ export default function XRay() {
               <circle cx="11" cy="11" r="7" />
               <path d="m20 20-3.5-3.5" />
             </svg>
-            <input ref={field} name="mint" value={input} onChange={(e) => setInput(e.target.value)} placeholder={t("token address or wallet")} aria-label={t("Token address")} spellCheck={false} autoComplete="off" />
+            <input
+              ref={field}
+              name="mint"
+              value={input}
+              onChange={(e) => {
+                setInput(e.target.value);
+                setFocusSearch(true);
+              }}
+              onFocus={() => setFocusSearch(true)}
+              onBlur={() => setFocusSearch(false)}
+              onKeyDown={(e) => {
+                if (!found.coins.length) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setFoundAt((i) => Math.min(found.coins.length - 1, i + 1));
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setFoundAt((i) => Math.max(0, i - 1));
+                }
+                if (e.key === "Escape") setFocusSearch(false);
+              }}
+              placeholder={t("ticker, token address or wallet")}
+              aria-label={t("Ticker or token address")}
+              spellCheck={false}
+              autoComplete="off"
+            />
+            {focusSearch && (
+              <TickerList
+                coins={found.coins}
+                solUsd={found.solUsd}
+                active={foundAt}
+                onHover={setFoundAt}
+                onPick={(m) => {
+                  setFocusSearch(false);
+                  pick(m);
+                }}
+              />
+            )}
             {busy ? <span className="x-kbd">{t("reading")}</span> : input && mintIn(input) && mintIn(input) !== report?.mint ? <button type="submit" className="x-go">{t("X-ray")}</button> : <span className="x-kbd">⌘K</span>}
           </form>
           <span className="x-barsp" />

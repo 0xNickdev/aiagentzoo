@@ -535,6 +535,25 @@ export class PumpTape {
     return n;
   }
 
+  /**
+   * Coins whose ticker matches, from the tape (two days): an exact ticker first, then ones starting with it, busiest
+   * first. For the x-ray's search box.
+   */
+  searchSymbol(q: string, limit = 8): Array<{ mint: string; symbol: string; name: string; createdAt: number; capSol: number | null; venue: string | null; buyers: number }> {
+    const k = q.replace(/^\$/, "").trim().toLowerCase();
+    if (!k) return [];
+    const hits: Array<{ t: Tracked; exact: boolean }> = [];
+    for (const t of this.tokens.values()) {
+      if (t.quote) continue;
+      const s = (t.symbol ?? "").toLowerCase();
+      if (s === k) hits.push({ t, exact: true });
+      else if (s.startsWith(k) || (k.length >= 3 && (t.name ?? "").toLowerCase().includes(k))) hits.push({ t, exact: false });
+    }
+    const size = (t: Tracked) => t.buyers.size + (t.moreBuyers?.size ?? 0);
+    hits.sort((a, b) => Number(b.exact) - Number(a.exact) || size(b.t) - size(a.t) || b.t.createdAt - a.t.createdAt);
+    return hits.slice(0, limit).map(({ t }) => ({ mint: t.mint, symbol: t.symbol, name: t.name, createdAt: t.createdAt, capSol: t.capNow ?? null, venue: t.venue ?? null, buyers: size(t) }));
+  }
+
   /** A coin's minute candles of the cap in SOL, oldest first: [minute (s), open, high, low, close, SOL traded]. */
   barsOf(mint: string): Array<[number, number, number, number, number, number]> | null {
     const t = this.tokens.get(mint);
