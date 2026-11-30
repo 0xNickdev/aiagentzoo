@@ -198,6 +198,8 @@ interface Loaded {
   tf: "1m" | "5m";
   /** Coarser outside candles for a coin older than the 1,000 minutes the API gives: 15-minute (10 days) and hourly. */
   coarse?: { m15: Candle[]; h1: Candle[] };
+  /** Our node's own minutes alone (no outside ones), laid over the coarse candles. */
+  own?: Candle[];
 }
 
 /** Which pools a coin trades in and its supply: read once per coin, the candles are what refresh. */
@@ -329,7 +331,7 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
         return;
       }
       minutes.current = merged;
-      setData({ candles: merged, devSells: gtSells, tf: "1m", ...(gtCoarse ? { coarse: gtCoarse } : {}) });
+      setData({ candles: merged, devSells: gtSells, tf: "1m", ...(gtCoarse ? { coarse: gtCoarse } : {}), own: own ?? [] });
     };
     const readGt = (withTrades: boolean) => {
       if (gtState === "reading") return;
@@ -452,12 +454,14 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
   tfRef.current = shownTf;
   const candles = useMemo(() => {
     if (!data) return [];
-    const fine = bucket(data.candles, TF_SEC[shownTf]);
-    // Before the minutes begin, the coarse candles of this interval (or the closest finer one, rolled up).
+    const sec = TF_SEC[shownTf];
+    // 15-minute and hourly: the outside coarse candles over the whole life (no holes between the launch day and the
+    // last 16 hours), our own stream's candles laid over them wherever we have any, so the live end is ours.
     const coarse = shownTf === "1h" ? (data.coarse?.h1.length ? data.coarse.h1 : bucket(data.coarse?.m15 ?? [], 3600)) : shownTf === "15m" ? (data.coarse?.m15 ?? []) : [];
-    if (!coarse.length) return fine;
-    const start = fine[0]?.time ?? Number.POSITIVE_INFINITY;
-    return [...coarse.filter((c) => c.time < start), ...fine];
+    if (!coarse.length) return bucket(data.candles, sec);
+    const by = new Map<number, Candle>(coarse.map((c) => [c.time as number, c]));
+    for (const c of bucket(data.own ?? [], sec)) by.set(c.time as number, c);
+    return [...by.values()].sort((a, b) => a.time - b.time);
   }, [data, shownTf]);
   const fit = useRef<(() => void) | null>(null);
   const chart = useRef<{ c: IChartApi; s: ISeriesApi<"Candlestick">; e: EventsPrimitive } | null>(null);
