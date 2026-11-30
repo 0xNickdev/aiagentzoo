@@ -506,7 +506,8 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
       // tail one drag away. Anything still alive opens on its whole history.
       let peak = 0;
       for (let i = 1; i < n; i++) if (d[i]!.high > d[peak]!.high) peak = i;
-      const dead = d[n - 1]!.close < d[peak]!.high * 0.2;
+      // Only a coin under a day old: an older one opens on its whole history up to now.
+      const dead = d[n - 1]!.close < d[peak]!.high * 0.2 && d[n - 1]!.time - d[0]!.time < 86_400;
       const to = dead ? Math.min(n - 1, Math.max(peak + 24, 40)) : n - 1;
       c.timeScale().setVisibleLogicalRange({ from: -3, to: to + 3 });
     };
