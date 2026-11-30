@@ -28,7 +28,7 @@ import type { XRayReport } from "./types";
  * own candles come next); events from the report and the pool's recent trades.
  */
 
-type Kind = "launch" | "bundle" | "snipers" | "dev" | "call";
+type Kind = "launch" | "bundle" | "snipers" | "dev" | "call" | "radar" | "farm";
 interface Ev {
   time: UTCTimestamp;
   kind: Kind;
@@ -43,7 +43,7 @@ interface Candle {
 }
 
 const C = { fg2: "#e6e9e7", fg3: "#aab2ad", fg4: "#7d8681", line: "#18201c", line2: "#232c27", surface: "#080b0a", danger: "#ff5a4f", warn: "#e8a23a", lit: "#ffffff" };
-const TONE: Record<Kind, string> = { launch: C.fg2, bundle: C.warn, snipers: C.warn, dev: C.danger, call: C.fg2 };
+const TONE: Record<Kind, string> = { launch: C.fg2, bundle: C.warn, snipers: C.warn, dev: C.danger, call: C.fg2, radar: C.lit, farm: C.danger };
 
 /**
  * The zoo's own glyphs, drawn on a 16-unit grid with a 1.5 stroke like Geist's: a marker reads as part of the chart,
@@ -58,6 +58,10 @@ const GLYPH: Record<Kind, { stroke: string[]; fill?: string[] }> = {
   snipers: { stroke: ["M8 3.5A4.5 4.5 0 1 1 7.99 3.5", "M8 1.5V4.5", "M8 11.5V14.5", "M1.5 8H4.5", "M11.5 8H14.5"], fill: ["M8 6.8A1.2 1.2 0 1 1 7.99 6.8Z"] },
   // An arrow leaving a bar: the dev selling.
   dev: { stroke: ["M3 13.5H13", "M8 10.5V2.5", "M5 5.5L8 2.5L11 5.5"] },
+  // A sweep from a dot: the runner radar fired.
+  radar: { stroke: ["M8 13.5A5.5 5.5 0 0 1 2.5 8", "M8 10.5A2.5 2.5 0 0 1 5.5 8", "M8 8L12.5 3.5"], fill: ["M8 6.9A1.1 1.1 0 1 1 7.99 6.9Z"] },
+  // One root splitting into many: buyers paid from one wallet.
+  farm: { stroke: ["M8 2.5V6.5", "M8 6.5L3.5 12", "M8 6.5L8 12.5", "M8 6.5L12.5 12"], fill: ["M8 1.4A1.3 1.3 0 1 1 7.99 1.4Z"] },
   // A small speech mark: a caller posted.
   call: { stroke: ["M3 4.5H13V10.5H8L5 13V10.5H3Z", "M6 7.5H10"] },
 };
@@ -303,8 +307,10 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
     let gtState: "no" | "reading" | "done" = "no";
     let rate = 0;
     const publish = () => {
-      const first = own?.[0]?.time ?? Number.POSITIVE_INFINITY;
-      const merged = [...gt.filter((c) => c.time < first), ...(own ?? [])];
+      // Our minutes win; outside ones fill only the minutes we have none for (before we held the coin, or a gap left
+      // by a restart). Minutes without a trade have no candle on either side, so a quiet coin is not padded.
+      const mine = new Set((own ?? []).map((c) => c.time as number));
+      const merged = [...gt.filter((c) => !mine.has(c.time)), ...(own ?? [])].sort((a, b) => a.time - b.time);
       if (!merged.length) {
         if (gtState === "done" && own === null) setData(null);
         return;
@@ -342,7 +348,9 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
         const last = own[own.length - 1];
         if (last) setLiveCap(last.close);
         // The node's candles start after the launch (a restart, a coin adopted late): the minutes before come from outside.
-        if ((!own.length || own[0]!.time > Math.floor(r.createdAt / 1000) + 120) && gtState === "no") readGt(true);
+        // A gap of more than five minutes inside them may be a restart, not a quiet coin: the outside source fills it.
+        const gap = own.some((c, i) => i > 0 && c.time - own![i - 1]!.time > 300);
+        if ((!own.length || own[0]!.time > Math.floor(r.createdAt / 1000) + 120 || gap) && gtState === "no") readGt(true);
         publish();
       });
       es.addEventListener("t", (e) => {
@@ -396,7 +404,30 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
       clearInterval(iv);
     };
   }, [r.mint, chain, r.creator, r.createdAt]);
-  const evs = useMemo(() => (data ? eventsOf(r, data.devSells) : []), [r, data]);
+  // The runner radar's word on this coin, when it had one: where it fired goes on the chart.
+  const [radarEv, setRadarEv] = useState<Ev[]>([]);
+  useEffect(() => {
+    setRadarEv([]);
+    if (!NORTH) return;
+    let live = true;
+    fetch(`${NORTH}/v1/radar`)
+      .then((x) => (x.ok ? x.json() : null))
+      .then((j: { signals?: Array<{ mint: string; at: number; confirmedAt?: number; stage?: string; capAtSignal: number; stops?: Array<{ key: string; line: string }> }>; solUsd?: number } | null) => {
+        const sg = j?.signals?.find((x) => x.mint === r.mint);
+        if (!live || !sg) return;
+        const out: Ev[] = [];
+        const at = Math.floor((sg.confirmedAt ?? sg.at) / 1000) as UTCTimestamp;
+        if (sg.stage === "confirmed") out.push({ time: at, kind: "radar", label: t("Runner radar confirmed it here, {c} cap", { c: j?.solUsd ? usd(sg.capAtSignal * j.solUsd) : `${Math.round(sg.capAtSignal)} SOL` }) });
+        const farm = sg.stops?.find((x) => x.key === "farm");
+        if (farm) out.push({ time: at, kind: "farm", label: t("Radar stopped it: {l}", { l: farm.line }) });
+        setRadarEv(out);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [r.mint]);
+  const evs = useMemo(() => (data ? [...eventsOf(r, data.devSells), ...radarEv].sort((a, b) => a.time - b.time) : []), [r, data, radarEv]);
   // The interval: the reader's pick, else minutes while the history fits in a screenful, five-minute past that.
   const shownTf: Tf = tf ?? (data && data.candles.length > 1 && data.candles[data.candles.length - 1]!.time - data.candles[0]!.time > 16 * 3600 ? "5m" : "1m");
   tfRef.current = shownTf;
@@ -670,7 +701,7 @@ function Ca({ mint }: { mint: string }) {
   );
 }
 
-const KEY: Record<Kind, string> = { launch: "launch", bundle: "bundle", snipers: "snipers out", dev: "dev sold", call: "caller posted" };
+const KEY: Record<Kind, string> = { launch: "launch", bundle: "bundle", snipers: "snipers out", dev: "dev sold", call: "caller posted", radar: "radar signal", farm: "funder farm" };
 
 /** The same glyph in the legend, as SVG. */
 function Glyph({ kind }: { kind: Kind }) {

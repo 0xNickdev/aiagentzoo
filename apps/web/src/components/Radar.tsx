@@ -228,6 +228,26 @@ export function RadarLive() {
   const showEarly = holder && early && Array.isArray(data?.candidates);
   const list = showEarly ? data!.candidates! : (data?.signals ?? []);
   const recent = list.filter((s) => now - when(s) < LIVE_MS);
+  // Each row's price since a little before its signal, from the node's own candles, every 15 s.
+  const sparkKey = recent.map((s) => s.mint).join(",");
+  const [sparks, setSparks] = useState<Record<string, Array<[number, number]>>>({});
+  useEffect(() => {
+    if (!NORTH || !sparkKey) return;
+    let live = true;
+    const read = () => {
+      if (document.visibilityState !== "visible") return;
+      fetch(`${NORTH}/v1/chain/sparks?mints=${sparkKey}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j: { sparks?: Record<string, Array<[number, number]>> } | null) => live && j?.sparks && setSparks(j.sparks))
+        .catch(() => {});
+    };
+    read();
+    const iv = setInterval(read, 15_000);
+    return () => {
+      live = false;
+      clearInterval(iv);
+    };
+  }, [sparkKey]);
   const past = list.filter((s) => now - when(s) >= LIVE_MS);
   const best = (data?.signals ?? [])
     .filter((s) => s.outcome && now - when(s) < 24 * 3_600_000)
@@ -327,10 +347,11 @@ export function RadarLive() {
             {!data && !failed && Array.from({ length: 4 }, (_, i) => <div key={i} className="h-[86px] animate-pulse border-b border-line bg-night-raised/40" />)}
             {data && !recent.length && <p className="px-3.5 py-8 text-center text-[12.5px] text-faint">{t("Waiting for the next signal. Most hours have a few; some have none.")}</p>}
             {!cards && recent.length > 0 && (
-              <div className="grid grid-cols-[minmax(0,1.4fr)_70px_90px_120px_70px_60px] gap-x-3 border-b border-line px-3.5 py-2 text-[11.5px] text-faint">
+              <div className="grid grid-cols-[minmax(0,1.4fr)_64px_90px_112px_110px_64px_56px] gap-x-3 border-b border-line px-3.5 py-2 text-[11.5px] text-faint">
                 <span>{t("Coin and why")}</span>
                 <span>{t("Age")}</span>
                 <span className="text-right">{t(showEarly ? "Cap at signal" : "Cap at confirmation")}</span>
+                <span>{t("Since the signal")}</span>
                 <span className="text-right">{t("Cap now, move")}</span>
                 <span>{t("Tier")}</span>
                 <span />
@@ -343,7 +364,7 @@ export function RadarLive() {
                 onPointerLeave={() => setActive(null)}
                 className={`radar-row border-b border-line last:border-0 ${active === s.mint ? "bg-night-raised" : ""}`}
               >
-                {cards ? <Card s={s} /> : <Line s={s} />}
+                {cards ? <Card s={s} spark={sparks[s.mint]} /> : <Line s={s} spark={sparks[s.mint]} />}
               </div>
             ))}
           </div>
@@ -491,9 +512,39 @@ const SignalNotes = ({ s }: { s: Signal }) => (
   </>
 );
 
-function Line({ s }: { s: Signal }) {
+/**
+ * The price since the signal, drawn small: from ten minutes before it to now, a tick where it fired and a dashed line
+ * at the entry. White while above the entry, red below it. Nothing drawn until the node has candles for the coin.
+ */
+function Spark({ s, pts, w = 110, h = 30 }: { s: Signal; pts?: Array<[number, number]>; w?: number | "100%"; h?: number }) {
+  const at = Math.floor(when(s) / 1000);
+  const p = (pts ?? []).filter(([x]) => x >= at - 600);
+  if (p.length < 2) return <span className="block text-[11.5px] text-faint">{pts ? "-" : ""}</span>;
+  const W = 200;
+  const xs = p.map(([x]) => x);
+  const x0 = Math.min(...xs, at);
+  const x1 = Math.max(...xs);
+  const entry = s.capAtSignal;
+  const ys = [...p.map(([, y]) => y), entry];
+  const lo = Math.min(...ys);
+  const hi = Math.max(...ys);
+  const X = (x: number) => ((x - x0) / Math.max(1, x1 - x0)) * W;
+  const Y = (y: number) => h - 3 - ((y - lo) / Math.max(1e-9, hi - lo)) * (h - 6);
+  const up = p[p.length - 1]![1] >= entry;
+  const color = up ? "var(--color-fg-2, #e6e9e7)" : "#ff5a4f";
   return (
-    <div className="grid grid-cols-[minmax(0,1.4fr)_70px_90px_120px_70px_60px] items-start gap-x-3 px-3.5 py-3 text-[12.5px]">
+    <svg viewBox={`0 0 ${W} ${h}`} width={w} height={h} preserveAspectRatio="none" aria-label={t("price since the signal")} className="block overflow-visible">
+      <line x1={0} x2={W} y1={Y(entry)} y2={Y(entry)} stroke="#232c27" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+      <line x1={X(at)} x2={X(at)} y1={2} y2={h - 2} stroke="#7d8681" vectorEffect="non-scaling-stroke" />
+      <polyline points={p.map(([x, y]) => `${X(x).toFixed(1)},${Y(y).toFixed(1)}`).join(" ")} fill="none" stroke={color} strokeWidth={1.25} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      <circle cx={X(p[p.length - 1]![0])} cy={Y(p[p.length - 1]![1])} r={2} fill={color} />
+    </svg>
+  );
+}
+
+function Line({ s, spark }: { s: Signal; spark?: Array<[number, number]> }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1.4fr)_64px_90px_112px_110px_64px_56px] items-start gap-x-3 px-3.5 py-3 text-[12.5px]">
       <div className="min-w-0">
         <a href={`/xray?mint=${s.mint}`} className="truncate text-[15px] font-medium tracking-[-0.02em] text-white hover:underline">
           ${s.symbol}
@@ -510,6 +561,9 @@ function Line({ s }: { s: Signal }) {
         {sol(s.capAtSignal)}
         <Since s={s} />
       </span>
+      <a href={`/xray?mint=${s.mint}`} className="pt-1" aria-label={t("Open the chart")}>
+        <Spark s={s} pts={spark} />
+      </a>
       <span className="pt-0.5 text-right">
         <Now s={s} />
       </span>
@@ -523,7 +577,7 @@ function Line({ s }: { s: Signal }) {
   );
 }
 
-function Card({ s }: { s: Signal }) {
+function Card({ s, spark }: { s: Signal; spark?: Array<[number, number]> }) {
   return (
     <div className="flex flex-col gap-2 px-3.5 py-3 text-[12.5px]">
       <div className="flex items-baseline gap-2">
@@ -539,6 +593,9 @@ function Card({ s }: { s: Signal }) {
         ))}
       </ul>
       <OrganicLines s={s} />
+      <a href={`/xray?mint=${s.mint}`} aria-label={t("Open the chart")}>
+        <Spark s={s} pts={spark} w="100%" h={40} />
+      </a>
       <Since s={s} />
       <div className="flex items-center gap-4">
         <span>

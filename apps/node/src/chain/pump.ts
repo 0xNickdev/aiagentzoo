@@ -1308,7 +1308,7 @@ export class PumpTape {
     const list = [...this.tokens.values()];
     yield '{"v":1,"tokens":[';
     for (let i = 0; i < list.length; i += size) {
-      const part = list.slice(i, i + size).map((t) => ({ ...t, last: undefined, crew: undefined, buyers: [...t.buyers].map(([w, b]) => [w, slim(b)]), moreBuyers: t.moreBuyers ? [...t.moreBuyers] : undefined, launchBuys: [...t.launchBuys], bundlers: t.bundlers ? [...t.bundlers] : undefined, bpend: undefined, bslot: undefined }));
+      const part = list.slice(i, i + size).map((t) => ({ ...t, last: undefined, crew: undefined, buyers: [...t.buyers].map(([w, b]) => [w, slim(b)]), moreBuyers: t.moreBuyers ? [...t.moreBuyers] : undefined, launchBuys: [...t.launchBuys], bundlers: t.bundlers ? [...t.bundlers] : undefined, bpend: undefined, bslot: undefined, bars: t.bars?.map((v, j) => (j % 6 === 0 ? v : Number(v.toPrecision(5)))) }));
       // The array's own brackets come off: the pieces are joined into one array in the file.
       yield (i ? "," : "") + JSON.stringify(part).slice(1, -1);
     }

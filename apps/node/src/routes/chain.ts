@@ -190,6 +190,24 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     }
     return sendGt(res, r.status, body);
   }
+  // Sparklines for a list of coins (the radar's rows): the last three hours of minute closes, at most 60 points each.
+  if (req.method === "GET" && path === "/v1/chain/sparks") {
+    const mints = (url.searchParams.get("mints") ?? "").split(",").filter((m) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)).slice(0, 40);
+    const since = Math.floor(Date.now() / 1000) - 3 * 3600;
+    const out: Record<string, Array<[number, number]>> = {};
+    for (const m of mints) {
+      const b = (tape.barsOf(m) ?? []).filter((x) => x[0] >= since);
+      if (!b.length) continue;
+      const step = Math.max(1, Math.ceil(b.length / 60));
+      const pts: Array<[number, number]> = [];
+      for (let i = 0; i < b.length; i += step) pts.push([b[i]![0], Number(b[i]![4].toPrecision(4))]);
+      const last = b[b.length - 1]!;
+      if (pts[pts.length - 1]![0] !== last[0]) pts.push([last[0], Number(last[4].toPrecision(4))]);
+      out[m] = pts;
+    }
+    res.setHeader("cache-control", "public, max-age=10");
+    return json(res, 200, { unit: "SOL", sparks: out });
+  }
   // A coin's minute candles of its cap in SOL, from every trade the stream saw: the x-ray chart's history.
   const bars = /^\/v1\/chain\/bars\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(path);
   if (req.method === "GET" && bars) {
