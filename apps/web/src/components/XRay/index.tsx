@@ -1,5 +1,7 @@
 import "./xray.css";
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+// The chart library loads only when a coin is open.
+const Terminal = lazy(() => import("./Chart"));
 import { chainOf, rememberChains } from "../../chain";
 import { t } from "../../i18n";
 import { short } from "../../format";
@@ -13,7 +15,7 @@ import { callsLine, useCalls } from "./Calls";
 import { useAccess, useFreeDeepCheck } from "./access";
 import { ClaimsPanel } from "./Claims";
 import { playIntro } from "./motion";
-import { CopyCa, DevPanel, FactorsPanel, FirstPanel, OddsPanel, ProPanel, RightNowPanel, SetupPanel, SharePanel, TokenPanel, TracePanel, TradeStrip, VerdictPanel } from "./Panels";
+import { CopyCa, DevPanel, FactorsPanel, FirstPanel, OddsPanel, ProPanel, SetupPanel, SharePanel, TokenPanel, TracePanel, TradeStrip, VerdictPanel } from "./Panels";
 import { BundlesSection, CallsSection, DevSection, FirstSection, HoldersSection, SetupSection, SolSection, TraceSection, WalletsSection } from "./Sections";
 import { type Ctx, DEEP_SECS, ICONS, Logo, oddsPct, type Sec, SEC_NAME, secOf } from "./ui";
 export { KIND, kindOf } from "../XRayRadar";
@@ -384,13 +386,16 @@ export default function XRay() {
           {!busy && !report && !wallet && <Start onPick={pick} />}
           {ctx && sec === "overview" && (
             <>
-              <VerdictPanel {...ctx} />
-              <OddsPanel {...ctx} />
-              <RightNowPanel {...ctx} />
-              <DevPanel {...ctx} />
+              {/* The first screen reads like a terminal: the chart with the coin on it, the verdict beside it. */}
+              <Suspense fallback={<div className="x-pn x-term x-s8 x-term-wait" />}>
+                <Terminal r={ctx.r} market={ctx.market} />
+              </Suspense>
+              <VerdictPanel {...ctx} span="x-s4" compact />
+              <OddsPanel {...ctx} span="x-s4" />
               <SetupPanel {...ctx} />
-              <FirstPanel {...ctx} />
               <TracePanel {...ctx} />
+              <DevPanel {...ctx} />
+              <FirstPanel {...ctx} />
               <ProPanel access={access} />
               <TradeStrip {...ctx} />
               <ClaimsPanel r={ctx.r} span="x-s12" />

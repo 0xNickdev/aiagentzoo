@@ -70,6 +70,8 @@ export interface Check {
     buys: number;
     sells: number;
     creatorSoldPct: number | null;
+    /** How the dev sold, seconds after launch: the first sale and the one that took them past half. */
+    devSell?: { firstSec: number | null; mainSec: number | null; solIn: number | null; solOut: number | null; held: number | null; rebuy: boolean; capX: number | null };
     creatorLaunches24h: number;
     creatorDumped48h: number | null;
     creatorMedianDumpMin: number | null;

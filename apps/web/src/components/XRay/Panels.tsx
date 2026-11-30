@@ -41,7 +41,7 @@ function marked(text: string): ReactNode {
 /** "22 Oct": the day the long memory starts counting. */
 const sinceDay = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
-export function VerdictPanel({ r, market }: Ctx) {
+export function VerdictPanel({ r, market, span = "x-s5", compact = false }: Ctx & { span?: string; compact?: boolean }) {
   const c = r.check;
   const f = c.facts;
   const rec = r.creatorRecord;
@@ -72,8 +72,8 @@ export function VerdictPanel({ r, market }: Ctx) {
   const isDevRecord = (x: string) => /dumped \d+ of their \d+ launches/.test(x);
   const venue = r.pool ? "PumpSwap" : venueLabel(f);
   return (
-    <Pn id="ov" span="x-s5" title={t("Verdict")} meta={<>{c.odds?.at === "5min" ? t("at 5 min") : c.odds ? t("early read") : ageOf(r)} · {t("re-checked tomorrow by hedgehog")}</>}>
-      <div className="x-vtop">
+    <Pn id="ov" span={span} className={compact ? "x-vcompact" : ""} title={t("Verdict")} meta={<>{c.odds?.at === "5min" ? t("at 5 min") : c.odds ? t("early read") : ageOf(r)} · {t("re-checked tomorrow by hedgehog")}</>}>
+      {!compact && <div className="x-vtop">
         <span className="x-nm">{r.name || sym(r)}</span>
         <span>${sym(r)}</span>
         <span className="x-chip">{venue} · {ageOf(r)}</span>
@@ -85,7 +85,7 @@ export function VerdictPanel({ r, market }: Ctx) {
             {market.m5 !== null && <span className={market.m5 >= 0 ? "x-up" : "x-d"}> · 5m {pctMove(market.m5)}</span>}
           </span>
         )}
-      </div>
+      </div>}
       <BirthNote r={r} />
       <div className="x-vword">
         <h1 data-x="vword" className={vw.long ? "x-long" : ""} style={{ color: tone.color }}>
@@ -119,7 +119,78 @@ export function VerdictPanel({ r, market }: Ctx) {
           ))}
         </ul>
       )}
+      {compact && <TokenInfo r={r} />}
+      {compact && <OddsLine r={r} />}
     </Pn>
+  );
+}
+
+/**
+ * Beside the chart, as a terminal's token info: who holds and who bought, six cells, warm or red past the levels the
+ * check itself treats as worse than usual. Cells with nothing read are left out.
+ */
+function TokenInfo({ r }: { r: XRayReport }) {
+  const f = r.check.facts;
+  // A holders read that came back empty (top 10 at 0%) is no read: its cells stay out rather than say 0%.
+  const h = r.check.holders && r.check.holders.top10Pct > 0 ? r.check.holders : null;
+  const cells: Array<[string, number | null | undefined, string, number, number]> = [
+    // label, value, unit, warm at, red at
+    [t("Top 10 hold"), h?.top10Pct, "%", 30, 50],
+    [t("Dev holds"), h?.creatorHoldsPct ?? null, "%", 5, 10],
+    [t("Dev sold"), f?.creatorSoldPct, "%", 50, 90],
+    [t("Bundlers hold"), f?.bundlersHeldPct, "%", 10, 30],
+    [t("Top 5 bought"), f?.top5BuyingPct, "%", 40, 60],
+    [t("Snipers kept"), f?.earlyHeldPct, "%", 10, 25],
+    [t("Churn"), f?.churnPct, "%", 50, 80],
+    [t("Serial snipers"), f?.serialSnipers, "", 5, 15],
+  ];
+  const shown = cells.filter((c) => c[1] != null).slice(0, 6);
+  if (!shown.length) return null;
+  return (
+    <div className="x-tinfo">
+      <div className="x-oh">
+        <span>{t("Token info")}</span>
+        <span>{h ? t("holders read now") : t("from the trades")}</span>
+      </div>
+      <dl>
+        {shown.map(([k, v, u, warm, red]) => (
+          <div key={k}>
+            <dd className={v! >= red ? "x-d" : v! >= warm ? "x-w" : ""}>
+              {v! === 0 ? "0" : v! < 10 && u ? v!.toFixed(1) : Math.round(v!)}
+              {u && <small>{u}</small>}
+            </dd>
+            <dt>{k}</dt>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/** Beside the chart: the odds in one block at the foot of the verdict, a bar against the average launch. */
+function OddsLine({ r }: { r: XRayReport }) {
+  const o = r.check.odds;
+  if (!o) return null;
+  const avg = o.average ?? AVG;
+  // The bar on a log scale from 0.1% to 100%, the average marked on it.
+  const pos = (p: number) => Math.min(1, Math.max(0, (Math.log10(Math.max(p, 0.001)) + 3) / 3));
+  const below = o.run < avg;
+  return (
+    <div className="x-oline">
+      <div className="x-oh">
+        <span>{o.at === "5min" ? t("Odds at minute 5") : t("Odds so far")}</span>
+        <span>{t("to pass {s}", { s: capOf(GRAD_SOL, o.solUsd) })}</span>
+      </div>
+      <div className="x-on">
+        <b className={below ? "x-d" : ""}>{oddsPct(o.run)}%</b>
+        <span>{o.vsAverage > 0 ? `${o.vsAverage < 0.1 ? "<0.1" : o.vsAverage}× ${t("the average launch")}` : ""}</span>
+      </div>
+      <div className="x-obar" aria-hidden="true">
+        <i style={{ width: `${pos(o.run) * 100}%` }} className={below ? "x-d" : ""} />
+        <em style={{ left: `${pos(avg) * 100}%` }} />
+      </div>
+      {o.settled && <p className="x-osettled">{o.settled.ran ? t("Since then: ran to {s}", { s: capOf(o.settled.peakSol, o.solUsd) }) : t("Since then: no run in {h}", { h: hoursOf(o.settled.ageMin) })}</p>}
+    </div>
   );
 }
 
@@ -254,14 +325,14 @@ function DevOdds({ o }: { o: NonNullable<Ctx["r"]["check"]["odds"]> }) {
   );
 }
 
-export function OddsPanel({ r }: Ctx) {
+export function OddsPanel({ r, span = "x-s3" }: Ctx & { span?: string }) {
   const c = r.check;
   const o = c.odds;
   if (!o) {
     const rows = factorsOf(r);
     const bad = rows.filter((x) => x.bad).length;
     return (
-      <Pn span="x-s3" title={t("Odds")} meta={t("runs past 85 SOL")}>
+      <Pn span={span} title={t("Odds")} meta={t("runs past 85 SOL")}>
         <p className="x-note">
           {r.outsideStream
             ? t("Odds are read at minute five of a launch; this coin launched before our stream.")
@@ -280,7 +351,7 @@ export function OddsPanel({ r }: Ctx) {
   const avg = o.average ?? AVG;
   const color = o.run < avg ? "#ff5a4f" : c.verdict === "pass" ? "#f4f5f4" : "#e6e9e7";
   return (
-    <Pn span="x-s3" title={t("Odds")} meta={o.at === "5min" ? t("as of minute 5 · passes {s} market cap", { s: capOf(GRAD_SOL, o.solUsd) }) : t("so far · passes {s} market cap", { s: capOf(GRAD_SOL, o.solUsd) })}>
+    <Pn span={span} title={t("Odds")} meta={o.at === "5min" ? t("as of minute 5 · passes {s} market cap", { s: capOf(GRAD_SOL, o.solUsd) }) : t("so far · passes {s} market cap", { s: capOf(GRAD_SOL, o.solUsd) })}>
       <div className="x-gwrap">
         <Gauge run={o.run} avg={avg} color={color} />
         <div className="x-read">
@@ -334,7 +405,7 @@ function Tile({ k, v, unit, tone, meter, color }: { k: string; v: string; unit?:
 }
 const COL = { d: "var(--danger)", w: "var(--warn)", up: "var(--lit)", "": "var(--fg-3)" } as const;
 
-export function RightNowPanel({ r }: Ctx) {
+export function RightNowPanel({ r, span = "x-s4" }: Ctx & { span?: string }) {
   const c = r.check;
   const f = c.facts;
   const h = c.holders;
@@ -351,7 +422,7 @@ export function RightNowPanel({ r }: Ctx) {
       cells.push([t("Pool trades read"), String(r.pool.trades), "", Math.min(1, r.pool.trades / 500), ""]);
     }
     return (
-      <Pn span="x-s4" title={t("Right now")} meta={r.pool ? t("read from the pool") : t("holders read now")} body={cells.length > 0 ? false : true}>
+      <Pn span={span} title={t("Right now")} meta={r.pool ? t("read from the pool") : t("holders read now")} body={cells.length > 0 ? false : true}>
         {cells.length > 0 ? (
           <div className="x-tiles">
             {cells.slice(0, 6).map(([k, v, u, m, tone]) => (
@@ -374,7 +445,7 @@ export function RightNowPanel({ r }: Ctx) {
   const serialTone = serial >= 2 ? "w" : "";
   const curve = f.graduated ? f.poolSol : f.curveSol;
   return (
-    <Pn span="x-s4" title={t("Right now")} meta={t("{b} buys · {s} sells", { b: f.buys.toLocaleString("en-US"), s: f.sells.toLocaleString("en-US") })} body={false} className="x-tl">
+    <Pn span={span} title={t("Right now")} meta={t("{b} buys · {s} sells", { b: f.buys.toLocaleString("en-US"), s: f.sells.toLocaleString("en-US") })} body={false} className="x-tl">
       <div className="x-tiles">
         <Tile k={(f.poolBuys ?? 0) > 0 ? t("Buyers on the curve") : t("Buyers so far")} v={f.buyers.toLocaleString("en-US")} meter={Math.min(1, f.buyers / 100)} color={COL[""]} />
         <Tile k={t("Dev sold")} v={sold == null ? t("never bought") : String(sold)} unit={sold == null ? undefined : "%"} tone={soldTone} meter={(sold ?? 0) / 100} color={COL[soldTone]} />

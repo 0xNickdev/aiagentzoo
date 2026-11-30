@@ -20,6 +20,7 @@
     "d3-selection": "^3.0.0",
     "d3-zoom": "^3.0.0",
     "framer-motion": "^14.0.0",
+    "lightweight-charts": "^5.0.9",
     "lucide-react": "^1.52.0",
     "marked": "^18.1.0",
     "react": "^19.3.0",
