@@ -513,3 +513,5 @@
 .x-tlive.on i { background: var(--fg); box-shadow: 0 0 0 0 rgba(255, 255, 255, .5); animation: x-pulse 1.6s ease-out infinite; }
 @keyframes x-pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, .45); } 100% { box-shadow: 0 0 0 6px rgba(255, 255, 255, 0); } }
 @media (prefers-reduced-motion: reduce) { .x-tlive.on i { animation: none; } }
+.x-tst dt, .x-tsince, .x-tlive { white-space: nowrap; }
+@media (max-width: 520px) { .x-tbar { gap: 10px; } .x-tsince { display: none; } }
