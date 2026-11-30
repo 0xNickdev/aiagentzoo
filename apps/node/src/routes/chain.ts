@@ -174,10 +174,10 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
   // shared cache instead of every browser asking (their public API allows about 30 calls a minute per address).
   if (req.method === "GET" && path.startsWith("/v1/chain/gt/networks/")) {
     const rest = path.slice("/v1/chain/gt".length);
-    if (!/^\/networks\/(solana|bsc|base)\/(tokens|pools)\/[0-9A-Za-z]{20,64}(\/(pools|ohlcv\/minute|trades))?$/.test(rest)) return json(res, 400, { error: "not a path this proxy reads" });
+    if (!/^\/networks\/(solana|bsc|base)\/(tokens|pools)\/[0-9A-Za-z]{20,64}(\/(pools|ohlcv\/(minute|hour)|trades))?$/.test(rest)) return json(res, 400, { error: "not a path this proxy reads" });
     const key = rest + url.search;
     const hit = gtCache.get(key);
-    const ttl = rest.includes("ohlcv") || rest.endsWith("/trades") ? 30_000 : 10 * 60_000;
+    const ttl = rest.includes("ohlcv/hour") || url.search.includes("aggregate=15") ? 5 * 60_000 : rest.includes("ohlcv") || rest.endsWith("/trades") ? 30_000 : 10 * 60_000;
     if (hit && Date.now() - hit.at < ttl) return sendGt(res, hit.status, hit.body);
     const r = await fetch(`https://api.geckoterminal.com/api/v2${key}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(8_000) }).catch(() => null);
     if (!r) return hit ? sendGt(res, hit.status, hit.body) : json(res, 502, { error: "GeckoTerminal did not answer" });

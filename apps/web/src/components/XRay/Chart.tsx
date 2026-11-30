@@ -196,6 +196,8 @@ interface Loaded {
   /** The creator's sells in the pool's recent trades: time and USD. */
   devSells: Array<{ time: UTCTimestamp; usd: number }>;
   tf: "1m" | "5m";
+  /** Coarser outside candles for a coin older than the 1,000 minutes the API gives: 15-minute (10 days) and hourly. */
+  coarse?: { m15: Candle[]; h1: Candle[] };
 }
 
 /** Which pools a coin trades in and its supply: read once per coin, the candles are what refresh. */
@@ -224,29 +226,39 @@ type Ohlcv = { data: { attributes: { ohlcv_list: Array<[number, number, number, 
 type Trades = { data: Array<{ attributes: { kind: string; tx_from_address: string; block_timestamp: string; volume_in_usd: string } }> };
 
 /** Candles in market cap across the coin's pools (curve, then its pool), and the dev's sells among their recent trades. */
-async function load(mint: string, chain: string, creator: string | null, signal: AbortSignal, withTrades: boolean): Promise<Loaded | null> {
+async function load(mint: string, chain: string, creator: string | null, signal: AbortSignal, withTrades: boolean, ageSec = 0): Promise<Loaded | null> {
   const net = NET[chain];
   if (!net) return null;
   const m = await metaOf(net, mint, signal);
   if (!m) return null;
-  const reads = await Promise.all(m.pools.map((pool) => gt<Ohlcv>(`/networks/${net}/pools/${pool}/ohlcv/minute?aggregate=1&limit=1000&currency=usd&token=base`, signal)));
-  const trades = withTrades && creator ? await Promise.all(m.pools.map((pool) => gt<Trades>(`/networks/${net}/pools/${pool}/trades`, signal))) : [];
-  // One candle per minute: where two pools traded the same minute (the graduation), the busier wins.
-  const byMin = new Map<number, Candle & { v: number }>();
-  for (const r of reads) {
-    for (const [ts, o, h, l, c, v] of r?.data.attributes.ohlcv_list ?? []) {
-      const had = byMin.get(ts);
-      if (!had || v > had.v) byMin.set(ts, { time: ts as UTCTimestamp, open: o * m.supply, high: h * m.supply, low: l * m.supply, close: c * m.supply, v });
+  const q = (pool: string, frame: "minute" | "hour", agg: number) => gt<Ohlcv>(`/networks/${net}/pools/${pool}/ohlcv/${frame}?aggregate=${agg}&limit=1000&currency=usd&token=base`, signal);
+  // The API gives 1,000 candles: minutes cover the last ~16 hours, so an older coin also gets 15-minute and hourly ones.
+  const old = ageSec > 15 * 3600;
+  const [mins, m15s, h1s, trades] = await Promise.all([
+    Promise.all(m.pools.map((p) => q(p, "minute", 1))),
+    old ? Promise.all(m.pools.map((p) => q(p, "minute", 15))) : Promise.resolve([]),
+    old ? Promise.all(m.pools.map((p) => q(p, "hour", 1))) : Promise.resolve([]),
+    withTrades && creator ? Promise.all(m.pools.map((pool) => gt<Trades>(`/networks/${net}/pools/${pool}/trades`, signal))) : Promise.resolve([]),
+  ]);
+  // One candle per time: where two pools traded the same span (the graduation), the busier wins.
+  const merge = (reads: Array<Ohlcv | null>): Candle[] => {
+    const by = new Map<number, Candle & { v: number }>();
+    for (const r of reads) {
+      for (const [ts, o, h, l, c, v] of r?.data.attributes.ohlcv_list ?? []) {
+        const had = by.get(ts);
+        if (!had || v > had.v) by.set(ts, { time: ts as UTCTimestamp, open: o * m.supply, high: h * m.supply, low: l * m.supply, close: c * m.supply, v });
+      }
     }
-  }
-  const candles: Candle[] = [...byMin.values()].sort((x, y) => x.time - y.time).map(({ v: _v, ...c }) => c);
-  if (!candles.length) return null;
-  const tf: Loaded["tf"] = "1m";
-  const devSells = trades
+    return [...by.values()].sort((x, y) => x.time - y.time).map(({ v: _v, ...c }) => c);
+  };
+  const candles = merge(mins);
+  const coarse = old ? { m15: merge(m15s), h1: merge(h1s) } : undefined;
+  if (!candles.length && !coarse?.m15.length) return null;
+  const devSells = (trades as Array<Trades | null>)
     .flatMap((t0) => t0?.data ?? [])
     .filter((x) => x.attributes.kind === "sell" && x.attributes.tx_from_address === creator)
     .map((x) => ({ time: Math.floor(Date.parse(x.attributes.block_timestamp) / 1000) as UTCTimestamp, usd: Number(x.attributes.volume_in_usd) }));
-  return { candles, devSells, tf };
+  return { candles, devSells, tf: "1m", ...(coarse ? { coarse } : {}) };
 }
 
 const usd = (v: number) => (v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(1)}K` : `$${v.toFixed(0)}`);
@@ -304,6 +316,7 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
     let own: Candle[] | null = null;
     let gt: Candle[] = [];
     let gtSells: Loaded["devSells"] = [];
+    let gtCoarse: Loaded["coarse"];
     let gtState: "no" | "reading" | "done" = "no";
     let rate = 0;
     const publish = () => {
@@ -311,19 +324,20 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
       // by a restart). Minutes without a trade have no candle on either side, so a quiet coin is not padded.
       const mine = new Set((own ?? []).map((c) => c.time as number));
       const merged = [...gt.filter((c) => !mine.has(c.time)), ...(own ?? [])].sort((a, b) => a.time - b.time);
-      if (!merged.length) {
+      if (!merged.length && !gtCoarse?.m15.length) {
         if (gtState === "done" && own === null) setData(null);
         return;
       }
       minutes.current = merged;
-      setData({ candles: merged, devSells: gtSells, tf: "1m" });
+      setData({ candles: merged, devSells: gtSells, tf: "1m", ...(gtCoarse ? { coarse: gtCoarse } : {}) });
     };
     const readGt = (withTrades: boolean) => {
       if (gtState === "reading") return;
       gtState = "reading";
-      load(r.mint, chain, r.creator ?? null, ac.signal, withTrades)
+      load(r.mint, chain, r.creator ?? null, ac.signal, withTrades, (Date.now() - r.createdAt) / 1000)
         .then((d) => {
           gt = d?.candles ?? gt;
+          gtCoarse = d?.coarse ?? gtCoarse;
           if (d && withTrades) gtSells = d.devSells;
         })
         .catch(() => {})
@@ -353,7 +367,7 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
         // The node's candles start after the launch (a restart, a coin adopted late): the minutes before come from outside.
         // A gap of more than five minutes inside them may be a restart, not a quiet coin: the outside source fills it.
         const gap = own.some((c, i) => i > 0 && c.time - own![i - 1]!.time > 300);
-        if ((!own.length || own[0]!.time > Math.floor(r.createdAt / 1000) + 120 || gap) && gtState === "no") readGt(needSells);
+        if ((!own.length || own[0]!.time > Math.floor(r.createdAt / 1000) + 120 || gap || Date.now() - r.createdAt > 15 * 3_600_000) && gtState === "no") readGt(needSells);
         publish();
       });
       es.addEventListener("t", (e) => {
@@ -432,9 +446,19 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
   }, [r.mint]);
   const evs = useMemo(() => (data ? [...eventsOf(r, data.devSells), ...radarEv].sort((a, b) => a.time - b.time) : []), [r, data, radarEv]);
   // The interval: the reader's pick, else minutes while the history fits in a screenful, five-minute past that.
-  const shownTf: Tf = tf ?? (data && data.candles.length > 1 && data.candles[data.candles.length - 1]!.time - data.candles[0]!.time > 16 * 3600 ? "5m" : "1m");
+  // Default: minutes for a young coin, 15-minute candles past a day, hourly past five days.
+  const ageH = (Date.now() - r.createdAt) / 3_600_000;
+  const shownTf: Tf = tf ?? (ageH > 120 ? "1h" : ageH > 16 ? "15m" : "1m");
   tfRef.current = shownTf;
-  const candles = useMemo(() => (data ? bucket(data.candles, TF_SEC[shownTf]) : []), [data, shownTf]);
+  const candles = useMemo(() => {
+    if (!data) return [];
+    const fine = bucket(data.candles, TF_SEC[shownTf]);
+    // Before the minutes begin, the coarse candles of this interval (or the closest finer one, rolled up).
+    const coarse = shownTf === "1h" ? (data.coarse?.h1.length ? data.coarse.h1 : bucket(data.coarse?.m15 ?? [], 3600)) : shownTf === "15m" ? (data.coarse?.m15 ?? []) : [];
+    if (!coarse.length) return fine;
+    const start = fine[0]?.time ?? Number.POSITIVE_INFINITY;
+    return [...coarse.filter((c) => c.time < start), ...fine];
+  }, [data, shownTf]);
   const fit = useRef<(() => void) | null>(null);
   const chart = useRef<{ c: IChartApi; s: ISeriesApi<"Candlestick">; e: EventsPrimitive } | null>(null);
 
