@@ -230,6 +230,8 @@ interface Tracked {
   /** Launched before the stream watched: read from the chain on demand, live from adoptedAt on. Never marked or graded. */
   adopted?: boolean;
   adoptedAt?: number;
+  /** When the trade that set curveSol happened (its ts): an older trade never moves it. */
+  curveAt?: number;
   /** Adopted, and who launched it is still being looked up: no dev facts until then. */
   creatorPending?: boolean;
   /** Where an adopted coin was found trading, so a read-back can be tried again after a restart. */
@@ -959,7 +961,12 @@ export class PumpTape {
       if (ev.user === t.creator) this.creatorSold(t, ev.tokens, ev.sol, ev.ts, now, tx);
     }
     // The curve lines the zoo grades by are pump.fun's; another launchpad's curve is not read against them.
-    if (ev.curveSol !== null && !t.quote && !t.venue) t.curveSol = ev.curveSol;
+    // A read-back applied after live trades must not wind the curve back to an older trade's level (an adopted coin
+    // showed its 64 SOL peak long after it fell to nothing, 30 Nov).
+    if (ev.curveSol !== null && !t.quote && !t.venue && ev.ts >= (t.curveAt ?? 0)) {
+      t.curveSol = ev.curveSol;
+      t.curveAt = ev.ts;
+    }
     if (t.ring) t.ring.push(ev.ts - t.createdAt, ev.user, ev.isBuy, ev.sol, ev.tokens, t.curveSol !== null && !t.quote && !t.venue ? curvePrice(t.curveSol) : ev.tokens > 0 ? ev.sol / ev.tokens : 0);
   }
 
@@ -1983,7 +1990,7 @@ export class PumpTape {
     const fresh: string[] = [];
     for (const mint of this.recent) {
       const t = this.tokens.get(mint);
-      if (!t || t.venue || t.quote) continue;
+      if (!t || t.venue || t.quote || t.adopted) continue;
       if (now - t.createdAt > 10 * 60_000) break;
       if (!t.graduated) fresh.push(mint);
       if (fresh.length >= limit * 2) break;
@@ -1991,7 +1998,8 @@ export class PumpTape {
     const soon: Array<[string, number]> = [];
     const migrated: Array<[string, number]> = [];
     for (const t of this.tokens.values()) {
-      if (t.venue || t.quote || now - t.createdAt > DAY_MS) continue;
+      // Adopted coins are read from the past in part: their counts and curve are not a board's (see adoptToken).
+      if (t.venue || t.quote || t.adopted || now - t.createdAt > DAY_MS) continue;
       if (t.graduated) {
         // A pool with next to nothing left in it is not a board a trader wants to see, drained or not.
         // Twenty different wallets on the curve at least: a coin one wallet bought out in a single go graduated with
