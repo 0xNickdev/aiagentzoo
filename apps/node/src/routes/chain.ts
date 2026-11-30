@@ -6,8 +6,19 @@ import { feedBody } from "../chain/feed.ts";
 import { loopOf, loopEnabled } from "../chain/loop.ts";
 import { outflowsEnabled, cachedOutflows } from "../chain/outflows.ts";
 import { tape } from "../chain/pump.ts";
+import { solUsd } from "../chain/price.ts";
 import { route, ROUTE, norm, fromPeer, clientIp, readJson, clampInt, json } from "./http.ts";
 import type { RouteContext } from "./context.ts";
+
+/** Open live charts across all coins: past this a new one waits (each is one socket and a 200 ms timer). */
+const LIVE_MAX = 3_000;
+
+const gtCache = new Map<string, { at: number; status: number; body: string }>();
+function sendGt(res: ServerResponse, status: number, body: string): true {
+  res.writeHead(status, { "content-type": "application/json", "cache-control": "public, max-age=20" });
+  res.end(body);
+  return true;
+}
 
 /** The tapes' status, tool prints and one token as the stream saw it. */
 export async function chainReadRoutes(ctx: RouteContext, req: IncomingMessage, res: ServerResponse, url: URL, path: string): Promise<boolean> {
@@ -158,6 +169,64 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
       .sort((a, b) => b.dumped - a.dumped || b.launches48h - a.launches48h)
       .slice(0, limit);
     return json(res, 200, { hours: 48, ruggers });
+  }
+  // GeckoTerminal through the node, cached: candles and pools for minutes and coins our stream does not hold. One
+  // shared cache instead of every browser asking (their public API allows about 30 calls a minute per address).
+  if (req.method === "GET" && path.startsWith("/v1/chain/gt/networks/")) {
+    const rest = path.slice("/v1/chain/gt".length);
+    if (!/^\/networks\/(solana|bsc|base)\/(tokens|pools)\/[0-9A-Za-z]{20,64}(\/(pools|ohlcv\/minute|trades))?$/.test(rest)) return json(res, 400, { error: "not a path this proxy reads" });
+    const key = rest + url.search;
+    const hit = gtCache.get(key);
+    const ttl = rest.includes("ohlcv") || rest.endsWith("/trades") ? 30_000 : 10 * 60_000;
+    if (hit && Date.now() - hit.at < ttl) return sendGt(res, hit.status, hit.body);
+    const r = await fetch(`https://api.geckoterminal.com/api/v2${key}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(8_000) }).catch(() => null);
+    if (!r) return hit ? sendGt(res, hit.status, hit.body) : json(res, 502, { error: "GeckoTerminal did not answer" });
+    const body = await r.text();
+    // Rate limited: the last good answer, however old, beats none.
+    if (r.status === 429 && hit) return sendGt(res, hit.status, hit.body);
+    if (r.ok) {
+      gtCache.set(key, { at: Date.now(), status: r.status, body });
+      if (gtCache.size > 5_000) gtCache.delete(gtCache.keys().next().value!);
+    }
+    return sendGt(res, r.status, body);
+  }
+  // A coin's minute candles of its cap in SOL, from every trade the stream saw: the x-ray chart's history.
+  const bars = /^\/v1\/chain\/bars\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(path);
+  if (req.method === "GET" && bars) {
+    const list = tape.barsOf(bars[1]!);
+    res.setHeader("cache-control", "no-store");
+    if (!list) return json(res, 404, { error: "the stream does not hold this coin" });
+    return json(res, 200, { mint: bars[1], unit: "SOL", solUsd: solUsd(), bars: list });
+  }
+  // The same, live: the candles once, then every priced trade as the stream applies it (server-sent events). Trades
+  // are sent at most every 200 ms per page, the latest price and the SOL since, so a hot coin never floods a phone.
+  const live = /^\/v1\/chain\/live\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(path);
+  if (req.method === "GET" && live) {
+    const mint = live[1]!;
+    const list = tape.barsOf(mint);
+    if (!list) return json(res, 404, { error: "the stream does not hold this coin" });
+    if (tape.liveWatchers() >= LIVE_MAX) return json(res, 503, { error: "too many live charts open, retry shortly" });
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" });
+    res.write(`retry: 2000\nevent: bars\ndata: ${JSON.stringify({ unit: "SOL", solUsd: solUsd(), bars: list })}\n\n`);
+    let pending: { ts: number; cap: number; sol: number } | null = null;
+    const off = tape.watchLive(mint, (p) => {
+      pending = pending ? { ts: p.ts, cap: p.cap, sol: pending.sol + p.sol } : p;
+    });
+    const flush = setInterval(() => {
+      if (!pending) return;
+      res.write(`event: t\ndata: ${JSON.stringify({ ts: pending.ts, cap: pending.cap, sol: pending.sol })}\n\n`);
+      pending = null;
+    }, 200);
+    // A comment every 15 s keeps proxies from closing a quiet coin's stream.
+    const beat = setInterval(() => res.write(`: ${Date.now()}\n\n`), 15_000);
+    const close = () => {
+      off();
+      clearInterval(flush);
+      clearInterval(beat);
+    };
+    req.on("close", close);
+    res.on("error", close);
+    return true;
   }
   // The live feed: pump.fun's new, soon and migrated boards with the known scams taken out (avoid never shown).
   if (req.method === "GET" && path === "/v1/chain/feed") {

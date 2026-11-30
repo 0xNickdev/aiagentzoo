@@ -281,6 +281,11 @@ interface Tracked {
   capHigh?: number;
   /** The cap the last trade's price put on it, in SOL. */
   capNow?: number;
+  /**
+   * Minute candles of the cap in SOL from every trade the tape applied, flat: [minute (s), open, high, low, close,
+   * SOL traded] per bar, oldest first, at most BARS_MAX. What the x-ray's chart draws, live.
+   */
+  bars?: number[];
   /** When the live feed first showed it and the cap it had then, in SOL: the reference a reader keeps. */
   feedAt?: number;
   feedCap?: number;
@@ -508,6 +513,37 @@ export class PumpTape {
 
   /** While set, trades are applied without moments or the live counters: a backfill of the past is not news. */
   private quiet = false;
+
+  /** Pages watching a coin's price live (the x-ray chart): told of every priced trade as it is applied. */
+  private readonly liveWatch = new Map<string, Set<(p: { ts: number; cap: number; sol: number }) => void>>();
+
+  /** Follows a coin's priced trades as they land; returns the unsubscribe. */
+  watchLive(mint: string, fn: (p: { ts: number; cap: number; sol: number }) => void): () => void {
+    let set = this.liveWatch.get(mint);
+    if (!set) this.liveWatch.set(mint, (set = new Set()));
+    set.add(fn);
+    return () => {
+      set!.delete(fn);
+      if (!set!.size) this.liveWatch.delete(mint);
+    };
+  }
+
+  /** How many pages watch prices live, for the status line. */
+  liveWatchers(): number {
+    let n = 0;
+    for (const s of this.liveWatch.values()) n += s.size;
+    return n;
+  }
+
+  /** A coin's minute candles of the cap in SOL, oldest first: [minute (s), open, high, low, close, SOL traded]. */
+  barsOf(mint: string): Array<[number, number, number, number, number, number]> | null {
+    const t = this.tokens.get(mint);
+    if (!t || t.quote) return null;
+    const b = t.bars ?? [];
+    const out: Array<[number, number, number, number, number, number]> = [];
+    for (let i = 0; i < b.length; i += 6) out.push([b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!, b[i + 4]!, b[i + 5]!]);
+    return out;
+  }
 
   /**
    * A coin launched before the stream watched, read from the chain on demand: it goes on the tape from now, its pool is
@@ -976,6 +1012,11 @@ export class PumpTape {
     const cap = (sol / tokens) * supplyOf(t);
     if (!Number.isFinite(cap)) return;
     t.capNow = cap;
+    barAdd(t, ts, cap, sol);
+    if (!this.quiet) {
+      const w = this.liveWatch.get(t.mint);
+      if (w) for (const fn of w) fn({ ts, cap, sol });
+    }
     if (ts - t.createdAt <= 1_000) t.capFirst = Math.max(t.capFirst ?? 0, cap);
     if (cap > t.capPeak) {
       t.capPeak = cap;
@@ -2243,3 +2284,29 @@ export class PumpTape {
 
 /** The one tape per node process, shared by the tools that read it. */
 export const tape = new PumpTape();
+
+/** Two days of minutes: the tape keeps a coin no longer than that. */
+const BARS_MAX = 2_880;
+
+/**
+ * One priced trade into a coin's minute candles. Trades nearly always come in order; a read-back of older trades
+ * finds its minute from the end and fills or inserts it, so history and live trades share one series.
+ */
+function barAdd(t: { bars?: number[] }, ts: number, cap: number, sol: number): void {
+  const m = Math.floor(ts / 60_000) * 60;
+  const b = (t.bars ??= []);
+  let i = b.length - 6;
+  while (i >= 0 && b[i]! > m) i -= 6;
+  if (i >= 0 && b[i] === m) {
+    if (cap > b[i + 2]!) b[i + 2] = cap;
+    if (cap < b[i + 3]!) b[i + 3] = cap;
+    // The close is the latest trade's: only a trade at or after the bar's last one moves it (the order holds within a minute).
+    if (i === b.length - 6) b[i + 4] = cap;
+    b[i + 5] = b[i + 5]! + sol;
+    return;
+  }
+  // A new minute: it opens where the one before closed, so the candles join up.
+  const prevClose = i >= 0 ? b[i + 4]! : cap;
+  b.splice(i + 6, 0, m, prevClose, Math.max(prevClose, cap), Math.min(prevClose, cap), cap, sol);
+  if (b.length > BARS_MAX * 6) b.splice(0, b.length - BARS_MAX * 6);
+}
