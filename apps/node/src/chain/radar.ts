@@ -236,7 +236,7 @@ export function confirms(capAt5: number, m: At20): boolean {
  * the line says they were not read.
  */
 export const STOPS = { top10: 0.6, devHeld: 0.1, bundlersPct: 30, transferShare: 0.1 } as const;
-export type StopKey = "rights" | "top10" | "dev" | "bundlers" | "transfer" | "held10" | "held15" | "botted";
+export type StopKey = "rights" | "top10" | "dev" | "bundlers" | "transfer" | "held10" | "held15" | "botted" | "farm";
 export interface Stop {
   key: StopKey;
   line: string;
@@ -286,6 +286,9 @@ export function transferShareOf(wallets: Array<{ owner: string; amount: number }
  * record, at least 1.2x minute five. The dev's sold share only grows, so under half at 20 means under half before.
  * A minute with no reading (no trades recorded by then) does not stop a coin.
  */
+/** Half or more of the first buyers (10+ traced) paid from one wallet within three hops. */
+export const farmed = (f: FundCluster | null | undefined) => Boolean(f && f.traced >= 10 && f.largest * 2 >= f.of);
+
 export function heldStops(capAt5: number, caps: { cap10: number | null; cap15: number | null } | null | undefined): Stop[] {
   const out: Stop[] = [];
   if (!caps) return out;
@@ -649,6 +652,14 @@ export class Radar {
       } catch {
         /* the stage stands without a label */
       }
+    }
+    // A funder farm: half or more of the first buyers paid from one wallet within three hops (30 Nov, after $NVIDIA:
+    // 16 of 30 from one wallet two hops back, confirmed at 613 SOL, 19 SOL an hour later). Owner's call before the regrade.
+    if (ok && live && farmed(extra.fund)) {
+      const f = extra.fund!;
+      stops.push({ key: "farm", line: `${f.largest} of the first ${f.of} buyers were paid from one wallet${f.largestHop > 1 ? ` ${f.largestHop} hops back` : ""}` });
+      ok = false;
+      exit = null;
     }
     // Quality over quantity: a coin whose buying looks botted is not confirmed, whatever else it shows.
     if (ok && organic?.tag === "botted") {

@@ -37,3 +37,20 @@ test("side wallets: chains stop at a hub", async () => {
   assert.deepEqual(s.chainOf("a"), ["f", "g"]); // loop back to a cut
   assert.deepEqual(s.chainOf("h"), []);
 });
+
+test("farm stop: half the first buyers from one wallet", async () => {
+  const { farmed } = await import("../src/chain/radar.ts");
+  const base = { of: 30, traced: 21, largestHop: 2, groups: 1, clustered: 16, devLinked: 0 };
+  assert.equal(farmed({ ...base, largest: 16 }), true); // $NVIDIA, 30 Nov
+  assert.equal(farmed({ ...base, largest: 14 }), false);
+  assert.equal(farmed({ ...base, largest: 16, traced: 8 }), false);
+});
+
+test("bot message: warnings shown first and never cut", async () => {
+  const { organicShown } = await import("../src/telegram.ts");
+  const lines = ["net +85 SOL still flowing in", "sells caught up with buys after minute 5", "20 of the first 30 buyers still hold", "bump bot activity: 16 tiny buy-sell pairs from 16 wallets", "16 of the first 30 buyers were paid from one wallet 2 hops back"];
+  const shown = organicShown(lines);
+  assert.equal(shown.length, 5);
+  assert.match(shown[0]!, /bump bot/);
+  assert.match(shown[1]!, /paid from one wallet/);
+});

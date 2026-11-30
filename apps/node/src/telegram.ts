@@ -134,7 +134,7 @@ export function runnerAlert(s: RadarSignal): string {
     `<b>${head}</b> · <b>$${esc(s.symbol)}</b> · ${T(s.tier)}`,
     up ? `${capLine(s.capAtSignal, true)} · ${up}` : capLine(s.capAtSignal, confirmed),
     ...s.reasons.slice(0, 3).map((r) => `• ${esc(TC(dollarReason(r)))}`),
-    ...(s.organic ? [`<b>${T(ORGANIC_TAG[s.organic.tag])}</b>`, ...s.organic.lines.slice(0, 3).map((r) => `• ${esc(TC(r))}`)] : []),
+    ...(s.organic ? [`<b>${T(ORGANIC_TAG[s.organic.tag])}</b>`, ...organicShown(s.organic.lines).map((r) => `• ${esc(TC(r))}`)] : []),
     ...(confirmed ? [`${T("Exit guide")}: ${esc(T(EXIT_GUIDE))}`] : []),
     ...(confirmed && s.exit ? [s.exit.usd != null ? T("You could sell about {sol} SOL (${usd}) with under 5% price impact now", { sol: s.exit.sol, usd: s.exit.usd.toLocaleString("en-US") }) : T("You could sell about {sol} SOL with under 5% price impact now", { sol: s.exit.sol })] : []),
     ...(s.stops?.length ? [`<b>${T("Rejected")}</b>`, ...s.stops.map((x) => `• ${esc(TC(x.line))}`)] : []),
@@ -143,6 +143,9 @@ export function runnerAlert(s: RadarSignal): string {
   ].join("\n");
 }
 
+/** The label's lines for a message: the funder-farm, sniper-crew and bump-bot warnings always, first; then the rest up to three. */
+const WARN = /paid from one wallet|paid from the dev's side|sniped \d+ earlier launches together|bump bot activity/;
+export const organicShown = (lines: string[]) => [...lines.filter((l) => WARN.test(l)), ...lines.filter((l) => !WARN.test(l)).slice(0, 3)];
 const ORGANIC_TAG = { organic: "Buying looks organic", mixed: "Buying looks mixed", pumped: "Buying looks pumped", botted: "Buying looks botted" } as const;
 
 /** Holders get chain alerts this much sooner than everyone else. */
@@ -266,7 +269,7 @@ const HELP_LINES = () => [
   "/rugs · the latest creator dumps, with transactions",
   "/clean · fresh launches that passed the basic checks",
   T("/watch &lt;token&gt; · alert on dumps, drained pools, graduation, big buys (up to {n})", { n: WATCH_MAX }),
-  T("/radar on · holders: runner radar signals, and a ping the moment a coin with no red flags turns"),
+  T("/radar on · holders: runner radar signals, and a ping the moment a coin with no red flags turns · /radar runners or /radar turns for one of them"),
   T("/radar · the latest confirmed runner radar signals · /radar all adds the minute-five candidates"),
   T("/link &lt;code&gt; · holders of {h}+ $ZOOAGENCY: radar signals live (an hour early), /watch alerts {m} minutes first", { h: HOLDER_MIN.toLocaleString("en-US"), m: HOLDER_HEAD_START_MS / 60_000 }),
   "/unwatch &lt;token&gt; · /list",
@@ -677,23 +680,33 @@ export function startTelegram(opts: TelegramOptions): () => void {
    * Holders can have the radar come to them: runner radar signals as they fire (strong only, or with the watch tier
    * after /radar all), and a ping the moment a coin that passed the clean list turns.
    */
-  const radarPings = async (chat: number, on: boolean, all = false) => {
+  const radarPings = async (chat: number, on: boolean, all = false, only: "runners" | "turns" | null = null) => {
     const list = new Set((await opts.store.get<number[]>("tg:radar")) ?? []);
     const wide = new Set((await opts.store.get<number[]>("tg:radar:all")) ?? []);
+    const noTurns = new Set((await opts.store.get<number[]>("tg:radar:noturns")) ?? []);
+    const noRuns = new Set((await opts.store.get<number[]>("tg:radar:noruns")) ?? []);
     if (on && !(await isHolderChat(chat))) return void send(chat, T("Radar pings are a holder perk: hold {h}+ $ZOOAGENCY and /link your wallet, then /radar on.", { h: HOLDER_MIN.toLocaleString("en-US") }));
     if (on) list.add(chat);
     else list.delete(chat);
     if (on && all) wide.add(chat);
     else wide.delete(chat);
+    noTurns.delete(chat);
+    noRuns.delete(chat);
+    if (on && only === "runners") noTurns.add(chat);
+    if (on && only === "turns") noRuns.add(chat);
     await opts.store.set("tg:radar", [...list]);
     await opts.store.set("tg:radar:all", [...wide]);
+    await opts.store.set("tg:radar:noturns", [...noTurns]);
+    await opts.store.set("tg:radar:noruns", [...noRuns]);
     if (!on) return void send(chat, T("Radar pings off."));
+    if (only === "runners") return void send(chat, T("Runner radar on: signals confirmed at minute 20 only, no turn pings. /radar on for both, /radar off to stop."));
+    if (only === "turns") return void send(chat, T("Turn pings on: a ping when a coin with no red flags turns, no runner signals. /radar on for both, /radar off to stop."));
     return void send(
       chat,
       [
         T(all ? "Runner radar on: confirmed signals, and the minute-five candidates marked early, not confirmed." : "Runner radar on: signals confirmed at minute 20. /radar all also sends the minute-five candidates."),
         T("A signal is not a call to buy: the model is frozen since 21 Nov and graded in public, and most coins still die."),
-        T("You also get a ping when a coin with no red flags turns. /radar off to stop."),
+        T("You also get a ping when a coin with no red flags turns. /radar runners for signals only, /radar turns for pings only, /radar off to stop."),
       ].join("\n"),
     );
   };
@@ -850,6 +863,7 @@ export function startTelegram(opts: TelegramOptions): () => void {
       case "/radar":
       case "/clean":
         if (arg === "on" || arg === "off" || arg === "all") return radarPings(chat, arg !== "off", arg === "all");
+        if (cmd === "/radar" && (arg === "runners" || arg === "turns")) return radarPings(chat, true, false, arg);
         return cmd === "/radar" ? runnerList(chat) : clean(chat);
       case "/leaderboard":
         return leaderboard(chat);
@@ -1020,7 +1034,9 @@ export function startTelegram(opts: TelegramOptions): () => void {
   const radarTick = async () => {
     if (stopped || !opts.northUrl || Date.now() - radarAt < 60_000) return;
     radarAt = Date.now();
-    const subs = (await opts.store.get<number[]>("tg:radar")) ?? [];
+    // Chats that asked for runner signals only (/radar runners) get no turn pings.
+    const noTurns = new Set((await opts.store.get<number[]>("tg:radar:noturns")) ?? []);
+    const subs = ((await opts.store.get<number[]>("tg:radar")) ?? []).filter((c) => !noTurns.has(c));
     const fresh = await north<{ launches: CleanLaunch[] }>("/v1/chain/clean?limit=30");
     for (const c of fresh?.launches ?? []) if (!radar.has(c.mint)) radar.set(c.mint, { symbol: c.symbol, since: Date.now(), armed: false });
     for (const [mint, t] of radar) {
@@ -1071,7 +1087,9 @@ export function startTelegram(opts: TelegramOptions): () => void {
     if (!fresh.length) return;
     for (const s of fresh) seenRunners.add(key(s));
     await opts.store.set("tg:radar:seen", [...seenRunners].slice(-500));
-    const subs = (await opts.store.get<number[]>("tg:radar")) ?? [];
+    // Chats that asked for turn pings only (/radar turns) get no runner signals.
+    const noRuns = new Set((await opts.store.get<number[]>("tg:radar:noruns")) ?? []);
+    const subs = ((await opts.store.get<number[]>("tg:radar")) ?? []).filter((c) => !noRuns.has(c));
     const wide = new Set((await opts.store.get<number[]>("tg:radar:all")) ?? []);
     for (const s of fresh) {
       if (now - (s.confirmedAt ?? s.at) > 15 * 60_000) continue;
