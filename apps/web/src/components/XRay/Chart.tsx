@@ -446,7 +446,7 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
       for (let i = 1; i < n; i++) if (d[i]!.high > d[peak]!.high) peak = i;
       const dead = d[n - 1]!.close < d[peak]!.high * 0.2;
       const to = dead ? Math.min(n - 1, Math.max(peak + 24, 40)) : n - 1;
-      c.timeScale().setVisibleLogicalRange({ from: -0.6, to: to + 3 });
+      c.timeScale().setVisibleLogicalRange({ from: -3, to: to + 3 });
     };
     fit.current = fitAll;
     // Whenever the box changes size, the whole history is fitted again, until the reader zooms or drags themselves.
