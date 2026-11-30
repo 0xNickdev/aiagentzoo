@@ -21,6 +21,25 @@ export default function Swap({ mint, symbol }: { mint: string; symbol: string })
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ sig: string; state: "confirmed" | "failed" | "unknown" | "sent" } | null>(null);
   const [funded, setFunded] = useState(0);
+  // Slippage in basis points: the reader's last choice, kept in this browser; 3% until they pick.
+  const [slip, setSlipState] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem("zoo:slippageBps"));
+      return v >= 10 && v <= 5_000 ? v : 300;
+    } catch {
+      return 300;
+    }
+  });
+  const [slipOpen, setSlipOpen] = useState(false);
+  const setSlip = (bps: number) => {
+    const v = Math.min(5_000, Math.max(10, Math.round(bps)));
+    setSlipState(v);
+    try {
+      localStorage.setItem("zoo:slippageBps", String(v));
+    } catch {
+      /* private window: kept for this page only */
+    }
+  };
 
   const inMint = side === "buy" ? SOL_MINT : mint;
   const outMint = side === "buy" ? mint : SOL_MINT;
@@ -44,13 +63,13 @@ export default function Swap({ mint, symbol }: { mint: string; symbol: string })
     const raw = BigInt(Math.round(n * 10 ** (side === "buy" ? 9 : dec)));
     const id = setTimeout(() => {
       setBusy("quote");
-      quote(inMint, outMint, raw)
+      quote(inMint, outMint, raw, slip)
         .then((r) => setQ(r))
         .catch((e: Error) => setError(e.message))
         .finally(() => setBusy(null));
     }, 350);
     return () => clearTimeout(id);
-  }, [amount, side, inMint, outMint, dec]);
+  }, [amount, side, inMint, outMint, dec, slip]);
 
   const fmt = (raw: string, d: number) => {
     const v = Number(raw) / 10 ** d;
@@ -144,6 +163,37 @@ export default function Swap({ mint, symbol }: { mint: string; symbol: string })
           </div>
         )
       )}
+      <div className="mt-2 flex items-center gap-1.5 text-[11.5px]">
+        <button type="button" onClick={() => setSlipOpen(!slipOpen)} aria-expanded={slipOpen} className="tabular-nums text-faint transition hover:text-white">
+          {t("Slippage {p}%", { p: (slip / 100).toString() })} {slipOpen ? "▴" : "▾"}
+        </button>
+        {slipOpen && (
+          <span className="ml-auto flex items-center gap-1">
+            {[100, 300, 1000, 2500].map((b) => (
+              <button key={b} type="button" onClick={() => setSlip(b)} className={`tabular-nums rounded-[5px] border px-2 py-px transition ${slip === b ? "border-white text-white" : "border-line-2 bg-night-raised text-dim hover:border-faint hover:text-white"}`}>
+                {b / 100}%
+              </button>
+            ))}
+            <input
+              inputMode="decimal"
+              aria-label={t("Custom slippage, percent")}
+              placeholder={t("custom")}
+              className="tabular-nums w-[64px] rounded-[5px] border border-line-2 bg-night px-1.5 py-px text-white outline-none placeholder:text-faint focus:border-faint"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  const v = Number((e.target as HTMLInputElement).value.replace(",", "."));
+                  if (v > 0) setSlip(v * 100);
+                }
+              }}
+              onBlur={(e) => {
+                const v = Number(e.target.value.replace(",", "."));
+                if (v > 0) setSlip(v * 100);
+              }}
+            />
+          </span>
+        )}
+      </div>
+      {slip >= 1500 && <p className="mt-1 text-[11.5px] leading-relaxed text-warn">{t("High slippage: a bot can buy ahead of you and sell into your order for up to {p}% of it.", { p: (slip / 100).toString() })}</p>}
       {side === "buy" && <FundAnyChain wallet={wallet} onConnect={() => void connect()} onFunded={onFunded} />}
       <div className="tabular-nums mt-2 min-h-[2.6em] text-[12px] leading-relaxed text-dim">
         {busy === "quote" && t("quoting…")}

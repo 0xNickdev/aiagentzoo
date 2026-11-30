@@ -391,13 +391,13 @@ export default function XRay() {
                 <Terminal r={ctx.r} market={ctx.market} />
               </Suspense>
               <VerdictPanel {...ctx} span="x-s4" compact />
+              <TradeStrip {...ctx} />
               <OddsPanel {...ctx} span="x-s4" />
               <SetupPanel {...ctx} />
               <TracePanel {...ctx} />
               <DevPanel {...ctx} />
               <FirstPanel {...ctx} />
               <ProPanel access={access} />
-              <TradeStrip {...ctx} />
               <ClaimsPanel r={ctx.r} span="x-s12" />
               <FactorsPanel r={ctx.r} />
               <SharePanel r={ctx.r} />
