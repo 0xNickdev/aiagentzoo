@@ -450,4 +450,5 @@ export const BOT_ZH: Record<string, string> = {
   "Runner radar on: signals confirmed at minute 20 only, no turn pings. /radar on for both, /radar off to stop.": "跑者雷达已开启：只推送第 20 分钟确认的信号，不推送转向提醒。/radar on 两者都要，/radar off 关闭。",
   "You also get a ping when a coin with no red flags turns. /radar runners for signals only, /radar turns for pings only, /radar off to stop.": "无红旗的币转向时也会提醒你。/radar runners 只要信号，/radar turns 只要提醒，/radar off 关闭。",
   "/radar on · holders: runner radar signals, and a ping the moment a coin with no red flags turns · /radar runners or /radar turns for one of them": "/radar on · 持币者：跑者雷达信号，以及无红旗的币转向时的提醒 · /radar runners 或 /radar turns 只开其中一个",
+  "Higher: {l}": "更高市值：{l}",
 };

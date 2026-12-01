@@ -167,6 +167,31 @@ function TokenInfo({ r }: { r: XRayReport }) {
   );
 }
 
+/**
+ * The odds up the ladder: the first rung is the run odds (85 SOL), then the higher caps from their own models. A row
+ * each: the cap in dollars, a bar on a log scale, the chance, and how it compares with the average launch.
+ */
+function Ladder({ o }: { o: NonNullable<XRayReport["check"]["odds"]> }) {
+  const rungs = [{ capSol: GRAD_SOL, p: o.run, base: o.average ?? AVG }, ...(o.ladder ?? [])];
+  const pos = (p: number) => Math.min(1, Math.max(0.02, (Math.log10(Math.max(p, 0.0005)) + 3.3) / 3.3));
+  return (
+    <div className="x-ladder" role="table" aria-label={t("Chance to pass each market cap")}>
+      {rungs.map((r) => (
+        <div key={r.capSol} role="row">
+          <span role="cell">{capOf(r.capSol, o.solUsd)}</span>
+          <i role="presentation">
+            <b style={{ width: `${pos(r.p) * 100}%` }} className={r.p < r.base ? "x-d" : ""} />
+          </i>
+          <span role="cell" className={r.p < r.base ? "x-d" : ""}>
+            {oddsPct(r.p)}%
+          </span>
+          <small role="cell">{r.base > 0 ? `${Math.round((r.p / r.base) * 10) / 10}×` : ""}</small>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Beside the chart: the odds in one block at the foot of the verdict, a bar against the average launch. */
 function OddsLine({ r }: { r: XRayReport }) {
   const o = r.check.odds;
@@ -189,6 +214,7 @@ function OddsLine({ r }: { r: XRayReport }) {
         <i style={{ width: `${pos(o.run) * 100}%` }} className={below ? "x-d" : ""} />
         <em style={{ left: `${pos(avg) * 100}%` }} />
       </div>
+      {o.ladder && o.ladder.length > 0 && <Ladder o={o} />}
       {o.settled && <p className="x-osettled">{o.settled.ran ? t("Since then: ran to {s}", { s: capOf(o.settled.peakSol, o.solUsd) }) : t("Since then: no run in {h}", { h: hoursOf(o.settled.ageMin) })}</p>}
     </div>
   );

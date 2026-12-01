@@ -36,6 +36,8 @@ export interface Odds {
   devSettled?: { dumped: boolean; ageMin: number };
   /** Today's SOL price, sent with the odds so caps read in dollars. */
   solUsd?: number;
+  /** The same minute-five read for higher caps (SOL): the chance the cap passes each after minute five. */
+  ladder?: Array<{ capSol: number; p: number; base: number }>;
 }
 
 export interface ToolStat {

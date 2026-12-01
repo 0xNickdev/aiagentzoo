@@ -31,7 +31,7 @@ order = d.ageH.sort_values(ascending=False).index
 cut = len(order) // 2
 tr, te = order[:cut], order[cut:]
 out = {}
-for target in ["peakAfter5", "alive", "dumpedLater"]:
+for target in [t for t in ["peakAfter5", "alive", "dumpedLater", "peak300", "peak700", "peak1400"] if t in d.columns]:
     y = d[target]
     lr = LogisticRegression(C=0.5, max_iter=2000, class_weight=None).fit(X.loc[tr], y.loc[tr])
     p = lr.predict_proba(X.loc[te])[:, 1]

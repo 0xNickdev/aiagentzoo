@@ -45,6 +45,18 @@ type Vec = Record<string, number>;
 
 const RUN = { intercept: -4.5509, coef: { still5: 1.0635, dumped5: -1.5096, devSold5: 0.2266, logPrior: -0.4692, priorDumpShare: -0.492, priorGrad: 0.5685, bundle15: -0.0634, launchShare: 3.6616, devShare: 11.2021, logB1: -0.4147, logB5: 0.6745, insiders: 0.4176, wash: -2.1802, crew2: 0.5282, ring3: -0.2193, social: 0.5938, mayhem: 0.8704, funderEx: 0.3672, funderMany: -0.0821 } as Vec };
 const DEV_DUMPS = { intercept: -1.7451, coef: { still5: 1.7846, dumped5: -7.9006, devSold5: -0.8198, logPrior: -0.1203, priorDumpShare: 3.083, priorGrad: -0.0079, bundle15: -2.4286, launchShare: 2.9102, devShare: 4.0896, logB1: 0.057, logB5: 0.0481, insiders: -0.6629, wash: -1.6454, crew2: -0.7616, ring3: -1.6221, social: 0.1288, mayhem: -0.1446, funderEx: 0.0953, funderMany: 0.9752 } as Vec };
+/**
+ * Higher rungs (fitted 1 Dec 2026 on 33,813 pump.fun launches 24 to 48 hours old, same minute-five features, trained
+ * on the older half): the cap passes 300 / 700 / 1,400 SOL (about $20K / $50K / $100K) after minute five. Held-out AUC
+ * 0.82 / 0.85 / 0.84; top tenth predicted 15% / 13% / 12%, actual 17.5% / 15% / 13%. `base` is how often the average
+ * launch did it. Each rung is capped at the one below, so the ladder never climbs.
+ */
+export const LADDER_FIT = "2026-12-01";
+const LADDER: Array<{ capSol: number; base: number; intercept: number; coef: Vec }> = [
+  { capSol: 300, base: 0.0197, intercept: -2.9643, coef: { still5: -0.4866, dumped5: -1.1017, devSold5: -0.8085, logPrior: -0.0326, priorDumpShare: -2.4565, priorGrad: 2.5784, bundle15: 0.3876, launchShare: 2.5898, devShare: 3.322, logB1: -0.3198, logB5: 0.4897, insiders: -0.2041, wash: -2.0834, crew2: 1.3607, ring3: 0.3486, social: 0.0146, mayhem: -0.6262, funderEx: 0.1666, funderMany: -0.6849 } as Vec },
+  { capSol: 700, base: 0.0146, intercept: -2.9407, coef: { still5: -0.91, dumped5: -1.0993, devSold5: -0.7021, logPrior: -0.094, priorDumpShare: -2.9989, priorGrad: 3.0968, bundle15: 0.6418, launchShare: 3.1173, devShare: 3.64, logB1: -0.3303, logB5: 0.2708, insiders: 0.0093, wash: -1.1935, crew2: 0.4875, ring3: 0.1905, social: -0.1863, mayhem: -0.7748, funderEx: 0.2306, funderMany: -0.5478 } as Vec },
+  { capSol: 1400, base: 0.0107, intercept: -2.8259, coef: { still5: -1.0676, dumped5: -0.6611, devSold5: -1.0858, logPrior: -0.1656, priorDumpShare: -2.7615, priorGrad: 3.475, bundle15: 1.3354, launchShare: 2.3719, devShare: 4.4552, logB1: -0.6819, logB5: 0.1226, insiders: -0.3523, wash: -0.2972, crew2: 0.573, ring3: -0.3393, social: -0.3267, mayhem: -0.7095, funderEx: 0.7986, funderMany: -0.9367 } as Vec },
+];
 /** The average launch, to say what moved the odds away from it. */
 const MEAN: Vec = { still5: 0.2283, dumped5: 0.6233, devSold5: 0.6287, logPrior: 1.9437, priorDumpShare: 0.4461, priorGrad: 0.1293, bundle15: 0.1352, launchShare: 0.0495, devShare: 0.0336, logB1: 1.8012, logB5: 1.8887, insiders: 0.0027, wash: 0.0661, crew2: 0.0145, ring3: 0.0737, social: 0.0453, mayhem: 0.3766, funderEx: 0.216, funderMany: 0.2658 };
 /** How often the average launch does it, for "N times the average". */
@@ -102,6 +114,8 @@ export interface Odds {
   devDumps: number | null;
   /** What moved the run odds most, the strongest first, each with its direction. */
   why: Array<{ says: string; up: boolean }>;
+  /** The higher caps (SOL) and the chance of passing each after minute five, with the average launch's. */
+  ladder: Array<{ capSol: number; p: number; base: number }>;
   /** Read as it stood five minutes in, or from what there is so far for a younger launch. */
   at: "5min" | "early";
   /**
@@ -132,10 +146,20 @@ export function oddsOf(i: OddsInputs, at: Odds["at"], seen?: { peak: { sol: numb
   return {
     run: Math.round(run * 1000) / 1000,
     vsAverage: Math.round((run / BASE_RUN) * 10) / 10,
+    ladder: ladderOf(x, run),
     devDumps: i.dumped5 ? null : Math.round(score(DEV_DUMPS, x) * 100) / 100,
     why: pushes,
     at,
     fit: ODDS_FIT,
     ...(seen?.peak ? { settled: { ran: true as const, peakSol: seen.peak.sol, afterMin: seen.peak.afterMin } } : seen && seen.ageMin >= SETTLED_AFTER_MIN ? { settled: { ran: false as const, ageMin: seen.ageMin } } : {}),
   };
+}
+
+/** The rungs above the run odds, each no higher than the one below it. */
+function ladderOf(x: Vec, run: number): Odds["ladder"] {
+  let cap = run;
+  return LADDER.map((m) => {
+    cap = Math.min(cap, score(m, x));
+    return { capSol: m.capSol, p: Math.round(cap * 1000) / 1000, base: m.base };
+  });
 }

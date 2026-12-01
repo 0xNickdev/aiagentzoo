@@ -343,7 +343,7 @@ export interface XRayReply {
   funding: { funder: string | null; funderIsHot: boolean; funderLabel?: string | null; funderService?: string | null; siblings: unknown[]; siblingLaunches48h: number; siblingDumped48h: number } | null;
 }
 
-type OddsLite = { at?: "5min" | "early"; run: number; vsAverage: number; devDumps: number | null; settled?: { ran: true; peakSol: number; afterMin: number } | { ran: false; ageMin: number } };
+type OddsLite = { at?: "5min" | "early"; run: number; vsAverage: number; devDumps: number | null; ladder?: Array<{ capSol: number; p: number }>; settled?: { ran: true; peakSol: number; afterMin: number } | { ran: false; ageMin: number } };
 /** A cap in dollars at today's SOL price, as people read it; in SOL until the first price is in. */
 const capOf = (sol: number) => {
   const price = solUsd();
@@ -360,7 +360,9 @@ const oddsLine = (o: OddsLite | null | undefined) => {
   if (o.settled) return T("Never passed {s} market cap in {h} h (odds at minute 5: {p})", { s: capOf(CURVE_ALIVE_SOL), h: Math.max(1, Math.round(o.settled.ageMin / 60)), p: p(o.run) });
   const dev = o.devDumps === null ? "" : ` · ${T("dev still dumps {p}", { p: p(o.devDumps) })}`;
   const x = o.vsAverage < 0.1 ? "<0.1" : o.vsAverage;
-  return `${o.at === "early" ? T("Odds so far: {p} to pass {s} market cap · {x}× the average launch", { p: p(o.run), s: capOf(CURVE_ALIVE_SOL), x }) : T("Odds at minute 5: {p} to pass {s} market cap · {x}× the average launch", { p: p(o.run), s: capOf(CURVE_ALIVE_SOL), x })}${dev}`;
+  // Higher caps on a second line: "then $21K 4% · $49K 2% · $98K 1%".
+  const ladder = o.ladder?.length ? `\n${T("Higher: {l}", { l: o.ladder.map((r) => `${capOf(r.capSol)} ${p(r.p)}`).join(" · ") })}` : "";
+  return `${o.at === "early" ? T("Odds so far: {p} to pass {s} market cap · {x}× the average launch", { p: p(o.run), s: capOf(CURVE_ALIVE_SOL), x }) : T("Odds at minute 5: {p} to pass {s} market cap · {x}× the average launch", { p: p(o.run), s: capOf(CURVE_ALIVE_SOL), x })}${dev}${ladder}`;
 };
 /** A few wallets can make the odds look strong on their own; only said while the odds are still a forecast. */
 const thinLine = (c: XRayReply["check"]) => {

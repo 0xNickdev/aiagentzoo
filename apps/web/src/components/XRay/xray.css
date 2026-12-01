@@ -530,3 +530,14 @@
 .x-fm small { font: 10.5px/1 var(--mono); color: var(--fg-4); }
 .x-found code { font: 11px/1 var(--mono); color: var(--fg-4); }
 @media (max-width: 520px) { .x-found code { display: none; } }
+
+/* The odds up the ladder of caps. */
+.x-ladder { display: flex; flex-direction: column; gap: 7px; margin-top: 2px; }
+.x-ladder > div { display: grid; grid-template-columns: 56px minmax(0, 1fr) 52px 40px; align-items: center; gap: 10px; font: 12px/1 var(--mono); color: var(--fg-3); }
+.x-ladder > div > span:first-child { color: var(--fg-4); }
+.x-ladder i { position: relative; height: 4px; border-radius: 2px; background: var(--line); }
+.x-ladder i b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--fg-2); }
+.x-ladder i b.x-d { background: var(--danger); }
+.x-ladder span:nth-child(3) { text-align: right; color: var(--fg); font-weight: 500; }
+.x-ladder span.x-d { color: var(--danger); }
+.x-ladder small { text-align: right; color: var(--fg-4); font-size: 11px; }

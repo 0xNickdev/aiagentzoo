@@ -13,7 +13,7 @@ const toks = tape.tokens.filter((t) => !t.quote && !t.venue);
 const byCreator = new Map();
 for (const t of toks) (byCreator.get(t.creator) ?? byCreator.set(t.creator, []).get(t.creator)).push(t);
 const rows = [];
-const H = ["curve5","trades5","mint","ageH","hour","mayhem","still5","dumped5","devSold5","priorLaunches","priorDumped","priorGrad","priorAlive","serial","launchN","launchShare","devShare","buyers1m","buyers5","earlyHeld","earlyWallets","washShare","bumps","creatorCrew","ringWallets","hasX","hasTg","hasWeb","nSocial","funderEx","funderDevs","funderKnown","capFirst","alive","grad","peak","peakAfter5","dumpedLater","dead"];
+const H = ["curve5","trades5","mint","ageH","hour","mayhem","still5","dumped5","devSold5","priorLaunches","priorDumped","priorGrad","priorAlive","serial","launchN","launchShare","devShare","buyers1m","buyers5","earlyHeld","earlyWallets","washShare","bumps","creatorCrew","ringWallets","hasX","hasTg","hasWeb","nSocial","funderEx","funderDevs","funderKnown","capFirst","alive","grad","peak","peakAfter5","dumpedLater","dead","peak300","peak700","peak1400"];
 for (const t of toks) {
   const age = snapAt - t.createdAt;
   if (age < 24 * 3600e3) continue;
@@ -42,7 +42,9 @@ for (const t of toks) {
     kinds.has("x") ? 1 : 0, kinds.has("tg") || kinds.has("telegram") ? 1 : 0, kinds.has("web") || kinds.has("website") ? 1 : 0, s.length,
     f ? (ex.has(f) ? 1 : 0) : "", f ? devsPerFunder.get(f) ?? 0 : "", lin.has(t.creator) ? 1 : 0,
     (t.capFirst ?? 0).toFixed(1), alive, t.graduated ? 1 : 0, (t.capPeak ?? 0).toFixed(1), (t.capPeakAt ?? 0) > at && (t.capPeak ?? 0) >= 85 ? 1 : 0,
-    t.dumped && t.dumpedAt !== null && t.dumpedAt > at ? 1 : 0, dead]);
+    t.dumped && t.dumpedAt !== null && t.dumpedAt > at ? 1 : 0, dead,
+    // Higher ladders (1 Dec): the peak after minute five past about $20K, $50K and $100K at ~$70 SOL.
+    ...[300, 700, 1400].map((x) => ((t.capPeakAt ?? 0) > at && (t.capPeak ?? 0) >= x ? 1 : 0))]);
 }
 writeFileSync(`${D}/features.csv`, [H.join(","), ...rows.map((r) => r.join(","))].join("\n"));
 console.log("rows", rows.length, "kinds", [...new Set([...soc.values()].flat().map((x) => x.kind))]);
