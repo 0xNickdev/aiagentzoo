@@ -61,7 +61,7 @@ export function TickerList({ coins, solUsd, active, onPick, onHover }: { coins: 
               <span>{c.name}</span>
             </span>
             <span className="x-fm">
-              {c.capSol != null && solUsd ? usd(c.capSol * solUsd) : ""}
+              {c.capSol != null && solUsd && c.capSol * solUsd >= 100 ? usd(c.capSol * solUsd) : ""}
               <small>
                 {age(c.createdAt)}
                 {c.buyers ? ` · ${c.buyers} ${t("buyers")}` : ""}
