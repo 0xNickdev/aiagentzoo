@@ -144,7 +144,7 @@ export function runnerAlert(s: RadarSignal): string {
 }
 
 /** The label's lines for a message: the funder-farm, sniper-crew and bump-bot warnings always, first; then the rest up to three. */
-const WARN = /paid from one wallet|paid from the dev's side|sniped \d+ earlier launches together|bump bot activity/;
+const WARN = /pool-drain template|paid from one wallet|paid from the dev's side|sniped \d+ earlier launches together|bump bot activity/;
 export const organicShown = (lines: string[]) => [...lines.filter((l) => WARN.test(l)), ...lines.filter((l) => !WARN.test(l)).slice(0, 3)];
 const ORGANIC_TAG = { organic: "Buying looks organic", mixed: "Buying looks mixed", pumped: "Buying looks pumped", botted: "Buying looks botted" } as const;
 

@@ -98,3 +98,11 @@ test("a coin that rose is rejected with the stop that fired, else confirmed with
   assert.equal(ok.stopsRead, true);
   assert.ok(ok.exit && ok.exit.sol > 0 && ok.exit.usd === Math.round(ok.exit.sol * 200));
 });
+
+test("pool-drain template: MrBeast matches, a coin off the shape does not", async () => {
+  const { drainTemplate, in5Of } = await import("../src/chain/radar.ts");
+  assert.equal(in5Of(["313 SOL cap at 5 minutes", "103 SOL in", "dev has not sold"]), 103);
+  assert.equal(drainTemplate({ graduated: true, poolSol: 83.2, buys5: 129, in5: 103 }), true);
+  assert.equal(drainTemplate({ graduated: true, poolSol: 83.2, buys5: 730, in5: 103 }), false);
+  assert.equal(drainTemplate({ graduated: false, poolSol: null, buys5: 129, in5: 103 }), false);
+});

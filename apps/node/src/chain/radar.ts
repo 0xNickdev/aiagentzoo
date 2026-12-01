@@ -286,6 +286,25 @@ export function transferShareOf(wallets: Array<{ owner: string; amount: number }
  * record, at least 1.2x minute five. The dev's sold share only grows, so under half at 20 means under half before.
  * A minute with no reading (no trades recorded by then) does not stop a coin.
  */
+/**
+ * The pool-drain template, found 1 Dec in radar.jsonl after $MrBeast: a famous-name ticker, 120 to 200 buys and 90 to
+ * 125 SOL in by minute 5, graduated before minute 20 into a pool of 70 to 105 SOL. Of 752 minute-20 stages since 27
+ * Nov, 13 matched; 10 had their pool drained within the hour (cap about 19 SOL at +1 h: NVIDIA three times, MrBeast
+ * twice, Anthropic, Apple, YouTube, GTA 6, nelson), 3 ran (SpaceX 6.5x, fomo 3.8x, Anthropic 2.9x). Too many runners
+ * to stop it: it is said first on the label, with the count, and the regrade decides.
+ */
+export const DRAIN_TEMPLATE_LINE = "launched like a pool-drain template: of 13 coins launched this way since 27 Nov, 10 had their pool drained within the hour";
+export const in5Of = (reasons: string[]): number | null => {
+  for (const r of reasons) {
+    const m = /^(\d+(?:\.\d+)?) SOL in$/.exec(r);
+    if (m) return Number(m[1]);
+  }
+  return null;
+};
+export function drainTemplate(x: { graduated: boolean; poolSol: number | null; buys5: number | null; in5: number | null }): boolean {
+  return Boolean(x.graduated && x.poolSol != null && x.poolSol >= 70 && x.poolSol <= 105 && x.buys5 != null && x.buys5 >= 120 && x.buys5 <= 200 && x.in5 != null && x.in5 >= 90 && x.in5 <= 125);
+}
+
 /** Half or more of the first buyers (10+ traced) paid from one wallet within three hops. */
 export const farmed = (f: FundCluster | null | undefined) => Boolean(f && f.traced >= 10 && f.largest * 2 >= f.of);
 
@@ -666,6 +685,10 @@ export class Radar {
       stops.push({ key: "botted", line: `buying looks botted: ${organic.lines[0] ?? "bot wallets did most of the buying"}` });
       ok = false;
       exit = null;
+    }
+    // The pool-drain template (1 Dec): a coin launched like a dozen before it is named first on its label, not stopped.
+    if (live && organic && drainTemplate({ graduated, poolSol, buys5: s.at5?.buys ?? null, in5: in5Of(s.reasons) })) {
+      organic = { ...organic, lines: [DRAIN_TEMPLATE_LINE, ...organic.lines] };
     }
     const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}), ...(extra.stairs ? { stairs: extra.stairs } : {}), ...(extra.fund ? { fund: extra.fund } : {}), ...(stops.length ? { stops } : {}), ...(live && rose ? { stopsRead: Boolean(extra.hard) } : {}), ...(exit ? { exit } : {}) };
     applyStage(s, line);
