@@ -365,7 +365,7 @@ function ScreenPanel({ cal }: { cal: Calibration }) {
               <div className="grid grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,64px))] sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,96px))] gap-x-3 px-3.5 py-2 text-[11.5px] text-faint">
                 <span>{t("passed")}</span>
                 <span className="text-right">{t("kept")}</span>
-                <span className="text-right">{t("every launch")}</span>
+                <span className="text-right">{t("all")}</span>
                 <span className="text-right">{t("lift")}</span>
               </div>
               {sc.lines.map((l, i) => (
