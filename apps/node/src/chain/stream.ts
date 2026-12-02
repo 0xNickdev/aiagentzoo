@@ -1,3 +1,4 @@
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 /**
  * The chain's live feed into the tape: Yellowstone gRPC subscriptions to pump.fun, LaunchLab, Meteora's curve and
  * PumpSwap, or a relay that reads them where the stream runs at full speed.
@@ -264,11 +265,36 @@ export async function startPumpStream(t: StreamSink, { url, token, log = console
  * speed (it gave a cloud container a tenth of pump.fun), sending north the parsed events as lines of JSON. Picks up after the
  * last event it applied when the connection drops; a relay that restarted says so and is read from its start.
  */
-export function startRelayFeed(t: PumpTape, { url, token, log = console.log }: Omit<StreamOptions, "allPools">): () => void {
+export function startRelayFeed(t: PumpTape, { url, token, log = console.log, posFile }: Omit<StreamOptions, "allPools"> & { posFile?: string }): () => void {
   let stopped = false;
   let ctl: AbortController | null = null;
+  // Where north stopped in the relay's stream, kept on disk: after a restart it asks for the gap instead of starting
+  // over, so trades (a graduation among them) made while it was down are not lost.
   let after = 0;
   let epoch = "";
+  if (posFile) {
+    try {
+      const saved = JSON.parse(readFileSync(posFile, "utf8")) as { epoch?: string; after?: number };
+      if (saved.epoch && Number(saved.after) > 0) {
+        epoch = saved.epoch;
+        after = Number(saved.after);
+        log(`[chain] relay: resuming after event ${after}`);
+      }
+    } catch {
+      /* first start, or no file: from the relay's recent events */
+    }
+  }
+  const savePos = () => {
+    if (!posFile || !epoch || !after) return;
+    try {
+      writeFileSync(`${posFile}.tmp`, JSON.stringify({ epoch, after, at: Date.now() }));
+      renameSync(`${posFile}.tmp`, posFile);
+    } catch {
+      /* next time */
+    }
+  };
+  const posTimer = posFile ? setInterval(savePos, 5_000) : null;
+  posTimer?.unref();
   /** The relay reads the stream, so a pool north starts following on its own is followed there. */
   const tellRelay = async (list: Array<{ pool: string; venue?: Venue }>) => {
     if (!list.length) return;
@@ -332,6 +358,8 @@ export function startRelayFeed(t: PumpTape, { url, token, log = console.log }: O
   const pruner = setInterval(() => t.prune(), 10 * 60_000);
   return () => {
     stopped = true;
+    if (posTimer) clearInterval(posTimer);
+    savePos();
     clearInterval(pruner);
     ctl?.abort();
   };

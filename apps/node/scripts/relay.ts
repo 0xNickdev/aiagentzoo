@@ -99,12 +99,26 @@ createServer((req, res) => {
   const after = Number(url.searchParams.get("after") ?? 0) || 0;
   res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
   res.write(`${JSON.stringify({ hello: epoch })}\n`);
-  // What the reader missed while it was away, at most the last BACKLOG events: a reader that starts over (after=0)
-  // would otherwise get the whole ring at once, overflow its buffer and be dropped, again and again.
-  const first = seq - ring.length + 1;
-  for (let i = Math.max(0, after + 1 - first, ring.length - BACKLOG); i < ring.length; i++) send(res, ring[i]!);
-  clients.add(res);
-  req.on("close", () => clients.delete(res));
+  // What the reader missed while it was away. A reader that starts over (after=0) gets the last BACKLOG events; one
+  // that says where it stopped (north after a restart) gets the whole gap the ring still holds, written at the pace the
+  // socket drains so it is never dropped for a full buffer. Live events keep landing in the ring meanwhile and are
+  // sent by the same loop; the reader joins the live set the moment it has caught up.
+  let gone = false;
+  req.on("close", () => {
+    gone = true;
+    clients.delete(res);
+  });
+  const oldest = () => seq - ring.length + 1;
+  let next = after > 0 && after + 1 >= oldest() ? after + 1 : Math.max(oldest(), seq - BACKLOG + 1);
+  void (async () => {
+    while (!gone && next <= seq) {
+      if (next < oldest()) next = oldest();
+      const ok = res.write(ring[next - oldest()]!);
+      next++;
+      if (!ok) await new Promise<void>((r) => res.once("drain", () => r()));
+    }
+    if (!gone) clients.add(res);
+  })();
 }).listen(PORT, () => console.log(`[relay] listening on :${PORT}`));
 
 // An empty line every 15 s keeps proxies from closing a quiet connection.

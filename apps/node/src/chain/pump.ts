@@ -2064,8 +2064,8 @@ export class PumpTape {
         // A pool with next to nothing left in it is not a board a trader wants to see, drained or not.
         // Twenty different wallets on the curve at least: a coin one wallet bought out in a single go graduated with
         // its whole supply in one hand, which is not what this board is for.
-        if (t.pool && !t.drained && (t.poolSol ?? 0) >= 20 && t.buyers.size + (t.moreBuyers?.size ?? 0) >= 20) migrated.push([t.mint, t.createdAt]);
-      } else if ((t.curveSol ?? 0) >= 30) soon.push([t.mint, t.curveSol ?? 0]);
+        if (t.pool && !t.drained && (t.poolSol ?? 0) >= 20 && t.buyers.size + (t.moreBuyers?.size ?? 0) >= 20 && tradedWithin(t, now, 2 * 3_600_000)) migrated.push([t.mint, t.createdAt]);
+      } else if ((t.curveSol ?? 0) >= 30 && tradedWithin(t, now, 30 * 60_000)) soon.push([t.mint, t.curveSol ?? 0]);
     }
     return {
       fresh,
@@ -2328,4 +2328,15 @@ function barAdd(t: { bars?: number[] }, ts: number, cap: number, sol: number): v
   const prevClose = i >= 0 ? b[i + 4]! : cap;
   b.splice(i + 6, 0, m, prevClose, Math.max(prevClose, cap), Math.min(prevClose, cap), cap, sol);
   if (b.length > BARS_MAX * 6) b.splice(0, b.length - BARS_MAX * 6);
+}
+
+/**
+ * A trade seen within the window, by the coin's last candle. A coin about to graduate trades every minute; one the
+ * tape has not heard from in half an hour either died quietly or moved where the tape lost it (a graduation missed
+ * while north restarted, 1 Dec: $24K shown on the board, $1.3K real), so its last cap is no longer news.
+ */
+function tradedWithin(t: { bars?: number[] }, now: number, ms: number): boolean {
+  const b = t.bars;
+  if (!b?.length) return false;
+  return now - b[b.length - 6]! * 1000 <= ms;
 }

@@ -395,7 +395,7 @@ const stopStream =
   config.role !== "north"
     ? null
     : process.env.ZOO_RELAY_URL && process.env.ZOO_RELAY_TOKEN
-      ? startRelayFeed(tape, { url: process.env.ZOO_RELAY_URL, token: process.env.ZOO_RELAY_TOKEN, log: chainLog })
+      ? startRelayFeed(tape, { url: process.env.ZOO_RELAY_URL, token: process.env.ZOO_RELAY_TOKEN, log: chainLog, posFile: join(config.dataDir, "relay-pos.json") })
       : process.env.SHYFT_GRPC_TOKEN
         ? await startPumpStream(tape, { url: process.env.SHYFT_GRPC_URL ?? "https://grpc.eu.shyft.to", token: process.env.SHYFT_GRPC_TOKEN, log: chainLog })
         : null;
