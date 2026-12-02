@@ -570,7 +570,7 @@ export default function Lab() {
 
 
           <Panel title={t("How the lab works")} meta={t("new since 1 Dec 2026")} className="lg:col-span-12" bodyClass="grid gap-x-8 gap-y-3 p-4 text-[12.5px] leading-[1.6] text-fg-2 md:grid-cols-2">
-            <p>{t("At minute five our stream reads each pump.fun launch and the odds model gives it a chance to pass four market caps. Those odds are stored the moment they are made and never changed.")}</p>
+            <p>{t("Our stream reads every launch and trade on pump.fun, PumpSwap, Raydium LaunchLab, Meteora and Raydium. The odds cover pump.fun launches, the models were fitted on its bonding curve: at minute five each one gets a chance to pass four market caps, stored the moment it is made and never changed.")}</p>
             <p>{t("A day after launch the lab asks CoinGecko's onchain API for the coin's pools and its minute candles across the first 24 hours, bonding curve and graduated pool together. The peak after minute five decides whether each line was passed.")}</p>
             <p>{t("A coin CoinGecko has no pool for is kept and counted as a failure, so dead coins weigh on the record instead of falling out of it. Launches with fewer than ten buyers at minute five are sampled one in ten and weigh ten.")}</p>
             <p>{t("Grading on someone else's data means a gap or bug in our own stream cannot flatter our own record. The CoinGecko key stays on our server; this page reads only our API.")}</p>
