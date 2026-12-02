@@ -201,6 +201,8 @@ export interface Strategy {
   /** Sell the rest at this fraction below entry, or after `maxHoldMin`. */
   stop: number;
   maxHoldMin: number;
+  /** Optional trailing stop: once in profit, sell the rest when a low falls this fraction under the highest high since entry. */
+  trail?: number;
   /** Size per trade in SOL, the fee per fill and slippage modelled as size / (pool depth) on a constant-product pool. */
   sizeSol: number;
   feePct: number;
@@ -237,6 +239,10 @@ export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean 
     let got = 0;
     let exit = "timeout";
     let held = 0;
+    // Where a timeout sells: the close of the last candle read, not the day's last candle.
+    let lastClose = entry;
+    // The trailing stop follows highs from candles already closed, so a candle never trails its own wick.
+    let high = entry;
     // A copy per trade: a step taken on one coin must not be spent for the next.
     const steps = s.takeProfit.map((x) => ({ ...x })).sort((a, b) => a.x - b.x);
     for (let i = entryIdx + 1; i < cs.length && left > 0; i++) {
@@ -257,9 +263,20 @@ export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean 
           exit = "take profit";
         }
       }
+      if (s.trail && left > 0 && high > entry) {
+        const level = high * (1 - s.trail);
+        if (level > entry * (1 - s.stop) && c.l <= level) {
+          got += left * (level / entry);
+          left = 0;
+          exit = "trailing stop";
+          break;
+        }
+      }
+      high = Math.max(high, c.h);
+      lastClose = c.c;
       if (held >= s.maxHoldMin) break;
     }
-    if (left > 0) got += left * ((cs[cs.length - 1]?.c ?? entry) / entry);
+    if (left > 0) got += left * (lastClose / entry);
     // Costs: the fee on both fills and slippage paid in, and again out.
     const net = got * (1 - slip) * (1 - s.feePct / 100) / (1 + slip) * (1 - s.feePct / 100);
     trades.push({ mint: r.mint, symbol: r.symbol, entryUsd: Math.round(entry), pnlPct: Math.round((net - 1) * 1000) / 10, grossPct: Math.round((got - 1) * 1000) / 10, exit, heldMin: Math.round(held) });

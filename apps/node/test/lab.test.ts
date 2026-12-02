@@ -86,3 +86,26 @@ test("lab: the screener keeps launches by odds, volume, verdict, dev and ticker,
   assert.equal(screen(lab, { rung: 1, minP: 0, minVolSol: 0, notAvoid: false, noSerial: false, noClones: true }, s).kept, 2);
   assert.equal(screen(lab, { rung: 1, minP: 0, minVolSol: 0, notAvoid: false, noSerial: true, noClones: false }, s).kept, 6);
 });
+
+test("lab: a timeout sells at the close when the hold ends, and a trailing stop sells under the highest high", () => {
+  const lab = new Lab(":memory:", "k", (async () => new Response("{}", { status: 404 })) as typeof fetch);
+  const born = 1_800_000_000_000;
+  const t0 = born / 1000;
+  lab.queue({ mint: "m", symbol: "M", createdAt: born, p: [0.5, 0.5, 0.5, 0.5], cap5Sol: 100, buyers5: 50, solUsd: 100 });
+  lab.db.prepare("UPDATE lab_coins SET status = 'read', peak_usd = 20000 WHERE mint = 'm'").run();
+  const ins = lab.db.prepare("INSERT INTO lab_candles (mint, t, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  // entry 10k at minute 5; 13k at minute 10; 18k high at 20; falls to 12k by 40; 3k at the end of the day
+  ins.run("m", t0 + 300, 10_000, 10_000, 10_000, 10_000, 1);
+  ins.run("m", t0 + 600, 13_000, 13_000, 12_900, 13_000, 1);
+  ins.run("m", t0 + 1200, 18_000, 18_000, 17_500, 17_800, 1);
+  ins.run("m", t0 + 2400, 12_000, 12_100, 12_000, 12_000, 1);
+  ins.run("m", t0 + 80_000, 3_000, 3_000, 3_000, 3_000, 1);
+  const base = { ...DEFAULT_STRATEGY, rung: 0, minP: 0.1, takeProfit: [{ x: 5, part: 1 }], stop: 0.9, feePct: 0, sizeSol: 0.001 };
+  // Held 10 minutes: sold at minute 10's close (1.3x), not at the day's last candle (0.3x).
+  const short = backtest(lab, { ...base, maxHoldMin: 5 });
+  assert.ok(Math.abs(short.beforeCosts!.meanPct - 30) < 0.5, `timeout at the hold: ${short.beforeCosts!.meanPct}`);
+  // A 25% trailing stop: the high is 18k, it sells at 13.5k when the 12k candle breaks it.
+  const trailed = backtest(lab, { ...base, maxHoldMin: 1440, trail: 0.25 });
+  assert.equal(trailed.exits["trailing stop"], 1);
+  assert.ok(Math.abs(trailed.beforeCosts!.meanPct - 35) < 0.5, `trailing: ${trailed.beforeCosts!.meanPct}`);
+});
