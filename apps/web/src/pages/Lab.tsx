@@ -302,8 +302,9 @@ function ScreenPanel({ cal }: { cal: Calibration }) {
   const [tp, setTp] = useState(TPS[0]!.value);
   const [stop, setStop] = useState(0.4);
   const [hold, setHold] = useState("360");
+  const [trail, setTrail] = useState("0.15");
   const [costs, setCosts] = useState(false);
-  const url = `${NORTH}/v1/lab/screen?rung=${rung}&minP=${minP}&minVol=${minVol}&notAvoid=${notAvoid ? 1 : 0}&noSerial=${noSerial ? 1 : 0}&noClones=${noClones ? 1 : 0}&entry=${entry}&tp=${encodeURIComponent(tp)}&stop=${stop}&hold=${hold}&size=0.5&fee=1`;
+  const url = `${NORTH}/v1/lab/screen?rung=${rung}&minP=${minP}&minVol=${minVol}&notAvoid=${notAvoid ? 1 : 0}&noSerial=${noSerial ? 1 : 0}&noClones=${noClones ? 1 : 0}&entry=${entry}&tp=${encodeURIComponent(tp)}&stop=${stop}&hold=${hold}&trail=${trail}&size=0.5&fee=1`;
   const { data: sc, loading, failed } = useJson<ScreenResult>(url);
   const rungs = cal.rungs.map((r, i) => ({ value: String(i), label: rungLabel(r.capSol, cal.solUsd) }));
   const line = sc?.lines[Number(rung)];
@@ -344,6 +345,19 @@ function ScreenPanel({ cal }: { cal: Calibration }) {
             </Field>
             <Field k={t("Stop loss below entry")} v={`-${Math.round(stop * 100)}%`}>
               <Slider label={t("Stop loss")} value={stop} onChange={setStop} min={0.1} max={0.9} step={0.05} />
+            </Field>
+            <Field k={t("Trailing stop under the highest price")}>
+              <SegmentedControl
+                label={t("Trailing stop")}
+                options={[
+                  { value: "0", label: t("off") },
+                  { value: "0.15", label: "15%" },
+                  { value: "0.2", label: "20%" },
+                  { value: "0.3", label: "30%" },
+                ]}
+                value={trail}
+                onChange={setTrail}
+              />
             </Field>
             <Field k={t("Sell the rest after")}>
               <SegmentedControl label={t("Longest hold")} options={HOLDS} value={hold} onChange={setHold} />
@@ -410,7 +424,7 @@ function ScreenPanel({ cal }: { cal: Calibration }) {
                     </a>
                   ))}
                 </div>
-                <p className="mt-3 text-[12px] leading-[1.55] text-dim">{t("Each trade buys at the close of the entry minute's candle, sells in steps when a later candle's high reaches the target and stops out when a low breaks the stop. After costs: a 1% fee each way and slippage for 0.5 SOL against the pool's depth at that cap. A launch reaching a line is not the same as a trade that pays: most fall back before the target.")}</p>
+                <p className="mt-3 text-[12px] leading-[1.55] text-dim">{t("Each trade buys at the close of the entry minute's candle, sells in steps when a later candle's high reaches the target, stops out when a low breaks the stop, and by default sells the rest when a low falls 15% under the highest price since entry (the one exit rule that held on both halves of the record). After costs: a 1% fee each way and slippage for 0.5 SOL against the pool's depth at that cap. A launch reaching a line is not the same as a trade that pays: most fall back before the target.")}</p>
               </div>
             )}
           </>

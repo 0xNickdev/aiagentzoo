@@ -87,6 +87,6 @@ for (const [k, rung] of cal.rungs.entries()) {
 }
 const bt = backtest(lab, DEFAULT_STRATEGY);
 console.log(
-  `\nDefault replay (odds >= ${DEFAULT_STRATEGY.minP * 100}% on the ${RUNG_SOL[DEFAULT_STRATEGY.rung]} SOL line, buy at minute ${DEFAULT_STRATEGY.entryMin}, half at 1.5x, half at 2x, stop -${DEFAULT_STRATEGY.stop * 100}%, ${DEFAULT_STRATEGY.feePct}% fee a fill plus slippage): ${bt.trades} trades, mean ${bt.meanPct}%, won ${bt.winRate ?? "-"}%.`,
+  `\nDefault replay (odds >= ${DEFAULT_STRATEGY.minP * 100}% on the ${RUNG_SOL[DEFAULT_STRATEGY.rung]} SOL line, buy at minute ${DEFAULT_STRATEGY.entryMin}, half at 1.5x, half at 2x, stop -${DEFAULT_STRATEGY.stop * 100}%, trailing stop ${(DEFAULT_STRATEGY.trail ?? 0) * 100}% under the high, ${DEFAULT_STRATEGY.feePct}% fee a fill plus slippage): ${bt.trades} trades, mean ${bt.meanPct}%, won ${bt.winRate ?? "-"}%.`,
 );
 console.log(`A sample of ${n} is small; the full record is at https://zooaiagency.com/lab. Collector settings: ${LAB.windowSec / 3600} h of minute candles per coin, up to 3 pools.`);

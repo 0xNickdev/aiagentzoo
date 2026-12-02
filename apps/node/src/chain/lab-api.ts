@@ -208,7 +208,12 @@ export interface Strategy {
   feePct: number;
 }
 
-export const DEFAULT_STRATEGY: Strategy = { rung: 1, minP: 0.1, entryMin: 5, takeProfit: [{ x: 1.5, part: 0.5 }, { x: 2, part: 0.5 }], stop: 0.4, maxHoldMin: 360, sizeSol: 0.5, feePct: 1 };
+/**
+ * The default rule. The 15% trailing stop is there because it held on both halves of the record when it was chosen
+ * (2 Dec, screened launches, entry at minute 5: older half -9.7% -> -1.9% after costs, newer half -10.7% -> -1.7%);
+ * wider trails and no take-profit fitted one half only (scripts/regrade/manage.mjs).
+ */
+export const DEFAULT_STRATEGY: Strategy = { rung: 1, minP: 0.1, entryMin: 5, takeProfit: [{ x: 1.5, part: 0.5 }, { x: 2, part: 0.5 }], stop: 0.4, maxHoldMin: 360, sizeSol: 0.5, feePct: 1, trail: 0.15 };
 
 export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean = () => true) {
   const rows = lab.db.prepare("SELECT mint, symbol, created_at, p, sol_usd, status FROM lab_coins WHERE status IN ('read', 'missing')").all() as unknown as Row[];
