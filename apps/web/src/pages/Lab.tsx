@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NODE_URLS } from "../sim/live";
 import { t } from "../i18n";
-import { Page, Panel, Tile } from "../components/site/Panel";
+import { Panel, Tile } from "../components/site/Panel";
+import LaunchField, { type FieldCoin } from "../components/lab/LaunchField";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import Slider from "../components/ui/Slider";
 
@@ -199,6 +200,10 @@ function Reading({ rung, label }: { rung: Rung; label: string }) {
   const low = rung.bins[0];
   return (
     <div className="flex flex-col gap-3 text-[13px] leading-[1.6] text-fg-2">
+      <div className="mb-1 flex items-baseline gap-3">
+        <span className="text-[40px] font-semibold leading-none tracking-[-0.04em] text-white tabular-nums">{rung.auc?.toFixed(2) ?? "-"}</span>
+        <span className="text-[12.5px] text-dim">{t("AUC on CoinGecko candles · 0.5 is a coin flip")}</span>
+      </div>
       {rung.base != null && <p>{t("Of every graded launch, {b} passed {c} within a day of launch.", { b: pct(rung.base), c: label })}</p>}
       {strong && rung.base != null && (
         <p>
@@ -206,7 +211,7 @@ function Reading({ rung, label }: { rung: Rung; label: string }) {
         </p>
       )}
       {low && low.coins >= 20 && <p>{t("The {n} launches it gave under {z} passed {p} of the time.", { n: low.coins.toLocaleString("en-US"), z: pct(low.to), p: pct(low.actual) })}</p>}
-      <p className="text-dim">{t("AUC is the chance a launch that passed was ranked above one that did not: 0.5 is a coin flip, 1 is perfect.")}</p>
+      <p className="text-dim">{t("AUC is the chance a launch that passed was ranked above one that did not.")}</p>
     </div>
   );
 }
@@ -293,6 +298,13 @@ function BacktestPanel({ cal }: { cal: Calibration }) {
         {failed && !bt && <p className="py-10 text-center text-[12.5px] text-faint">{t("The lab did not answer. Try again in a minute.")}</p>}
         {bt && (
           <>
+            {bt.trades > 0 && (
+              <p className="mb-3 text-[15px] font-medium leading-[1.45] tracking-[-0.01em] text-white">
+                {bt.meanPct < 0
+                  ? t("After costs this rule lost {x} a trade on average over {n} trades.", { x: `${Math.abs(bt.meanPct).toFixed(1)}%`, n: bt.trades })
+                  : t("After costs this rule made {x} a trade on average over {n} trades.", { x: `${bt.meanPct.toFixed(1)}%`, n: bt.trades })}
+              </p>
+            )}
             <div className="grid grid-cols-2 overflow-hidden rounded-[10px] border border-line sm:grid-cols-4 [&>*]:border-line [&>*:nth-child(-n+2)]:border-b sm:[&>*:nth-child(-n+2)]:border-b-0 [&>*:not(:last-child)]:sm:border-r [&>*:nth-child(odd)]:border-r">
               <Tile k={t("Trades")} v={bt.trades.toLocaleString("en-US")} sub={t("passed the filter")} />
               <Tile k={t("Won")} v={bt.winRate == null ? "-" : `${bt.winRate}%`} sub={t("above entry, after costs")} />
@@ -334,32 +346,102 @@ function BacktestPanel({ cal }: { cal: Calibration }) {
   );
 }
 
+/** The share that passed the line among the top 5% by odds and among the rest, weighted, and their ratio. */
+function findingOf(coins: FieldCoin[], rung: number, lineSol: number) {
+  const s = [...coins].sort((a, b) => (b[2 + rung] as number) - (a[2 + rung] as number));
+  const total = s.reduce((a, c) => a + c[8], 0);
+  let w = 0;
+  const top = { w: 0, hit: 0 };
+  const rest = { w: 0, hit: 0 };
+  for (const c of s) {
+    const g = w < total * 0.05 ? top : rest;
+    w += c[8];
+    g.w += c[8];
+    if (c[6] >= lineSol) g.hit += c[8];
+  }
+  if (!top.w || !rest.w || !rest.hit) return null;
+  const a = top.hit / top.w;
+  const b = rest.hit / rest.w;
+  return { top: a, rest: b, multiple: a / b >= 10 ? Math.round(a / b) : Math.round((a / b) * 10) / 10 };
+}
+
 export default function Lab() {
   const { data: cal, failed } = useJson<Calibration>(`${NORTH}/v1/lab/calibration`);
   const [k, setK] = useState("1");
   const rung = cal?.rungs[Number(k)];
   const label = rung ? rungLabel(rung.capSol, cal?.solUsd) : "";
   const options = useMemo(() => (cal ? cal.rungs.map((r, i) => ({ value: String(i), label: rungLabel(r.capSol, cal.solUsd) })) : []), [cal]);
+  const fieldData = useJson<{ lines: number[]; coins: FieldCoin[] }>(`${NORTH}/v1/lab/field`).data;
+  const finding = useMemo(() => (fieldData && rung ? findingOf(fieldData.coins, Number(k), rung.capSol) : null), [fieldData, rung, k]);
   return (
-    <Page
-      title={t("Odds Lab")}
-      lead={t("At minute five we put odds on every pump.fun launch passing four market caps. Here those odds are graded on CoinGecko's onchain candles, not on our own stream, and dead coins count against us. Then replay a strategy on the same candles, fees and slippage included.")}
-      side={
-        <a href={CG_URL} target="_blank" rel="noopener noreferrer" className="text-[12px] text-dim hover:text-white">
-          {t("Data provided by CoinGecko ↗")}
-        </a>
-      }
-    >
+    <div className="mx-auto max-w-[1440px] px-4 pb-10 pt-8 sm:px-5 sm:pt-12">
       {!cal && !failed && <p className="rounded-[12px] border border-line bg-night-surface py-16 text-center text-[13px] text-faint">{t("Reading the lab…")}</p>}
       {failed && !cal && <p className="rounded-[12px] border border-line bg-night-surface py-16 text-center text-[13px] text-faint">{t("The lab did not answer. Try again in a minute.")}</p>}
       {cal && rung && (
         <div className="grid gap-3 lg:grid-cols-12">
-          <div className="grid grid-cols-2 overflow-hidden rounded-[12px] border border-line bg-night-surface lg:col-span-12 lg:grid-cols-4 [&>*]:border-line [&>*:nth-child(-n+2)]:border-b lg:[&>*:nth-child(-n+2)]:border-b-0 [&>*:nth-child(odd)]:border-r lg:[&>*:not(:last-child)]:border-r">
-            <Tile k={t("Launches graded")} v={cal.coins.toLocaleString("en-US")} sub={cal.since ? t("launched since {d}", { d: day(cal.since) }) : undefined} />
-            <Tile k={t("Not on CoinGecko")} v={cal.notListed.toLocaleString("en-US")} sub={t("counted as failed")} />
-            <Tile k={t("Waiting for their first day")} v={cal.queued.toLocaleString("en-US")} sub={t("graded 24 h after launch")} />
-            <Tile k={t("AUC at {c}", { c: label })} v={rung.auc?.toFixed(2) ?? "-"} sub={t("0.5 is a coin flip")} />
-          </div>
+          <header className="mb-6 grid gap-x-10 gap-y-5 lg:col-span-12 lg:grid-cols-12 lg:items-end">
+            <h1 className="max-w-[22ch] text-balance text-[32px] font-semibold leading-[1.06] tracking-[-0.04em] text-white sm:text-[44px] lg:col-span-7 lg:text-[52px]">
+              {finding
+                ? t("Launches our odds put in the top 5% passed {c} {m}x as often as the rest.", { c: label, m: finding.multiple })
+                : t("Our minute-five odds, graded on data that is not ours.")}
+            </h1>
+            <div className="lg:col-span-5">
+              <p className="max-w-[60ch] text-[14.5px] leading-[1.6] text-fg-2">
+                {t("ZOO Odds Lab. At minute five we put odds on every pump.fun launch passing four market caps. A day later each one is graded on CoinGecko's onchain candles, not on our own stream, and dead coins count against us.")}
+              </p>
+              <a href={CG_URL} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block text-[12.5px] text-dim underline decoration-line-2 underline-offset-4 hover:text-white">
+                {t("Data provided by CoinGecko")}
+              </a>
+            </div>
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-4 sm:grid-cols-4 lg:col-span-12">
+              {[
+                [cal.coins.toLocaleString("en-US"), t("launches graded")],
+                [cal.notListed.toLocaleString("en-US"), t("not on CoinGecko, counted as failed")],
+                [cal.queued.toLocaleString("en-US"), t("waiting for their first day")],
+                [cal.since ? day(cal.since) : "-", t("first launch graded")],
+              ].map(([v, k]) => (
+                <div key={k} className="min-w-0">
+                  <dt className="text-[12px] text-dim">{k}</dt>
+                  <dd className="mt-1 text-[20px] font-medium tracking-[-0.02em] text-white tabular-nums">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          </header>
+
+          <section className="rounded-[12px] border border-line bg-night-surface lg:col-span-12" aria-labelledby="field-h">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-3">
+              <h2 id="field-h" className="text-[13px] font-medium text-white">
+                {t("Every launch, ordered by our odds")}
+              </h2>
+              <SegmentedControl label={t("Market cap line")} options={options} value={k} onChange={setK} />
+              <span className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-dim">
+                <span className="flex items-center gap-1.5">
+                  <i className="inline-block size-2 bg-white" />
+                  {t("passed {c}", { c: label })}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <i className="inline-block size-2 bg-[#26302b]" />
+                  {t("did not")}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <i className="inline-block size-2 border border-line-2 bg-[#121815]" />
+                  {t("not on CoinGecko")}
+                </span>
+              </span>
+            </div>
+            <div className="px-4 pb-3 pt-5">
+              {fieldData ? (
+                <LaunchField coins={fieldData.coins} rung={Number(k)} lineSol={rung.capSol} solUsd={cal.solUsd ?? 0} height={typeof window !== "undefined" && window.innerWidth < 640 ? 200 : 280} />
+              ) : (
+                <div className="h-[280px] animate-pulse rounded-[6px] bg-night-raised/50" />
+              )}
+              {finding && (
+                <p className="mt-1 max-w-[100ch] text-[12.5px] leading-[1.6] text-dim">
+                  {t("Hover a square for the coin, click to open it in the X-Ray. In the top 5% by odds {a} passed, in the other 95% {b}. Launches with fewer than ten buyers at minute five are sampled one in ten and weigh ten in these rates.", { a: pct(finding.top), b: pct(finding.rest) })}
+                </p>
+              )}
+            </div>
+          </section>
 
           <Panel title={t("Were the odds right?")} meta={t("one dot per odds band")} className="lg:col-span-7" bodyClass="p-3">
             <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
@@ -420,6 +502,6 @@ export default function Lab() {
           </Panel>
         </div>
       )}
-    </Page>
+    </div>
   );
 }
