@@ -23,6 +23,7 @@ test("lab: calibration counts unlisted coins as misses, backtest takes profit in
   assert.equal(bt.trades, 1); // the unlisted coin had nothing to buy into
   assert.ok(bt.meanPct > 60 && bt.meanPct < 75, `half at 1.5x, half at 2x, less fees and slippage: ${bt.meanPct}`);
   assert.equal(rung1.misses.likedButFailed.length, 2); // both missed the $30k line
+  assert.equal(rung1.misses.likedButFailed[0]!.launches, 1);
   assert.equal(rung0.misses.doubtedButPassed[0]!.symbol, "RUN");
   assert.equal(rung0.misses.likedButFailed[0]!.listed, false);
   const f = field(lab);

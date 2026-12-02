@@ -28,6 +28,7 @@ interface Miss {
   lineUsd: number;
   peakUsd: number | null;
   listed: boolean;
+  launches?: number;
 }
 interface Rung {
   capSol: number;
@@ -63,6 +64,7 @@ interface Backtest {
   bestPct: number | null;
   exits: Record<string, number>;
   sample: Trade[];
+  noMarket?: number;
 }
 
 const pct = (v: number | null | undefined, digits?: number) => {
@@ -221,6 +223,7 @@ function MissRow({ m }: { m: Miss }) {
     <a href={`/xray?mint=${m.mint}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 border-b border-line py-2 text-[12.5px] last:border-0 hover:bg-night-raised/40">
       <span className="flex min-w-0 items-baseline gap-2">
         <span className="truncate font-medium text-white">${sym(m)}</span>
+        {(m.launches ?? 1) > 1 && <span className="shrink-0 rounded-[4px] border border-line-2 px-[5px] text-[10.5px] leading-4 text-dim tabular-nums">{t("{n} launches", { n: m.launches ?? 1 })}</span>}
         <span className="shrink-0 text-faint tabular-nums">{day(m.at)}</span>
       </span>
       <span className="text-right text-fg-2 tabular-nums">{t("odds {p}", { p: pct(m.p) })}</span>

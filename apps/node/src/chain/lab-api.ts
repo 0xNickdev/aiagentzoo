@@ -69,10 +69,24 @@ function missesOf(rows: Row[], k: number, sol: number) {
     const line = sol * r.sol_usd;
     return { mint: r.mint, symbol: r.symbol, at: r.created_at, p, lineUsd: Math.round(line), peakUsd: r.peak_usd ? Math.round(r.peak_usd) : null, listed: r.status === "read", hit: (r.peak_usd ?? 0) >= line };
   });
-  const strip = ({ hit: _h, ...x }: (typeof scored)[number]) => x;
+  // A ticker farm launches one name dozens of times; it is one miss with a count, not six rows of the same name.
+  const named = new Map<string, number>();
+  for (const x of scored) if (x.symbol) named.set(x.symbol, (named.get(x.symbol) ?? 0) + 1);
+  const pick = (xs: typeof scored) => {
+    const seen = new Set<string>();
+    const out = [];
+    for (const { hit: _h, ...x } of xs) {
+      const key = x.symbol || x.mint;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ ...x, launches: named.get(x.symbol) ?? 1 });
+      if (out.length === 6) break;
+    }
+    return out;
+  };
   return {
-    likedButFailed: scored.filter((x) => !x.hit).sort((a, b) => b.p - a.p).slice(0, 6).map(strip),
-    doubtedButPassed: scored.filter((x) => x.hit).sort((a, b) => a.p - b.p).slice(0, 6).map(strip),
+    likedButFailed: pick(scored.filter((x) => !x.hit).sort((a, b) => b.p - a.p)),
+    doubtedButPassed: pick(scored.filter((x) => x.hit).sort((a, b) => a.p - b.p)),
   };
 }
 
@@ -138,6 +152,7 @@ export function backtest(lab: Lab, s: Strategy) {
   const rows = lab.db.prepare("SELECT mint, symbol, created_at, p, sol_usd, status FROM lab_coins WHERE status IN ('read', 'missing')").all() as unknown as Row[];
   const candles = lab.db.prepare("SELECT t, o, h, l, c FROM lab_candles WHERE mint = ? ORDER BY t");
   const trades: Array<{ mint: string; symbol: string; entryUsd: number; pnlPct: number; exit: string; heldMin: number }> = [];
+  let noMarket = 0;
   for (const r of rows) {
     const p = (JSON.parse(r.p) as number[])[s.rung] ?? 0;
     if (p < s.minP) continue;
@@ -151,6 +166,11 @@ export function backtest(lab: Lab, s: Strategy) {
     // Slippage on a constant-product pool: pump.fun's cap in SOL is reserve^2 / 32.19, so the SOL reserve at the entry
     // cap is sqrt(cap x 32.19), and a buy of size S moves the price by about S / reserve.
     const capSol = entry / r.sol_usd;
+    // Under the curve's starting cap there is no market to buy into (CoinGecko prices a drained curve below it).
+    if (capSol < 30) {
+      noMarket++;
+      continue;
+    }
     const depthSol = Math.max(1, Math.sqrt(capSol * 32.19));
     const slip = s.sizeSol / depthSol;
     let left = 1;
@@ -191,6 +211,7 @@ export function backtest(lab: Lab, s: Strategy) {
   return {
     strategy: s,
     trades: n,
+    noMarket,
     winRate: n ? Math.round((wins / n) * 1000) / 10 : null,
     meanPct: Math.round(mean * 10) / 10,
     medianPct: n ? sorted[Math.floor(n / 2)]!.pnlPct : null,
