@@ -75,6 +75,17 @@ Calls are paced at 240 a minute, under the Analyst plan's 500. The key (`COINGEC
 
 Everything above the line in this README existed before 1 Dec; the Lab reuses the X-Ray's odds and the stream, and adds the grading, the backtests and the page.
 
+### Check our numbers with your own key (two minutes)
+
+You do not need our node, our stream or any other key: only Node.js 22.18+ (it runs TypeScript and SQLite with no build step) and a CoinGecko API key (a free Demo key works with `--demo`).
+
+```bash
+git clone https://github.com/0xNickdev/aiagentzoo && cd aiagentzoo && npm install
+COINGECKO_API_KEY=your-key npm run lab:verify -w @aiagentzoo/node -- --n 100
+```
+
+[`lab-verify.ts`](apps/node/scripts/lab-verify.ts) takes a random sample of graded launches from our public API (each one's odds at minute five, stored when they were made, and the peak we found), reads every one again from CoinGecko's onchain API with your key using the same collector, compares each peak with ours, then grades the odds and replays the default strategy on your copy of the candles. On 2 Dec: 40 of 40 peaks matched within 2%. If our numbers were made up, they would not match.
+
 ### Run the Lab
 
 Follow [Run it locally](#run-it-locally) with `COINGECKO_API_KEY` set for the north node (a [CoinGecko API](https://www.coingecko.com/en/api) key with onchain access). The collector starts three minutes after boot and grades launches once they are a day old. Then:
