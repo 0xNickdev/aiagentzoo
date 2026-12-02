@@ -1,3 +1,5 @@
+import { createReadStream, existsSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 
 /**
@@ -56,6 +58,16 @@ const SCHEMA = `
     status TEXT NOT NULL DEFAULT 'queued'
   ) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS lab_coins_status ON lab_coins (status, created_at);
+  CREATE INDEX IF NOT EXISTS lab_coins_symbol ON lab_coins (symbol);
+  CREATE TABLE IF NOT EXISTS lab_marks (
+    mint TEXT PRIMARY KEY,
+    verdict TEXT,
+    fee REAL,
+    sol_in REAL,
+    sol_out REAL,
+    buyers INTEGER,
+    serial INTEGER NOT NULL DEFAULT 0
+  ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS lab_candles (
     mint TEXT NOT NULL,
     t INTEGER NOT NULL,
@@ -178,6 +190,38 @@ export class Lab {
       read++;
     }
     return { read, missing };
+  }
+
+  /**
+   * What our own reading said at minute five, kept for the screener: the verdict, creator fees and SOL in and out (the
+   * volume), buyers, and whether the dev was a serial dumper. Written when the minute-five mark is made.
+   */
+  mark(row: { mint: string; min: number; verdict?: string | null; creatorFeesSol?: number | null; solIn?: number | null; solOut?: number | null; buyers?: number | null; reasons?: string[] | null }): void {
+    if (row.min !== 5) return;
+    const serial = (row.reasons ?? []).some((r) => /this creator dumped \d+ of their|its dev dumped \d+ of/.test(r)) ? 1 : 0;
+    this.db
+      .prepare("INSERT OR REPLACE INTO lab_marks (mint, verdict, fee, sol_in, sol_out, buyers, serial) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(row.mint, row.verdict ?? null, row.creatorFeesSol ?? null, row.solIn ?? null, row.solOut ?? null, row.buyers ?? null, serial);
+  }
+
+  /** Fills lab_marks from the marks file once, for launches marked before the screener existed. */
+  async backfillMarks(path: string, since: number): Promise<number> {
+    if (!existsSync(path) || (this.db.prepare("SELECT count(*) AS n FROM lab_marks").get() as { n: number }).n > 0) return 0;
+    let n = 0;
+    this.db.exec("BEGIN");
+    for await (const line of createInterface({ input: createReadStream(path) })) {
+      if (!line.includes('"min":5,')) continue;
+      try {
+        const d = JSON.parse(line) as Parameters<Lab["mark"]>[0] & { createdAt?: number };
+        if ((d.createdAt ?? 0) < since) continue;
+        this.mark(d);
+        if (++n % 2000 === 0) (this.db.exec("COMMIT"), this.db.exec("BEGIN"));
+      } catch {
+        /* a torn line */
+      }
+    }
+    this.db.exec("COMMIT");
+    return n;
   }
 
   counts(): Record<string, number> {

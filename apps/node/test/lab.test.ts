@@ -55,3 +55,34 @@ test("lab: a coin that fills a whole page of minutes is read back to its launch"
   assert.equal(first.n, 1440);
   assert.equal(calls.filter((u) => u.includes("/ohlcv/")).length, 2);
 });
+
+test("lab: the screener keeps launches by odds, volume, verdict, dev and ticker, and replays them before and after costs", async () => {
+  const { screen } = await import("../src/chain/lab-api.ts");
+  const lab = new Lab(":memory:", "k", (async () => new Response("{}", { status: 404 })) as typeof fetch);
+  const born = 1_800_000_000_000;
+  const t0 = born / 1000;
+  const add = (mint: string, symbol: string, p1: number, peak: number) => {
+    lab.queue({ mint, symbol, createdAt: born, p: [0.5, p1, 0.1, 0.01], cap5Sol: 100, buyers5: 50, solUsd: 100 });
+    lab.db.prepare("UPDATE lab_coins SET status = 'read', peak_usd = ? WHERE mint = ?").run(peak, mint);
+  };
+  add("good", "GOOD", 0.3, 40_000);
+  add("loud", "LOUD", 0.3, 10_000);
+  add("farm1", "FARM", 0.01, 1_000);
+  for (let i = 2; i <= 5; i++) add(`farm${i}`, "FARM", 0.01, 1_000);
+  lab.mark({ mint: "good", min: 5, verdict: "caution", creatorFeesSol: 0.8, solIn: 120, solOut: 90, buyers: 60, reasons: [] });
+  lab.mark({ mint: "loud", min: 5, verdict: "avoid", creatorFeesSol: 0.1, solIn: 10, solOut: 5, buyers: 20, reasons: ["this creator dumped 9 of their 10 launches in 48 hours"] });
+  lab.mark({ mint: "ignored", min: 3, verdict: "avoid" });
+  const ins = lab.db.prepare("INSERT INTO lab_candles (mint, t, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  [[300, 10_000], [360, 16_000], [420, 25_000]].forEach(([dt, c]) => ins.run("good", t0 + dt!, c!, c!, c! * 0.98, c!, 1));
+  const s = { ...DEFAULT_STRATEGY, rung: 1 };
+  const all = screen(lab, { rung: 1, minP: 0, minVolSol: 0, notAvoid: false, noSerial: false, noClones: false }, s);
+  assert.equal(all.kept, 7);
+  assert.equal(all.withMinuteFive, 2);
+  const tight = screen(lab, { rung: 1, minP: 0.1, minVolSol: 100, notAvoid: true, noSerial: true, noClones: true }, s);
+  assert.equal(tight.kept, 1);
+  assert.equal(tight.lines[1]!.kept, 1); // GOOD passed 300 SOL ($30k at $100)
+  assert.equal(tight.replay.trades, 1);
+  assert.ok(tight.replay.beforeCosts!.meanPct > tight.replay.meanPct, "costs come off");
+  assert.equal(screen(lab, { rung: 1, minP: 0, minVolSol: 0, notAvoid: false, noSerial: false, noClones: true }, s).kept, 2);
+  assert.equal(screen(lab, { rung: 1, minP: 0, minVolSol: 0, notAvoid: false, noSerial: true, noClones: false }, s).kept, 6);
+});

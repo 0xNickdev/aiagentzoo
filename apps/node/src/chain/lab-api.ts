@@ -118,6 +118,55 @@ export function sample(lab: Lab, n: number) {
   return rows.map((r) => ({ mint: r.mint, symbol: r.symbol, createdAt: r.created_at, p: JSON.parse(r.p) as number[], cap5Sol: r.cap5_sol, buyers5: r.buyers5, solUsd: r.sol_usd, peakUsd: r.peak_usd, listed: r.status === "read" }));
 }
 
+export interface Screen {
+  /** Our odds on a line (index into RUNG_SOL) at minute five, at least. */
+  rung: number;
+  minP: number;
+  /** SOL traded (in and out) by minute five, at least. */
+  minVolSol: number;
+  /** Leave out launches our verdict said avoid at minute five, launches by a serial dumper, and tickers launched five or more times. */
+  notAvoid: boolean;
+  noSerial: boolean;
+  noClones: boolean;
+}
+
+/**
+ * The screener: launches that pass the chosen filters, how many of them passed each market-cap line on CoinGecko's
+ * candles against every launch, and the replay of a strategy on them before and after costs.
+ */
+export function screen(lab: Lab, f: Screen, s: Strategy) {
+  const rows = lab.db
+    .prepare("SELECT c.mint, c.symbol, c.p, c.buyers5, c.sol_usd, c.peak_usd, m.verdict, m.sol_in, m.sol_out, m.serial FROM lab_coins c LEFT JOIN lab_marks m USING (mint) WHERE c.status IN ('read', 'missing')")
+    .all() as unknown as Array<Row & { verdict: string | null; sol_in: number | null; sol_out: number | null; serial: number | null }>;
+  const named = new Map<string, number>();
+  for (const r of rows) if (r.symbol) named.set(r.symbol, (named.get(r.symbol) ?? 0) + 1);
+  const w = (r: Row) => (r.buyers5 >= 10 ? 1 : 10);
+  const passes = (r: (typeof rows)[number]) => {
+    if (((JSON.parse(r.p) as number[])[f.rung] ?? 0) < f.minP) return false;
+    if (f.minVolSol > 0 && (r.sol_in ?? 0) + (r.sol_out ?? 0) < f.minVolSol) return false;
+    if (f.notAvoid && r.verdict === "avoid") return false;
+    if (f.noSerial && r.serial) return false;
+    if (f.noClones && (named.get(r.symbol) ?? 0) >= 5) return false;
+    return true;
+  };
+  const kept = rows.filter(passes);
+  const keptSet = new Set(kept.map((r) => r.mint));
+  const rate = (xs: typeof rows, sol: number) => {
+    const tw = xs.reduce((a, r) => a + w(r), 0);
+    return tw ? Math.round((xs.reduce((a, r) => a + ((r.peak_usd ?? 0) >= sol * r.sol_usd ? w(r) : 0), 0) / tw) * 10_000) / 10_000 : null;
+  };
+  const marked = rows.filter((r) => r.verdict != null).length;
+  return {
+    filters: f,
+    launches: rows.length,
+    withMinuteFive: marked,
+    kept: kept.length,
+    keptShare: rows.length ? Math.round((kept.reduce((a, r) => a + w(r), 0) / rows.reduce((a, r) => a + w(r), 0)) * 10_000) / 10_000 : 0,
+    lines: RUNG_SOL.map((sol) => ({ lineSol: sol, kept: rate(kept, sol), all: rate(rows, sol) })),
+    replay: backtest(lab, { ...s, minP: 0 }, (m) => keptSet.has(m)),
+  };
+}
+
 /** Weighted AUC: the chance a coin that passed is ranked above one that did not. */
 function aucOf(xs: Array<{ p: number; y: number; w: number }>): number | null {
   const s = [...xs].sort((a, b) => a.p - b.p);
@@ -159,14 +208,14 @@ export interface Strategy {
 
 export const DEFAULT_STRATEGY: Strategy = { rung: 1, minP: 0.1, entryMin: 5, takeProfit: [{ x: 1.5, part: 0.5 }, { x: 2, part: 0.5 }], stop: 0.4, maxHoldMin: 360, sizeSol: 0.5, feePct: 1 };
 
-export function backtest(lab: Lab, s: Strategy) {
+export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean = () => true) {
   const rows = lab.db.prepare("SELECT mint, symbol, created_at, p, sol_usd, status FROM lab_coins WHERE status IN ('read', 'missing')").all() as unknown as Row[];
   const candles = lab.db.prepare("SELECT t, o, h, l, c FROM lab_candles WHERE mint = ? ORDER BY t");
-  const trades: Array<{ mint: string; symbol: string; entryUsd: number; pnlPct: number; exit: string; heldMin: number }> = [];
+  const trades: Array<{ mint: string; symbol: string; entryUsd: number; pnlPct: number; grossPct: number; exit: string; heldMin: number }> = [];
   let noMarket = 0;
   for (const r of rows) {
     const p = (JSON.parse(r.p) as number[])[s.rung] ?? 0;
-    if (p < s.minP) continue;
+    if (p < s.minP || !keep(r.mint)) continue;
     const cs = candles.all(r.mint) as Array<{ t: number; o: number; h: number; l: number; c: number }>;
     const born = Math.floor(r.created_at / 1000);
     const entryIdx = cs.findIndex((c) => c.t >= born + s.entryMin * 60);
@@ -213,16 +262,19 @@ export function backtest(lab: Lab, s: Strategy) {
     if (left > 0) got += left * ((cs[cs.length - 1]?.c ?? entry) / entry);
     // Costs: the fee on both fills and slippage paid in, and again out.
     const net = got * (1 - slip) * (1 - s.feePct / 100) / (1 + slip) * (1 - s.feePct / 100);
-    trades.push({ mint: r.mint, symbol: r.symbol, entryUsd: Math.round(entry), pnlPct: Math.round((net - 1) * 1000) / 10, exit, heldMin: Math.round(held) });
+    trades.push({ mint: r.mint, symbol: r.symbol, entryUsd: Math.round(entry), pnlPct: Math.round((net - 1) * 1000) / 10, grossPct: Math.round((got - 1) * 1000) / 10, exit, heldMin: Math.round(held) });
   }
   const n = trades.length;
   const wins = trades.filter((t) => t.pnlPct > 0).length;
   const mean = n ? trades.reduce((a, t) => a + t.pnlPct, 0) / n : 0;
   const sorted = [...trades].sort((a, b) => a.pnlPct - b.pnlPct);
+  // Before costs: the price move alone, for a reader who sets their own fee and size.
+  const gross = [...trades].map((t) => t.grossPct).sort((a, b) => a - b);
   return {
     strategy: s,
     trades: n,
     noMarket,
+    beforeCosts: n ? { meanPct: Math.round((gross.reduce((a, b) => a + b, 0) / n) * 10) / 10, medianPct: gross[Math.floor(n / 2)]!, winRate: Math.round((gross.filter((g) => g > 0).length / n) * 1000) / 10 } : null,
     winRate: n ? Math.round((wins / n) * 1000) / 10 : null,
     meanPct: Math.round(mean * 10) / 10,
     medianPct: n ? sorted[Math.floor(n / 2)]!.pnlPct : null,

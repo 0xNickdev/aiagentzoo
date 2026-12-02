@@ -25,7 +25,7 @@ import { SideWallets } from "./chain/sidewallets.ts";
 import { oddsOutsideOf } from "./routes/check.ts";
 import { OddsRecord, setOddsRecord } from "./chain/odds-record.ts";
 import { LAB, Lab } from "./chain/lab.ts";
-import { setLab } from "./chain/lab-api.ts";
+import { labOf, setLab } from "./chain/lab-api.ts";
 import { hash32 } from "./chain/pumpHelpers.ts";
 import { oddsOf } from "./chain/odds.ts";
 import { type FundCluster, fundClusterOf } from "./chain/fund-clusters.ts";
@@ -218,6 +218,11 @@ if (config.role === "north") {
   if (process.env.COINGECKO_API_KEY) {
     const lab = new Lab(join(config.dataDir, "lab.db"), process.env.COINGECKO_API_KEY);
     setLab(lab);
+    // Once: the minute-five readings already in the marks file, from the lab's first launches on.
+    void lab
+      .backfillMarks(join(config.dataDir, "chain-marks.jsonl"), Date.UTC(2026, 10, 29))
+      .then((n) => n && console.log(`[${config.id}] lab: ${n} minute-five readings backfilled`))
+      .catch((e: Error) => console.log(`[${config.id}] lab backfill failed: ${e.message}`));
     let labBusy = false;
     const labTick = async () => {
       if (labBusy) return;
@@ -278,6 +283,14 @@ if (config.role === "north") {
   setInterval(() => {
     try {
       writeMarks(join(config.dataDir, "chain-marks.jsonl"), Date.now(), (row, info) => {
+        // The lab keeps the minute-five reading of every launch for its screener.
+        if (row.min === 5) {
+          try {
+            labOf()?.mark(row as Parameters<Lab["mark"]>[0]);
+          } catch {
+            /* the mark stands without it */
+          }
+        }
         if (!radar) return;
         // A candidate at minute twenty: its first 100 buyers as they stand now go to the slim buyer record (written in
         // the worker), and how many of the first 30 still hold feeds the organic label.
