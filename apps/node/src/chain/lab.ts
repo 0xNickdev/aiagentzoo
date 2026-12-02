@@ -80,12 +80,20 @@ export class Lab {
   private readonly f: Fetch;
   private stamps: number[] = [];
 
-  constructor(path: string, key: string, f: Fetch = fetch) {
+  private readonly base: string;
+  private readonly header: string;
+  private readonly perMin: number;
+
+  /** `demo`: a free CoinGecko Demo key (public API host, its own header, 30 calls a minute) instead of a paid one. */
+  constructor(path: string, key: string, f: Fetch = fetch, opts: { demo?: boolean; callsPerMin?: number } = {}) {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
     this.db.exec(SCHEMA);
     this.key = key;
     this.f = f;
+    this.base = opts.demo ? CG.replace("pro-api.coingecko.com", "api.coingecko.com") : CG;
+    this.header = opts.demo ? "x-cg-demo-api-key" : "x-cg-pro-api-key";
+    this.perMin = opts.callsPerMin ?? (opts.demo ? 28 : LAB.callsPerMin);
   }
 
   has(mint: string): boolean {
@@ -102,13 +110,13 @@ export class Lab {
   private async pace(): Promise<void> {
     const now = Date.now();
     this.stamps = this.stamps.filter((t) => now - t < 60_000);
-    if (this.stamps.length >= LAB.callsPerMin) await new Promise((r) => setTimeout(r, 60_000 - (now - this.stamps[0]!) + 50));
+    if (this.stamps.length >= this.perMin) await new Promise((r) => setTimeout(r, 60_000 - (now - this.stamps[0]!) + 50));
     this.stamps.push(Date.now());
   }
 
   private async get<T>(path: string): Promise<{ status: number; body: T | null }> {
     await this.pace();
-    const r = await this.f(`${CG}${path}`, { headers: { "x-cg-pro-api-key": this.key, accept: "application/json" }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    const r = await this.f(`${this.base}${path}`, { headers: { [this.header]: this.key, accept: "application/json" }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
     if (!r) return { status: 0, body: null };
     return { status: r.status, body: r.ok ? ((await r.json()) as T) : null };
   }

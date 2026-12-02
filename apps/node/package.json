@@ -12,7 +12,8 @@
     "dev": "node --disable-warning=ExperimentalWarning scripts/federation.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts",
-    "keys": "node --disable-warning=ExperimentalWarning scripts/keys.ts"
+    "keys": "node --disable-warning=ExperimentalWarning scripts/keys.ts",
+    "lab:verify": "node --disable-warning=ExperimentalWarning scripts/lab-verify.ts"
   },
   "dependencies": {
     "@aiagentzoo/sdk": "*",

@@ -107,6 +107,17 @@ export function field(lab: Lab) {
   };
 }
 
+/**
+ * A random sample of graded launches with everything the lab stored for them, so anyone with their own CoinGecko key
+ * can read the same coins again and check every peak (scripts/lab-verify.ts).
+ */
+export function sample(lab: Lab, n: number) {
+  const rows = lab.db
+    .prepare("SELECT mint, symbol, created_at, p, cap5_sol, buyers5, sol_usd, peak_usd, status FROM lab_coins WHERE status IN ('read', 'missing') ORDER BY random() LIMIT ?")
+    .all(Math.max(1, Math.min(500, Math.floor(n)))) as unknown as Row[];
+  return rows.map((r) => ({ mint: r.mint, symbol: r.symbol, createdAt: r.created_at, p: JSON.parse(r.p) as number[], cap5Sol: r.cap5_sol, buyers5: r.buyers5, solUsd: r.sol_usd, peakUsd: r.peak_usd, listed: r.status === "read" }));
+}
+
 /** Weighted AUC: the chance a coin that passed is ranked above one that did not. */
 function aucOf(xs: Array<{ p: number; y: number; w: number }>): number | null {
   const s = [...xs].sort((a, b) => a.p - b.p);
