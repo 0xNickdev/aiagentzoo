@@ -98,6 +98,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/lab",
+      "destination": "/index.html"
+    },
+    {
       "source": "/contests",
       "destination": "/index.html"
     },

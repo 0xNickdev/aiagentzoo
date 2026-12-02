@@ -20,6 +20,7 @@ const LINKS: Item[] = [
   { label: "X-Ray", href: "/xray", also: ["/callers", "/volume"] },
   { label: "Feed", href: "/feed" },
   { label: "Radar", href: "/radar", soonUntil: RADAR_RELEASE_AT },
+  { label: "Lab", href: "/lab" },
   { label: "Contests", href: "/contests", also: ["/play"] },
   { label: "Roadmap", href: "/roadmap" },
   { label: "Token", href: "/token" },
