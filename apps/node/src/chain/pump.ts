@@ -1130,6 +1130,12 @@ export class PumpTape {
     return { capSol, state, dumpedAt: t.dumpedAt };
   }
 
+  /** The cap (SOL) the curve stood at at the minute-five reading, for the lab's entries; null without that reading. */
+  capAt5Of(mint: string): number | null {
+    const c = this.tokens.get(mint)?.at5?.curve;
+    return c == null ? null : curveCapOf(c);
+  }
+
   /** A coin's highest cap (SOL) and when it was made, for grading the odds; null when the tape no longer holds it. */
   peakOf(mint: string): { peak: number; at: number } | null {
     const t = this.tokens.get(mint);

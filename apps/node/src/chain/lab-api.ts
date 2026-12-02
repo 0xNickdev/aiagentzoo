@@ -1,0 +1,165 @@
+import type { Lab } from "./lab.ts";
+import { RUNG_SOL } from "./lab.ts";
+
+/**
+ * What the lab answers, from lab.db only (CoinGecko's candles and our stored minute-five odds):
+ *  - calibration: for each rung, launches bucketed by what our odds said, against how many passed the rung after minute
+ *    five on CoinGecko's candles; coins CoinGecko never listed are reported, not hidden.
+ *  - backtest: a rule-based strategy replayed candle by candle with a fee and slippage on every fill.
+ */
+
+let shared: Lab | null = null;
+export const setLab = (l: Lab | null) => {
+  shared = l;
+};
+export const labOf = () => shared;
+
+const EDGES = [0, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.35, 0.5, 1.0001];
+
+interface Row {
+  mint: string;
+  symbol: string;
+  created_at: number;
+  p: string;
+  cap5_sol: number | null;
+  buyers5: number;
+  sol_usd: number;
+  peak_usd: number | null;
+  status: string;
+}
+
+export function calibration(lab: Lab) {
+  const rows = lab.db.prepare("SELECT mint, symbol, created_at, p, cap5_sol, buyers5, sol_usd, peak_usd, status FROM lab_coins WHERE status IN ('read', 'missing')").all() as unknown as Row[];
+  // Coins sampled one in ten (fewer than ten buyers by minute five) weigh ten, so the totals stand for every launch.
+  const w = (r: Row) => (r.buyers5 >= 10 ? 1 : 10);
+  const rungs = RUNG_SOL.map((sol, k) => {
+    const bins = EDGES.slice(1).map((to, i) => ({ from: EDGES[i]!, to: Math.min(1, to), n: 0, w: 0, sumP: 0, hits: 0 }));
+    for (const r of rows) {
+      const p = (JSON.parse(r.p) as number[])[k] ?? 0;
+      const b = bins.find((x) => p >= x.from && p < x.to) ?? bins[bins.length - 1]!;
+      // A coin CoinGecko never listed did not pass anything: dead coins count against us, not out of the sample.
+      const hit = (r.peak_usd ?? 0) >= sol * r.sol_usd ? 1 : 0;
+      b.n++;
+      b.w += w(r);
+      b.sumP += p * w(r);
+      b.hits += hit * w(r);
+    }
+    const all = bins.reduce((a, b) => ({ w: a.w + b.w, hits: a.hits + b.hits }), { w: 0, hits: 0 });
+    return {
+      capSol: sol,
+      base: all.w ? Math.round((all.hits / all.w) * 10_000) / 10_000 : null,
+      bins: bins.filter((b) => b.n).map((b) => ({ from: b.from, to: b.to, coins: b.n, predicted: Math.round((b.sumP / b.w) * 10_000) / 10_000, actual: Math.round((b.hits / b.w) * 10_000) / 10_000 })),
+      auc: aucOf(rows.map((r) => ({ p: (JSON.parse(r.p) as number[])[k] ?? 0, y: (r.peak_usd ?? 0) >= sol * r.sol_usd ? 1 : 0, w: w(r) }))),
+    };
+  });
+  const counts = lab.counts();
+  return { source: "CoinGecko onchain OHLCV (minute candles, first 24 h)", coins: rows.length, listed: counts.read ?? 0, notListed: counts.missing ?? 0, queued: counts.queued ?? 0, since: rows.length ? Math.min(...rows.map((r) => r.created_at)) : null, rungs };
+}
+
+/** Weighted AUC: the chance a coin that passed is ranked above one that did not. */
+function aucOf(xs: Array<{ p: number; y: number; w: number }>): number | null {
+  const s = [...xs].sort((a, b) => a.p - b.p);
+  let negW = 0;
+  let sum = 0;
+  let posW = 0;
+  for (let i = 0; i < s.length; ) {
+    let j = i;
+    let pw = 0;
+    let nw = 0;
+    while (j < s.length && s[j]!.p === s[i]!.p) {
+      if (s[j]!.y) pw += s[j]!.w;
+      else nw += s[j]!.w;
+      j++;
+    }
+    sum += pw * (negW + nw / 2);
+    negW += nw;
+    posW += pw;
+    i = j;
+  }
+  return posW && negW ? Math.round((sum / (posW * negW)) * 1000) / 1000 : null;
+}
+
+export interface Strategy {
+  /** Which coins: minimum odds on a rung (index into RUNG_SOL) at minute five. */
+  rung: number;
+  minP: number;
+  /** Entry this many minutes after launch, at that candle's close. */
+  entryMin: number;
+  /** Take profit in steps: sell `part` of the position at `x` times the entry. */
+  takeProfit: Array<{ x: number; part: number }>;
+  /** Sell the rest at this fraction below entry, or after `maxHoldMin`. */
+  stop: number;
+  maxHoldMin: number;
+  /** Size per trade in SOL, the fee per fill and slippage modelled as size / (pool depth) on a constant-product pool. */
+  sizeSol: number;
+  feePct: number;
+}
+
+export const DEFAULT_STRATEGY: Strategy = { rung: 1, minP: 0.1, entryMin: 5, takeProfit: [{ x: 1.5, part: 0.5 }, { x: 2, part: 0.5 }], stop: 0.4, maxHoldMin: 360, sizeSol: 0.5, feePct: 1 };
+
+export function backtest(lab: Lab, s: Strategy) {
+  const rows = lab.db.prepare("SELECT mint, symbol, created_at, p, sol_usd, status FROM lab_coins WHERE status IN ('read', 'missing')").all() as unknown as Row[];
+  const candles = lab.db.prepare("SELECT t, o, h, l, c FROM lab_candles WHERE mint = ? ORDER BY t");
+  const trades: Array<{ mint: string; symbol: string; entryUsd: number; pnlPct: number; exit: string; heldMin: number }> = [];
+  for (const r of rows) {
+    const p = (JSON.parse(r.p) as number[])[s.rung] ?? 0;
+    if (p < s.minP) continue;
+    const cs = candles.all(r.mint) as Array<{ t: number; o: number; h: number; l: number; c: number }>;
+    const born = Math.floor(r.created_at / 1000);
+    const entryIdx = cs.findIndex((c) => c.t >= born + s.entryMin * 60);
+    // No candle at entry: CoinGecko had nothing to buy into, so no trade (counted below).
+    if (entryIdx < 0) continue;
+    const e = cs[entryIdx]!;
+    const entry = e.c;
+    // Slippage on a constant-product pool: pump.fun's cap in SOL is reserve^2 / 32.19, so the SOL reserve at the entry
+    // cap is sqrt(cap x 32.19), and a buy of size S moves the price by about S / reserve.
+    const capSol = entry / r.sol_usd;
+    const depthSol = Math.max(1, Math.sqrt(capSol * 32.19));
+    const slip = s.sizeSol / depthSol;
+    let left = 1;
+    let got = 0;
+    let exit = "timeout";
+    let held = 0;
+    // A copy per trade: a step taken on one coin must not be spent for the next.
+    const steps = s.takeProfit.map((x) => ({ ...x })).sort((a, b) => a.x - b.x);
+    for (let i = entryIdx + 1; i < cs.length && left > 0; i++) {
+      const c = cs[i]!;
+      held = (c.t - e.t) / 60;
+      if (c.l <= entry * (1 - s.stop)) {
+        got += left * (1 - s.stop);
+        left = 0;
+        exit = "stop";
+        break;
+      }
+      for (const st of steps) {
+        if (left > 0 && c.h >= entry * st.x && st.part > 0) {
+          const part = Math.min(left, st.part);
+          got += part * st.x;
+          left -= part;
+          st.part = 0;
+          exit = "take profit";
+        }
+      }
+      if (held >= s.maxHoldMin) break;
+    }
+    if (left > 0) got += left * ((cs[cs.length - 1]?.c ?? entry) / entry);
+    // Costs: the fee on both fills and slippage paid in, and again out.
+    const net = got * (1 - slip) * (1 - s.feePct / 100) / (1 + slip) * (1 - s.feePct / 100);
+    trades.push({ mint: r.mint, symbol: r.symbol, entryUsd: Math.round(entry), pnlPct: Math.round((net - 1) * 1000) / 10, exit, heldMin: Math.round(held) });
+  }
+  const n = trades.length;
+  const wins = trades.filter((t) => t.pnlPct > 0).length;
+  const mean = n ? trades.reduce((a, t) => a + t.pnlPct, 0) / n : 0;
+  const sorted = [...trades].sort((a, b) => a.pnlPct - b.pnlPct);
+  return {
+    strategy: s,
+    trades: n,
+    winRate: n ? Math.round((wins / n) * 1000) / 10 : null,
+    meanPct: Math.round(mean * 10) / 10,
+    medianPct: n ? sorted[Math.floor(n / 2)]!.pnlPct : null,
+    worstPct: n ? sorted[0]!.pnlPct : null,
+    bestPct: n ? sorted[n - 1]!.pnlPct : null,
+    exits: trades.reduce<Record<string, number>>((a, t) => ((a[t.exit] = (a[t.exit] ?? 0) + 1), a), {}),
+    sample: sorted.slice(-5).reverse().concat(sorted.slice(0, 5)),
+  };
+}

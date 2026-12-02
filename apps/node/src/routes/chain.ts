@@ -8,6 +8,7 @@ import { outflowsEnabled, cachedOutflows } from "../chain/outflows.ts";
 import { tape } from "../chain/pump.ts";
 import { solUsd } from "../chain/price.ts";
 import { oddsRecord } from "../chain/odds-record.ts";
+import { backtest, calibration, DEFAULT_STRATEGY, labOf } from "../chain/lab-api.ts";
 import { route, ROUTE, norm, fromPeer, clientIp, readJson, clampInt, json } from "./http.ts";
 import type { RouteContext } from "./context.ts";
 
@@ -190,6 +191,26 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
       if (gtCache.size > 5_000) gtCache.delete(gtCache.keys().next().value!);
     }
     return sendGt(res, r.status, body);
+  }
+  // ZOO Odds Lab: our minute-five odds graded on CoinGecko's candles, and strategies backtested on them.
+  if (req.method === "GET" && path === "/v1/lab/calibration") {
+    const lab = labOf();
+    if (!lab) return json(res, 404, { error: "the lab runs on north" });
+    res.setHeader("cache-control", "public, max-age=120");
+    return json(res, 200, calibration(lab));
+  }
+  if (req.method === "GET" && path === "/v1/lab/backtest") {
+    const lab = labOf();
+    if (!lab) return json(res, 404, { error: "the lab runs on north" });
+    const q = url.searchParams;
+    const num = (k: string, d: number, lo: number, hi: number) => {
+      const v = Number(q.get(k));
+      return Number.isFinite(v) && q.get(k) !== null ? Math.min(hi, Math.max(lo, v)) : d;
+    };
+    const tp = (q.get("tp") ?? "1.5:0.5,2:0.5").split(",").slice(0, 4).map((x) => x.split(":").map(Number)).filter(([x, part]) => x! > 1 && part! > 0).map(([x, part]) => ({ x: x!, part: Math.min(1, part!) }));
+    const s = { ...DEFAULT_STRATEGY, rung: num("rung", 1, 0, 3), minP: num("minP", 0.1, 0, 1), entryMin: num("entry", 5, 1, 240), takeProfit: tp.length ? tp : DEFAULT_STRATEGY.takeProfit, stop: num("stop", 0.4, 0.05, 0.95), maxHoldMin: num("hold", 360, 5, 1440), sizeSol: num("size", 0.5, 0.01, 50), feePct: num("fee", 1, 0, 5) };
+    res.setHeader("cache-control", "public, max-age=60");
+    return json(res, 200, backtest(lab, s));
   }
   // The odds' track record: what the odds at minute five said, bucketed, against what happened a day later.
   if (req.method === "GET" && path === "/v1/chain/odds-record") {

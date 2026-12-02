@@ -24,6 +24,9 @@ import { labels } from "./chain/labels.ts";
 import { SideWallets } from "./chain/sidewallets.ts";
 import { oddsOutsideOf } from "./routes/check.ts";
 import { OddsRecord, setOddsRecord } from "./chain/odds-record.ts";
+import { LAB, Lab } from "./chain/lab.ts";
+import { setLab } from "./chain/lab-api.ts";
+import { hash32 } from "./chain/pumpHelpers.ts";
 import { oddsOf } from "./chain/odds.ts";
 import { type FundCluster, fundClusterOf } from "./chain/fund-clusters.ts";
 import { Mentions } from "./chain/mentions.ts";
@@ -209,6 +212,46 @@ if (config.role === "north") {
         console.log(`[${config.id}] odds record not graded: ${(error as Error).message}`);
       }
     }, 10 * 60_000).unref();
+  }
+  // ZOO Odds Lab: launches a day old are queued with their minute-five odds, then read from CoinGecko's onchain API
+  // (pools and minute candles) to be graded and backtested on data that is not ours. Needs COINGECKO_API_KEY.
+  if (process.env.COINGECKO_API_KEY) {
+    const lab = new Lab(join(config.dataDir, "lab.db"), process.env.COINGECKO_API_KEY);
+    setLab(lab);
+    let labBusy = false;
+    const labTick = async () => {
+      if (labBusy) return;
+      labBusy = true;
+      try {
+        const now = Date.now();
+        const usd = solUsd();
+        let queued = 0;
+        if (usd) {
+          for (const mint of tape.mints()) {
+            const born = tape.createdAtOf(mint);
+            if (born === null || now - born < LAB.minAgeMs || now - born > LAB.maxAgeMs || lab.has(mint)) continue;
+            const creator = tape.netTokensOf(mint).creator;
+            if (!creator) continue;
+            const read = tape.oddsInputs(mint, oddsOutsideOf(mint, creator, lineage.funderOf(creator) ?? null), now);
+            if (!read || read.at !== "5min") continue;
+            // Every launch with a crowd, and one in ten of the rest: the dead are counted, at a sample, with their weight known.
+            const b5 = read.inputs.buyers5;
+            if (b5 < 10 && hash32(mint) % 10 !== 0) continue;
+            const o = oddsOf(read.inputs, read.at);
+            lab.queue({ mint, symbol: tape.token(mint)?.symbol ?? "", createdAt: born, p: [o.run, ...o.ladder.map((l) => l.p)], cap5Sol: tape.capAt5Of(mint), buyers5: b5, solUsd: usd });
+            queued++;
+          }
+        }
+        const r = await lab.read(now);
+        if (queued || r.read || r.missing) console.log(`[${config.id}] lab: ${queued} queued, ${r.read} read from CoinGecko, ${r.missing} not listed there`);
+      } catch (error) {
+        console.log(`[${config.id}] lab not read: ${(error as Error).message}`);
+      } finally {
+        labBusy = false;
+      }
+    };
+    setTimeout(() => void labTick(), 3 * 60_000).unref();
+    setInterval(() => void labTick(), 10 * 60_000).unref();
   }
   // The bot's chain.facts read the odds with the same outside inputs as the check (item 15).
   setOddsOutside((mint) => {

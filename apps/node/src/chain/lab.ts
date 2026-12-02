@@ -1,0 +1,172 @@
+import { DatabaseSync } from "node:sqlite";
+
+/**
+ * ZOO Odds Lab (built for Long Tail, Dec 2026): our minute-five odds graded on data that is not ours.
+ *
+ * For pump.fun launches a day to two old, the collector stores what our odds said at minute five (the run line and
+ * the ladder) and then reads the coin's pools and minute candles from CoinGecko's onchain API, dead coins included.
+ * Grading and backtests run on those candles only, so a mistake in our own stream cannot flatter our own record.
+ *
+ * Kept in its own file (lab.db): one row per coin, its CoinGecko pools, and its minute candles (USD market cap) for
+ * the first day after launch, the window every grade and backtest reads.
+ */
+
+export const LAB = {
+  /** Launches this old are read: old enough that most runs have happened, young enough that the tape still holds them. */
+  minAgeMs: 24 * 3_600_000,
+  maxAgeMs: 46 * 3_600_000,
+  /** CoinGecko calls a minute: the Analyst plan allows 500, a margin is kept for the x-ray's own reads. */
+  callsPerMin: 240,
+  /** Coins read per run, every ten minutes. */
+  perRun: 60,
+  /** Candles kept per coin: the first day. */
+  windowSec: 24 * 3600,
+} as const;
+
+export const RUNG_SOL = [85, 300, 700, 1400] as const;
+
+export interface LabCoin {
+  mint: string;
+  symbol: string;
+  createdAt: number;
+  /** Our odds at minute five, run line first, then the ladder. */
+  p: number[];
+  /** Our minute-five read for the backtests: cap in SOL, buyers by minute five. */
+  cap5Sol: number | null;
+  buyers5: number;
+  /** SOL in dollars when the coin was read, to turn the rungs (in SOL) into dollars. */
+  solUsd: number;
+}
+
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS lab_coins (
+    mint TEXT PRIMARY KEY,
+    symbol TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    p TEXT NOT NULL,
+    cap5_sol REAL,
+    buyers5 INTEGER NOT NULL,
+    sol_usd REAL NOT NULL,
+    read_at INTEGER,
+    pools INTEGER,
+    candles INTEGER,
+    peak_usd REAL,
+    peak_at INTEGER,
+    last_usd REAL,
+    status TEXT NOT NULL DEFAULT 'queued'
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS lab_coins_status ON lab_coins (status, created_at);
+  CREATE TABLE IF NOT EXISTS lab_candles (
+    mint TEXT NOT NULL,
+    t INTEGER NOT NULL,
+    o REAL NOT NULL, h REAL NOT NULL, l REAL NOT NULL, c REAL NOT NULL, v REAL NOT NULL,
+    PRIMARY KEY (mint, t)
+  ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS lab_pools (
+    mint TEXT NOT NULL,
+    pool TEXT NOT NULL,
+    dex TEXT,
+    reserve_usd REAL,
+    PRIMARY KEY (mint, pool)
+  ) WITHOUT ROWID;
+`;
+
+type Fetch = typeof fetch;
+const CG = "https://pro-api.coingecko.com/api/v3/onchain/networks/solana";
+
+export class Lab {
+  readonly db: DatabaseSync;
+  private readonly key: string;
+  private readonly f: Fetch;
+  private stamps: number[] = [];
+
+  constructor(path: string, key: string, f: Fetch = fetch) {
+    this.db = new DatabaseSync(path);
+    this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
+    this.db.exec(SCHEMA);
+    this.key = key;
+    this.f = f;
+  }
+
+  has(mint: string): boolean {
+    return Boolean(this.db.prepare("SELECT 1 FROM lab_coins WHERE mint = ?").get(mint));
+  }
+
+  queue(c: LabCoin): void {
+    this.db
+      .prepare("INSERT OR IGNORE INTO lab_coins (mint, symbol, created_at, p, cap5_sol, buyers5, sol_usd) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(c.mint, c.symbol.slice(0, 40), c.createdAt, JSON.stringify(c.p), c.cap5Sol, c.buyers5, c.solUsd);
+  }
+
+  /** Waits so the calls stay under the minute's budget. */
+  private async pace(): Promise<void> {
+    const now = Date.now();
+    this.stamps = this.stamps.filter((t) => now - t < 60_000);
+    if (this.stamps.length >= LAB.callsPerMin) await new Promise((r) => setTimeout(r, 60_000 - (now - this.stamps[0]!) + 50));
+    this.stamps.push(Date.now());
+  }
+
+  private async get<T>(path: string): Promise<{ status: number; body: T | null }> {
+    await this.pace();
+    const r = await this.f(`${CG}${path}`, { headers: { "x-cg-pro-api-key": this.key, accept: "application/json" }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    if (!r) return { status: 0, body: null };
+    return { status: r.status, body: r.ok ? ((await r.json()) as T) : null };
+  }
+
+  /**
+   * Reads the queued coins old enough to grade: their pools and the first day of minute candles in USD market cap.
+   * A coin CoinGecko has no pool for is kept as 'missing', never dropped: dead coins must count.
+   */
+  async read(now = Date.now(), limit: number = LAB.perRun): Promise<{ read: number; missing: number }> {
+    const rows = this.db.prepare("SELECT mint, created_at FROM lab_coins WHERE status = 'queued' AND created_at <= ? ORDER BY created_at LIMIT ?").all(now - LAB.minAgeMs, limit) as Array<{ mint: string; created_at: number }>;
+    let read = 0;
+    let missing = 0;
+    for (const { mint, created_at } of rows) {
+      const pools = await this.get<{ data: Array<{ attributes: { address: string; reserve_in_usd?: string; fdv_usd?: string; base_token_price_usd?: string }; relationships?: { dex?: { data?: { id?: string } } } }> }>(`/tokens/${mint}/pools?page=1`);
+      if (pools.status === 429 || pools.status === 0) break; // the budget ran out: the rest wait for the next run
+      const list = pools.body?.data ?? [];
+      if (!list.length) {
+        this.db.prepare("UPDATE lab_coins SET status = 'missing', read_at = ?, pools = 0 WHERE mint = ?").run(now, mint);
+        missing++;
+        continue;
+      }
+      // Market cap = price x supply; the supply is read from a pool's price and FDV (pump.fun's is fixed, Mayhem's double).
+      const a0 = list[0]!.attributes;
+      const supply = Number(a0.fdv_usd) > 0 && Number(a0.base_token_price_usd) > 0 ? Number(a0.fdv_usd) / Number(a0.base_token_price_usd) : 1e9;
+      const by = new Map<number, [number, number, number, number, number]>();
+      for (const p of list.slice(0, 3)) {
+        this.db.prepare("INSERT OR REPLACE INTO lab_pools (mint, pool, dex, reserve_usd) VALUES (?, ?, ?, ?)").run(mint, p.attributes.address, p.relationships?.dex?.data?.id ?? null, Number(p.attributes.reserve_in_usd) || null);
+        // The first day: candles before created_at + 24 h, read back from that moment.
+        const before = Math.floor((created_at + LAB.windowSec * 1000) / 1000);
+        const o = await this.get<{ data: { attributes: { ohlcv_list: Array<[number, number, number, number, number, number]> } } }>(`/pools/${p.attributes.address}/ohlcv/minute?aggregate=1&limit=1000&currency=usd&token=base&before_timestamp=${before}`);
+        for (const [t, op, h, l, c, v] of o.body?.data.attributes.ohlcv_list ?? []) {
+          const had = by.get(t);
+          // Two pools in one minute (the graduation): the busier one's candle.
+          if (!had || v > had[4]) by.set(t, [op * supply, h * supply, l * supply, c * supply, v]);
+        }
+      }
+      const ins = this.db.prepare("INSERT OR REPLACE INTO lab_candles (mint, t, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      const after5 = Math.floor(created_at / 1000) + 300;
+      let peak = 0;
+      let peakAt = 0;
+      let last = 0;
+      let lastT = 0;
+      this.db.exec("BEGIN");
+      for (const [t, [op, h, l, c, v]] of by) {
+        ins.run(mint, t, op, h, l, c, v);
+        if (t >= after5 && h > peak) (peak = h), (peakAt = t);
+        if (t > lastT) (lastT = t), (last = c);
+      }
+      this.db.exec("COMMIT");
+      this.db.prepare("UPDATE lab_coins SET status = 'read', read_at = ?, pools = ?, candles = ?, peak_usd = ?, peak_at = ?, last_usd = ? WHERE mint = ?").run(now, list.length, by.size, peak || null, peakAt || null, last || null, mint);
+      read++;
+    }
+    return { read, missing };
+  }
+
+  counts(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const r of this.db.prepare("SELECT status, count(*) AS n FROM lab_coins GROUP BY status").all() as Array<{ status: string; n: number }>) out[r.status] = Number(r.n);
+    return out;
+  }
+}
