@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createRouteContext, type RouteContext, type ServerOptions } from "./routes/context.ts";
 import { end, json } from "./routes/http.ts";
 import { x402Routes } from "./routes/x402.ts";
+import { mcpRoutes } from "./routes/mcp.ts";
 import { goneRoutes, logRoutes, nodeRoutes } from "./routes/misc.ts";
 import { boardRoutes } from "./routes/boards.ts";
 import { agentRoutes } from "./routes/agents.ts";
@@ -23,6 +24,7 @@ type Route = (ctx: RouteContext, req: IncomingMessage, res: ServerResponse, url:
 /** Every route group in the order the node tries them; the first that handles a request answers it. */
 const ROUTES: Route[] = [
   goneRoutes,
+  mcpRoutes,
   x402Routes,
   callRoutes,
   poolRoutes,
