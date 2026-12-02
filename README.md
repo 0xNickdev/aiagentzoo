@@ -19,7 +19,7 @@
 [![$ZOOAGENCY](.github/badges/zooagency.svg)](https://solscan.io/token/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B)
 [![CI](https://github.com/0xNickdev/aiagentzoo/actions/workflows/ci.yml/badge.svg)](https://github.com/0xNickdev/aiagentzoo/actions/workflows/ci.yml)
 
-[**X-Ray**](https://zooaiagency.com/xray) · [**Live feed**](https://zooaiagency.com/feed) · [**Runner radar**](https://zooaiagency.com/radar) · [**Chrome extension**](https://chromewebstore.google.com/detail/zooai-x-ray/jbkieaokkiiajaeclogolieicogbkndl) · [**Telegram bot**](https://t.me/zooaiagency_bot) · [**API for agents**](https://zooaiagency.com/skill.md) · [**Roadmap**](https://zooaiagency.com/roadmap) · [**$ZOOAGENCY**](https://zooaiagency.com/token)
+[**X-Ray**](https://zooaiagency.com/xray) · [**Live feed**](https://zooaiagency.com/feed) · [**Runner radar**](https://zooaiagency.com/radar) · [**Odds Lab**](https://zooaiagency.com/lab) · [**Chrome extension**](https://chromewebstore.google.com/detail/zooai-x-ray/jbkieaokkiiajaeclogolieicogbkndl) · [**Telegram bot**](https://t.me/zooaiagency_bot) · [**API for agents**](https://zooaiagency.com/skill.md) · [**Roadmap**](https://zooaiagency.com/roadmap) · [**$ZOOAGENCY**](https://zooaiagency.com/token)
 
 </div>
 
@@ -39,6 +39,52 @@ The prize is a place in the **Encode Club x Solana accelerator**. The day after 
 ```
 
 [Solscan](https://solscan.io/token/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B) · [Buy on ClawPump](https://clawpump.tech/tokens/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B) · [DexScreener](https://dexscreener.com/solana/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B) · [what the token does](https://zooaiagency.com/token)
+
+## ZOO Odds Lab: memecoin odds you can check
+
+**New since 1 Dec 2026, built for the CoinGecko Long Tail hackathon (Trading & Financial Markets track).** Live at [zooaiagency.com/lab](https://zooaiagency.com/lab). Market data provided by [CoinGecko](https://www.coingecko.com/en/api).
+
+At minute five the X-Ray puts odds on every pump.fun launch passing four market caps (about $6K, $22K, $51K and $102K). Anyone can publish odds; the Lab is how you check ours. It grades every one of those odds on **CoinGecko's onchain minute candles, not on our own stream**, so a gap or bug in our data cannot flatter our record, and it replays trading rules on the same candles with costs.
+
+- **Calibration per line.** Launches are bucketed by what the odds said and compared with how many actually passed the line within a day, on CoinGecko's candles. A reliability chart, the base rate, and AUC per line. First 1,500 launches: AUC 0.76 at $22K; launches given 10-20% passed 17% of the time, 12x the average launch.
+- **Dead coins count.** A coin CoinGecko has no pool for is kept and counted as a failure, never dropped. Launches with fewer than ten buyers at minute five are sampled one in ten and weigh ten, so the totals stand for every launch.
+- **Where it was wrong.** The coins the odds liked most that never passed, and the ones they doubted most that passed anyway, each linked to its X-Ray.
+- **Strategy replay.** Pick a line, a minimum odds, an entry minute, take-profit steps, a stop, a longest hold and a size. Each trade buys at the entry candle's close and exits on later candles' highs and lows, paying a 1% fee and constant-product slippage against the pool depth at that cap, in and out. The default rule loses about 10% a trade after costs, and the page says so: ranking launches well is not the same as a strategy that pays.
+
+### How the CoinGecko API is used
+
+The collector ([`apps/node/src/chain/lab.ts`](apps/node/src/chain/lab.ts)) runs on our north node every ten minutes:
+
+1. When a launch is 24 to 46 hours old, the odds it got at minute five (stored the moment they were made) are queued in `lab.db`.
+2. `GET /onchain/networks/solana/tokens/{mint}/pools` finds the coin's pools (bonding curve and graduated pool) and their reserves. No pool: the coin is kept as `missing`.
+3. `GET /onchain/networks/solana/pools/{pool}/ohlcv/minute?aggregate=1&limit=1000&before_timestamp=...` reads the first 24 hours of minute candles for up to three pools, paging back to the launch when a busy coin fills a page. Prices become market caps through the pool's FDV over price; where two pools traded in one minute the busier candle wins.
+4. The peak after minute five decides each line; [`lab-api.ts`](apps/node/src/chain/lab-api.ts) serves calibration and backtests from those candles only.
+
+Calls are paced at 240 a minute, under the Analyst plan's 500. The key (`COINGECKO_API_KEY`) lives only in the node's environment: the site calls our API, never CoinGecko directly.
+
+### Built since 1 Dec 2026
+
+| Commit | |
+|---|---|
+| [`9b00031`](https://github.com/0xNickdev/aiagentzoo/commit/9b00031) | the odds ladder: chance of passing ~$20K, $50K and $100K after minute five, three new models |
+| [`15bf4d9`](https://github.com/0xNickdev/aiagentzoo/commit/15bf4d9) | every launch's minute-five odds kept for grading |
+| [`86aff58`](https://github.com/0xNickdev/aiagentzoo/commit/86aff58) | the Lab collector and grader on CoinGecko onchain candles |
+| [`e1e6d7b`](https://github.com/0xNickdev/aiagentzoo/commit/e1e6d7b) | paced reads under the API budget |
+| [`9255c6e`](https://github.com/0xNickdev/aiagentzoo/commit/9255c6e) | second page of candles for busy coins, honest misses per line |
+| [`04be40e`](https://github.com/0xNickdev/aiagentzoo/commit/04be40e) | the `/lab` page: calibration chart, misses, strategy replay |
+
+Everything above the line in this README existed before 1 Dec; the Lab reuses the X-Ray's odds and the stream, and adds the grading, the backtests and the page.
+
+### Run the Lab
+
+Follow [Run it locally](#run-it-locally) with `COINGECKO_API_KEY` set for the north node (a [CoinGecko API](https://www.coingecko.com/en/api) key with onchain access). The collector starts three minutes after boot and grades launches once they are a day old. Then:
+
+```bash
+curl localhost:8781/v1/lab/calibration
+curl "localhost:8781/v1/lab/backtest?rung=1&minP=0.1&entry=5&tp=1.5:0.5,2:0.5&stop=0.4&hold=360&size=0.5&fee=1"
+```
+
+or open `http://localhost:5173/lab`. The same endpoints are public on our node: [calibration](https://north.zooaiagency.com/v1/lab/calibration), [backtest](https://north.zooaiagency.com/v1/lab/backtest). Tests: `npm test -w @aiagentzoo/node` (`test/lab.test.ts`).
 
 ## What it is
 
@@ -83,6 +129,7 @@ flowchart LR
 - **Memory.** Every launch stays on the tape for 48 hours; [`history.ts`](apps/node/src/chain/history.ts) keeps what the X-Ray needs for 90 days and each wallet's roles for 360, so a dev cannot start over clean.
 - **RPC reads.** Holders, the dev's funder ([`funders.ts`](apps/node/src/chain/funders.ts)) and the SOL that left the dev's wallets after a dump ([`outflows.ts`](apps/node/src/chain/outflows.ts)) are read from Solana RPC on demand.
 - **Odds.** [`odds.ts`](apps/node/src/chain/odds.ts) applies two logistic models to what the tape saw in a launch's first five minutes.
+- **Odds Lab.** [`lab.ts`](apps/node/src/chain/lab.ts) grades those odds a day later on CoinGecko's onchain candles for the same Solana pools, dead coins included ([above](#zoo-odds-lab-memecoin-odds-you-can-check)).
 - **Runner radar.** [`radar.ts`](apps/node/src/chain/radar.ts) scores every launch at minute five with models frozen on 21 Nov 2026. Tested blind on 38,976 launches, its top signals graduated 46% of the time against 1.3% for a random launch. Live for holders at [zooaiagency.com/radar](https://zooaiagency.com/radar) and in the bot.
 - **Settlement on Solana.** The swap ([`apps/web/src/components/Swap.tsx`](apps/web/src/components/Swap.tsx)) builds a Jupiter route and the user signs it in their own wallet (Phantom, Solflare, Backpack and any Wallet Standard wallet). A 1% fee in SOL goes to a fee wallet; every six hours a tenth of it buys $ZOOAGENCY back on-chain and the rest goes to the treasury ([`buyback.ts`](apps/node/src/buyback.ts)).
 
@@ -186,6 +233,8 @@ Tests: `npm test` (node and SDK), `npm run typecheck`.
 | `GET` · `POST` | `/v1/radar` | runner radar signals: live for holders (wallet sign-in), an hour late for everyone else |
 | `GET` | `/v1/claims/:mint` | the links a coin points to (X, Telegram, site, GitHub) and whether they name it back |
 | `POST` | `/v1/claims/:mint/build` | AI check of the GitHub code against what the coin claims (holders) |
+| `GET` | `/v1/lab/calibration` · `/v1/lab/backtest` | the Odds Lab: odds graded on CoinGecko candles, strategy replay with costs |
+| `GET` | `/v1/chain/odds-record` | every launch's minute-five odds, graded a day later on our own stream |
 | `GET` | `/v1/chain/operators/:wallet` · `/v1/chain/smart` | the operator a launch wallet belongs to; smart wallets by realized profit |
 
 For agents: [skill.md](https://zooaiagency.com/skill.md).
@@ -203,7 +252,7 @@ For agents: [skill.md](https://zooaiagency.com/skill.md).
 |---|---|
 | [`packages/sdk`](packages/sdk) | `@aiagentzoo/sdk`: the runtime the nodes are built on (signed, hash-chained log, budgets) |
 | [`apps/node`](apps/node) | the node: the Solana stream ([`src/chain/stream.ts`](apps/node/src/chain/stream.ts)), the tape, X-Ray and check ([`check.ts`](apps/node/src/chain/check.ts)), odds, tool prints, operators, x402 ([`src/x402.ts`](apps/node/src/x402.ts)), the HTTP API by area ([`src/routes`](apps/node/src/routes)), Telegram bot, buyback |
-| [`apps/web`](apps/web) | the site: X-Ray, live feed, contests, Caller Truth, real volume, roadmap, token page |
+| [`apps/web`](apps/web) | the site: X-Ray, Odds Lab, live feed, contests, Caller Truth, real volume, roadmap, token page |
 | [`apps/extension`](apps/extension) | the Chrome extension |
 | [`examples`](examples) | an x402 agent that pays per check and refuses the swap on avoid |
 | [`onchain`](onchain) | an early Anchor experiment on devnet (paying agents per feed); the live service does not use it |
