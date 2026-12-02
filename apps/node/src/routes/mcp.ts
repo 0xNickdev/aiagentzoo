@@ -95,6 +95,14 @@ function recordFor(p: number, line = 0) {
   return { lineSol: rung.capSol, oddsBand: [b.from, b.to], coins: b.coins, passed: b.actual, everyLaunchPassed: rung.base, auc: rung.auc, enough: b.coins >= 30 };
 }
 
+/** Launches the lab has seen under the same ticker in the last three days: a name launched dozens of times is a farm. */
+function clonesOf(symbol: string | undefined): number {
+  const lab = labOf();
+  if (!lab || !symbol) return 0;
+  const r = lab.db.prepare("SELECT count(*) AS n FROM lab_coins WHERE symbol = ? AND created_at > ?").get(symbol, Date.now() - 3 * 86_400_000) as { n: number } | undefined;
+  return Number(r?.n ?? 0);
+}
+
 async function checkOf(self: string, mint: string) {
   const r = await fetch(`${self}/v1/check/${mint}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
   if (!r?.ok) return null;
@@ -126,6 +134,11 @@ const TOOLS: Tool[] = [
         decision = "caution";
         why.push(...check.reasons.slice(0, 2));
       }
+      const clones = clonesOf(check?.symbol);
+      if (clones >= 5) {
+        if (decision === "ok") decision = "caution";
+        why.unshift(`the ticker ${check?.symbol} was launched ${clones} times in three days: copies of one name are usually a farm`);
+      }
       if (!market.listed) {
         if (decision === "ok") decision = "caution";
         why.push("CoinGecko lists no pool for it: no independent price or liquidity");
@@ -148,6 +161,7 @@ const TOOLS: Tool[] = [
         market,
         sizeSol: size,
         impact,
+        sameTickerLaunches3d: clones,
         xray: `https://zooaiagency.com/xray?mint=${mint}`,
         note: "Odds are chances, not promises: most launches fail whatever they say. Market data provided by CoinGecko.",
       };
