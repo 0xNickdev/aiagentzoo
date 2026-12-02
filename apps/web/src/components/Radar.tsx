@@ -7,6 +7,7 @@ import { BOT_URL } from "../links";
 import { nodeOf, shortAddress, useGuardian } from "../zoo";
 import RadarDisc from "./RadarDisc";
 import RadarSoon from "./RadarSoon";
+import RadarWebhooks from "./RadarWebhooks";
 import { ConfirmedRecord, TrackRecord, useRadarRecord } from "./TrackRecord";
 import { radarOpen } from "../radarRelease";
 import { Btn, Page, Panel } from "./site/Panel";
@@ -436,6 +437,7 @@ export function RadarLive() {
         </Panel>
 
         <TrackRecord rec={record} />
+        {holder && session && <RadarWebhooks north={NORTH} guardian={{ publicKey: session.publicKey, message: session.message, signature: session.signature }} />}
       </div>
 
     </Page>

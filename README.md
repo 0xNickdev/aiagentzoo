@@ -261,6 +261,7 @@ Tests: `npm test` (node and SDK), `npm run typecheck`.
 | `GET` | `/v1/x402/check/:mint` · `/v1/x402/xray/:mint` | paid per request in USDC over x402 |
 | `GET` | `/v1/buybacks` | every buyback run of the swap fee, with its transactions |
 | `GET` · `POST` | `/v1/radar` | runner radar signals: live for holders (wallet sign-in), an hour late for everyone else |
+| `POST` | `/v1/radar/webhooks` | holders register an https URL: every radar signal POSTed the moment it fires, signed `x-zoo-signature: t=...,v1=HMAC-SHA256(secret, t.body)` |
 | `GET` | `/v1/claims/:mint` | the links a coin points to (X, Telegram, site, GitHub) and whether they name it back |
 | `POST` | `/v1/claims/:mint/build` | AI check of the GitHub code against what the coin claims (holders) |
 | `GET` | `/v1/lab/calibration` · `/v1/lab/backtest` | the Odds Lab: odds graded on CoinGecko candles, strategy replay with costs |
