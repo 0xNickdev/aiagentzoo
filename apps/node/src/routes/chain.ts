@@ -192,7 +192,7 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     return sendGt(res, r.status, body);
   }
   // The odds' track record: what the odds at minute five said, bucketed, against what happened a day later.
-  if (req.method === "GET" && path === "/v1/odds/record") {
+  if (req.method === "GET" && path === "/v1/chain/odds-record") {
     const r = oddsRecord();
     res.setHeader("cache-control", "public, max-age=300");
     return r ? json(res, 200, r.summary()) : json(res, 404, { error: "the odds record is kept on north" });
