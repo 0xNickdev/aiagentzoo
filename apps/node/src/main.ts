@@ -243,7 +243,7 @@ if (config.role === "north") {
             const b5 = read.inputs.buyers5;
             if (b5 < 10 && hash32(mint) % 10 !== 0) continue;
             const o = oddsOf(read.inputs, read.at);
-            lab.queue({ mint, symbol: tape.token(mint)?.symbol ?? "", createdAt: born, p: [o.run, ...o.ladder.map((l) => l.p)], cap5Sol: tape.capAt5Of(mint), buyers5: b5, solUsd: usd });
+            lab.queue({ mint, symbol: tape.token(mint)?.symbol ?? "", createdAt: born, p: o.raw ? [o.raw.run, ...o.raw.ladder] : [o.run, ...o.ladder.map((l) => l.p)], cap5Sol: tape.capAt5Of(mint), buyers5: b5, solUsd: usd });
             queued++;
           }
         }

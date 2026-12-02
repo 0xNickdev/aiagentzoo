@@ -226,7 +226,8 @@ function OddsLine({ r }: { r: XRayReport }) {
   // The bar on a log scale from 0.1% to 100%, the average marked on it.
   const pos = (p: number) => Math.min(1, Math.max(0, (Math.log10(Math.max(p, 0.001)) + 3) / 3));
   const below = o.run < avg;
-  const rec = useLabBin(o.at === "5min" ? o.run : undefined);
+  // Odds through the volume layer are already calibrated on the lab's data; the band record is for the raw odds.
+  const rec = useLabBin(o.at === "5min" && !(o as { layer?: string }).layer ? o.run : undefined);
   return (
     <div className="x-oline">
       <div className="x-oh">

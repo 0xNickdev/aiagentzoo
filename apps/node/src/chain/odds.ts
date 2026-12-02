@@ -39,6 +39,8 @@ export interface OddsInputs {
   mayhem: boolean;
   funderExchange: boolean;
   funderMany: boolean;
+  /** SOL traded (in plus out) by minute five, for the volume layer; null when the tape did not keep it. */
+  vol5?: number | null;
 }
 
 type Vec = Record<string, number>;
@@ -126,6 +128,34 @@ export interface Odds {
   /** The dev's side, once known: they dumped after minute five, or an hour on they still had not. */
   devSettled?: { dumped: boolean; ageMin: number };
   fit: string;
+  /** The odds before the volume layer, as the models above give them: what the Odds Lab stores and refits the layer on. */
+  raw?: { run: number; ladder: number[] };
+  /** Set when the volume layer applied. */
+  layer?: string;
+}
+
+/**
+ * The volume layer (fitted 2 Dec 2026 on 9,305 pump.fun launches graded on CoinGecko candles by the Odds Lab,
+ * scripts/model/odds_volume.py): each line's odds recalibrated with the SOL traded by minute five, the strongest
+ * signal the regrade found that the models above did not use. P = sigmoid(a + b * logit(p) + c * log1p(vol5) * has +
+ * d * has), `has` = the launch had 10+ buyers by minute five (the launches the lab has a minute-five mark for). Checked
+ * on the newer 30%: AUC 0.81 / 0.91 / 0.93 / 0.92 (was 0.81 / 0.89 / 0.90 / 0.84), its bands close to what happened.
+ */
+export const LAYER_FIT = "2026-12-02";
+const LAYER = [
+  { capSol: 85, a: -1.5152, b: 0.5181, c: 0.9173, d: -3.2725 },
+  { capSol: 300, a: -2.0568, b: 0.5774, c: 0.942, d: -3.103 },
+  { capSol: 700, a: -1.2651, b: 0.7573, c: 0.7822, d: -2.7253 },
+  { capSol: 1400, a: -2.1421, b: 0.6487, c: 0.7562, d: -2.1712 },
+];
+const LAYER_MIN_BUYERS = 10;
+
+export function layered(p: number, k: number, vol5: number, buyers5: number): number {
+  const m = LAYER[k]!;
+  const q = Math.min(Math.max(p, 1e-4), 1 - 1e-4);
+  const has = buyers5 >= LAYER_MIN_BUYERS ? 1 : 0;
+  const z = m.a + m.b * Math.log(q / (1 - q)) + m.c * Math.log1p(Math.max(0, vol5)) * has + m.d * has;
+  return 1 / (1 + Math.exp(-z));
 }
 
 /** Past this age the odds are history: what happened is shown instead. */
@@ -143,10 +173,26 @@ export function oddsOf(i: OddsInputs, at: Odds["at"], seen?: { peak: { sol: numb
     .map((p) => ({ says: SAYS[p.k]![p.d > 0 ? 0 : 1], up: p.d > 0 }))
     .filter((p) => p.says)
     .slice(0, 4);
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  const rawLadder = ladderOf(x, run);
+  const rawRun = r3(run);
+  // The volume layer, when the minute-five volume is known: every line recalibrated, the ladder kept from climbing.
+  let shownRun = rawRun;
+  let shownLadder = rawLadder;
+  if (i.vol5 != null) {
+    shownRun = r3(layered(rawRun, 0, i.vol5, i.buyers5));
+    let cap = shownRun;
+    shownLadder = rawLadder.map((l, k) => {
+      cap = Math.min(cap, layered(l.p, k + 1, i.vol5!, i.buyers5));
+      return { ...l, p: r3(cap) };
+    });
+  }
   return {
-    run: Math.round(run * 1000) / 1000,
-    vsAverage: Math.round((run / BASE_RUN) * 10) / 10,
-    ladder: ladderOf(x, run),
+    run: shownRun,
+    vsAverage: Math.round((shownRun / BASE_RUN) * 10) / 10,
+    ladder: shownLadder,
+    raw: { run: rawRun, ladder: rawLadder.map((l) => l.p) },
+    ...(i.vol5 != null ? { layer: LAYER_FIT } : {}),
     devDumps: i.dumped5 ? null : Math.round(score(DEV_DUMPS, x) * 100) / 100,
     why: pushes,
     at,
