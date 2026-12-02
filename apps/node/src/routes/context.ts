@@ -113,6 +113,7 @@ export function createRouteContext(options: ServerOptions, serverAddress: () => 
       dumped: Math.max(h.dumped, rec?.dumped ?? 0),
       medianDumpMin: h.medianDumpMin ?? rec?.medianDumpMin ?? null,
       graduated: Math.max(h.graduated, rec?.graduated ?? 0),
+      best: h.best ?? null,
       recent: (rec?.recent.length ?? 0) >= h.recent.length ? rec!.recent : h.recent,
       // One letter per launch counted in launches48h (here: back to the first day), oldest first.
       timeline: (rec?.timeline?.length ?? 0) > (h.timeline?.length ?? 0) ? rec!.timeline : h.timeline,

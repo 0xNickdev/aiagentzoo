@@ -78,6 +78,8 @@ export interface HistoryTotals {
   dumped: number;
   medianDumpMin: number | null;
   graduated: number;
+  /** The creator's best launch in the store: its mint, ticker and peak cap in SOL. */
+  best?: { mint: string; symbol: string; peakSol: number } | null;
   recent: CreatorRecord["recent"];
   pattern?: CreatorRecord["pattern"];
   repeats?: CreatorRecord["repeats"];
@@ -178,6 +180,7 @@ export class HistoryStore {
       window: p(`SELECT count(*) AS n, sum(created_at > ?) AS n24, sum(dev_dumped_at IS NOT NULL) AS dumped, sum(graduated_at IS NOT NULL) AS graduated
         FROM tokens WHERE creator_id = ? AND created_at > ? AND created_at <= ?`),
       graduated: p("SELECT count(*) AS n FROM tokens WHERE creator_id = ? AND graduated_at IS NOT NULL"),
+      best: p("SELECT mint, symbol, cap_peak FROM tokens WHERE creator_id = ? AND cap_peak IS NOT NULL ORDER BY cap_peak DESC LIMIT 1"),
       roles: p(`SELECT wt.role, wt.took, wt.at, t.mint, t.symbol, t.created_at, t.dev_dumped_at, t.graduated_at, t.pool_drained_at, c.wallet AS creator
         FROM wallet_tokens wt JOIN tokens t ON t.id = wt.token_id JOIN wallets c ON c.id = t.creator_id
         WHERE wt.wallet_id = ? ORDER BY wt.token_id DESC LIMIT ?`),
@@ -361,6 +364,7 @@ export class HistoryStore {
       dumped: Number(w.dumped),
       medianDumpMin: this.medianDumpMin(w.id, 0, Number.MAX_SAFE_INTEGER),
       graduated: Number((this.s.graduated!.get(w.id) as { n: number }).n),
+      best: ((b) => (b ? { mint: b.mint, symbol: b.symbol ?? "", peakSol: Math.round(Number(b.cap_peak)) } : null))(this.s.best!.get(w.id) as { mint: string; symbol: string | null; cap_peak: number } | undefined),
       ...this.habitsOf(w.id),
       timeline: this.timelineOf(w.id, 0, Number.MAX_SAFE_INTEGER),
     };

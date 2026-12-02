@@ -543,3 +543,14 @@
 .x-ladder span:nth-child(3) { text-align: right; color: var(--fg); font-weight: 500; }
 .x-ladder span.x-d { color: var(--danger); }
 .x-ladder small { text-align: right; color: var(--fg-4); font-size: 11px; }
+
+/* The dev in three numbers, under the dump line. */
+.x-ledger { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 14px 0 4px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.x-ledger > div { padding: 10px 12px; min-width: 0; }
+.x-ledger > div + div { border-left: 1px solid var(--line); }
+.x-ledger dt { color: var(--fg-4); font-size: 11.5px; margin: 0 0 4px; }
+.x-ledger dd { margin: 0; color: var(--fg); font-size: 17px; font-weight: 500; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.x-ledger dd small { color: var(--fg-4); font-size: 12px; font-weight: 400; letter-spacing: 0; margin-left: 2px; }
+.x-ledger dd button { all: unset; cursor: pointer; }
+.x-ledger dd button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.x-ledger dd button:focus-visible { outline: 1px solid var(--fg); outline-offset: 2px; }

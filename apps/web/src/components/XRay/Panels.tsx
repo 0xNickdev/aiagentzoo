@@ -613,6 +613,45 @@ function OperatorLine({ r }: { r: XRayReport }) {
   );
 }
 
+/**
+ * The dev in three numbers: launches, how many reached migration and the share, and the best launch's peak. The best
+ * comes from the long memory, or from the recent launches when the node has nothing older.
+ */
+function DevLedger({ rec, solUsd, onPick }: { rec: NonNullable<XRayReport["creatorRecord"]>; solUsd: number | null; onPick: (mint: string) => void }) {
+  const launches = rec.launches48h;
+  if (!launches) return null;
+  const grad = rec.graduated ?? 0;
+  const fromRecent = (rec.recent ?? []).reduce<{ mint: string; symbol: string; usd: number } | null>((b, x) => (x.peakCapUsd != null && (!b || x.peakCapUsd > b.usd) ? { mint: x.mint, symbol: x.symbol, usd: x.peakCapUsd } : b), null);
+  const best = rec.best && solUsd ? { mint: rec.best.mint, symbol: rec.best.symbol, usd: rec.best.peakSol * solUsd } : fromRecent;
+  const pct = (grad / launches) * 100;
+  return (
+    <dl className="x-ledger">
+      <div>
+        <dt>{t("Launches")}</dt>
+        <dd>{launches.toLocaleString("en-US")}</dd>
+      </div>
+      <div>
+        <dt>{t("Reached migration")}</dt>
+        <dd>
+          {grad.toLocaleString("en-US")} <small>{pct >= 10 || pct === 0 ? Math.round(pct) : pct.toFixed(1)}%</small>
+        </dd>
+      </div>
+      <div>
+        <dt>{t("Best launch")}</dt>
+        <dd>
+          {best ? (
+            <button type="button" onClick={() => onPick(best.mint)} title={t("x-ray ${s}", { s: best.symbol.replace(/^\$/, "") })}>
+              {usdShort(best.usd)} <small>${best.symbol.replace(/^\$/, "").slice(0, 12)}</small>
+            </button>
+          ) : (
+            "-"
+          )}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
 export function DevPanel({ r, onPick, go, full }: Ctx & { full?: boolean }) {
   const rec = r.creatorRecord;
   const f = r.check.facts;
@@ -671,6 +710,7 @@ export function DevPanel({ r, onPick, go, full }: Ctx & { full?: boolean }) {
           {[rec.medianDumpMin !== null ? (rec.medianDumpMin < 120 ? t("median {m} min to first sell", { m: rec.medianDumpMin }) : t("median {h} h to first sell", { h: Math.round(rec.medianDumpMin / 60) })) : null, rec.graduated ? t("{n} graduated before", { n: rec.graduated }) : null, rec.counted === "history" && rec.last48h ? t("{n} in the last 48 h", { n: rec.last48h.launches }) : null].filter(Boolean).join(" · ")}
         </span>
       </div>
+      <DevLedger rec={rec} solUsd={r.check.odds?.solUsd ?? null} onPick={onPick} />
       {rec.timeline?.length ? <Timeline codes={rec.timeline} label={span48} /> : <Squares total={rec.launches48h} dumped={rec.dumped} label={span48} />}
       <OperatorLine r={r} />
       {recent.length > 0 && (
