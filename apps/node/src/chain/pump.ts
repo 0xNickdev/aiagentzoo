@@ -1939,7 +1939,8 @@ export class PumpTape {
     return {
       dumpedAfterMin: t.dumpedAt === null ? null : Math.max(0, Math.round((t.dumpedAt - t.createdAt) / 60_000)),
       dumpedAfterSec: t.dumpedAt === null ? null : Math.max(0, Math.round((t.dumpedAt - t.createdAt) / 1000)),
-      devTookSol: t.devIn !== undefined && t.devOut !== undefined && t.devOut > 0 ? Math.round((t.devOut - t.devIn) * 100) / 100 : null,
+      // In SOL only: a coin quoted in another token (LaunchLab, Meteora DBC) counts in that token, not SOL.
+      devTookSol: !t.quote && t.devIn !== undefined && t.devOut !== undefined && t.devOut > 0 ? Math.round((t.devOut - t.devIn) * 100) / 100 : null,
       leftHolding: t.heldAtDump ?? null,
       alive: this.aliveNow(t),
       graduated: t.graduated,

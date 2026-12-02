@@ -396,7 +396,8 @@ export class HistoryStore {
       createdAt: t.created_at,
       dumpedAfterMin: t.dev_dumped_at === null ? null : Math.max(0, Math.round((t.dev_dumped_at - t.created_at) / 60_000)),
       dumpedAfterSec: t.dev_dumped_at === null ? null : Math.max(0, Math.round((t.dev_dumped_at - t.created_at) / 1000)),
-      devTookSol: t.dev_took,
+      // Rows written before 3 Dec for coins quoted in another token hold that token's units: not shown as SOL.
+      devTookSol: t.dev_took != null && (t.venue == null || Math.abs(t.dev_took) <= 1000) ? t.dev_took : null,
       leftHolding: t.left_holding,
       alive: t.pool_drained_at !== null ? false : t.alive === null ? null : t.alive === 1,
       graduated: t.graduated_at !== null,

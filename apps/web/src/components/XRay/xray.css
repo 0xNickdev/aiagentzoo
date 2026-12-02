@@ -554,3 +554,6 @@
 .x-ledger dd button { all: unset; cursor: pointer; }
 .x-ledger dd button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .x-ledger dd button:focus-visible { outline: 1px solid var(--fg); outline-offset: 2px; }
+@media (max-width: 520px) {
+  .x-ledger dd small { display: block; margin: 3px 0 0; }
+}
