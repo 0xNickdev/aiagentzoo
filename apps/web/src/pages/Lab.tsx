@@ -52,6 +52,7 @@ interface Trade {
   symbol: string;
   entryUsd: number;
   pnlPct: number;
+  grossPct?: number;
   exit: string;
   heldMin: number;
 }
@@ -244,7 +245,6 @@ const HOLDS = [
   { value: "360", label: "6 h" },
   { value: "1440", label: "24 h" },
 ];
-const SIZES = ["0.1", "0.5", "1", "5"];
 
 function Field({ k, v, children }: { k: string; v?: string; children: React.ReactNode }) {
   return (
@@ -258,90 +258,161 @@ function Field({ k, v, children }: { k: string; v?: string; children: React.Reac
   );
 }
 
-function BacktestPanel({ cal }: { cal: Calibration }) {
+interface ScreenResult {
+  launches: number;
+  withMinuteFive: number;
+  kept: number;
+  keptShare: number;
+  lines: Array<{ lineSol: number; kept: number | null; all: number | null }>;
+  replay: Backtest & { beforeCosts: { meanPct: number; medianPct: number; winRate: number } | null };
+}
+
+const VOLS = [
+  { value: "0", label: "any" },
+  { value: "25", label: "25" },
+  { value: "100", label: "100" },
+  { value: "300", label: "300" },
+];
+
+/** A filter switch: a quiet bordered button that reads as on (white) or off. */
+function Toggle({ on, onChange, children }: { on: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={() => onChange(!on)}
+      className={`flex w-full items-center justify-between gap-3 rounded-[8px] border px-3 py-2 text-left text-[12.5px] transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-white ${on ? "border-white/70 text-white" : "border-line-2 text-dim hover:text-white"}`}
+    >
+      <span>{children}</span>
+      <span className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${on ? "bg-white" : "bg-line-2"}`}>
+        <span className={`absolute top-0.5 size-3 rounded-full transition-[left] ${on ? "left-[14px] bg-night" : "left-0.5 bg-dim"}`} />
+      </span>
+    </button>
+  );
+}
+
+function ScreenPanel({ cal }: { cal: Calibration }) {
   const [rung, setRung] = useState("1");
-  const [minP, setMinP] = useState(0.1);
+  const [minP, setMinP] = useState(0.05);
+  const [minVol, setMinVol] = useState("100");
+  const [notAvoid, setNotAvoid] = useState(false);
+  const [noSerial, setNoSerial] = useState(true);
+  const [noClones, setNoClones] = useState(true);
   const [entry, setEntry] = useState("5");
   const [tp, setTp] = useState(TPS[0]!.value);
   const [stop, setStop] = useState(0.4);
   const [hold, setHold] = useState("360");
-  const [size, setSize] = useState("0.5");
-  const url = `${NORTH}/v1/lab/backtest?rung=${rung}&minP=${minP}&entry=${entry}&tp=${encodeURIComponent(tp)}&stop=${stop}&hold=${hold}&size=${size}&fee=1`;
-  const { data: bt, loading, failed } = useJson<Backtest>(url);
+  const [costs, setCosts] = useState(false);
+  const url = `${NORTH}/v1/lab/screen?rung=${rung}&minP=${minP}&minVol=${minVol}&notAvoid=${notAvoid ? 1 : 0}&noSerial=${noSerial ? 1 : 0}&noClones=${noClones ? 1 : 0}&entry=${entry}&tp=${encodeURIComponent(tp)}&stop=${stop}&hold=${hold}&size=0.5&fee=1`;
+  const { data: sc, loading, failed } = useJson<ScreenResult>(url);
   const rungs = cal.rungs.map((r, i) => ({ value: String(i), label: rungLabel(r.capSol, cal.solUsd) }));
-  const exits = bt ? Object.entries(bt.exits).sort((a, b) => b[1] - a[1]) : [];
+  const line = sc?.lines[Number(rung)];
+  const label = rungLabel(cal.rungs[Number(rung)]!.capSol, cal.solUsd);
+  const bt = sc?.replay;
+  const before = bt?.beforeCosts;
+  const shown = bt ? (costs || !before ? { mean: bt.meanPct, median: bt.medianPct, won: bt.winRate } : { mean: before.meanPct, median: before.medianPct, won: before.winRate }) : null;
   return (
-    <Panel title={t("Replay a strategy")} meta={t("on the same CoinGecko candles · 1% fee and slippage on every fill")} className="lg:col-span-12" bodyClass="grid gap-0 lg:grid-cols-12">
+    <Panel title={t("Screener")} meta={t("filters at minute five, graded on CoinGecko candles")} className="lg:col-span-12" bodyClass="grid gap-0 lg:grid-cols-12">
       <div className="flex flex-col gap-5 border-b border-line p-4 lg:col-span-4 lg:border-b-0 lg:border-r">
-        <Field k={t("Buy coins whose odds to pass")}>
+        <Field k={t("Line to pass")}>
           <SegmentedControl label={t("Market cap line")} options={rungs} value={rung} onChange={setRung} />
         </Field>
-        <Field k={t("were at least")} v={pct(minP, 0)}>
+        <Field k={t("Our odds at minute five, at least")} v={pct(minP, 0)}>
           <Slider label={t("Minimum odds")} value={minP} onChange={setMinP} min={0} max={0.5} step={0.01} />
         </Field>
-        <Field k={t("Buy at minute")}>
-          <SegmentedControl label={t("Entry minute")} options={ENTRIES.map((e) => ({ value: e, label: e }))} value={entry} onChange={setEntry} />
+        <Field k={t("SOL traded by minute five, at least")}>
+          <SegmentedControl label={t("Minimum volume")} options={VOLS} value={minVol} onChange={setMinVol} />
         </Field>
-        <Field k={t("Take profit, half at each step")}>
-          <SegmentedControl label={t("Take profit")} options={TPS.map((x) => ({ value: x.value, label: x.label }))} value={tp} onChange={setTp} />
-        </Field>
-        <Field k={t("Stop loss below entry")} v={`-${Math.round(stop * 100)}%`}>
-          <Slider label={t("Stop loss")} value={stop} onChange={setStop} min={0.1} max={0.9} step={0.05} />
-        </Field>
-        <div className="grid grid-cols-2 gap-4">
-          <Field k={t("Sell the rest after")}>
-            <SegmentedControl label={t("Longest hold")} options={HOLDS} value={hold} onChange={setHold} />
-          </Field>
-          <Field k={t("Size, SOL")}>
-            <SegmentedControl label={t("Size per trade")} options={SIZES.map((s) => ({ value: s, label: s }))} value={size} onChange={setSize} />
-          </Field>
+        <div className="flex flex-col gap-2">
+          <span className="text-[12px] text-dim">{t("Leave out")}</span>
+          <Toggle on={noClones} onChange={setNoClones}>{t("tickers launched 5+ times (copy farms)")}</Toggle>
+          <Toggle on={noSerial} onChange={setNoSerial}>{t("devs who dumped most of their launches")}</Toggle>
+          <Toggle on={notAvoid} onChange={setNotAvoid}>{t("our X-Ray verdict: avoid")}</Toggle>
         </div>
+        <details className="group border-t border-line pt-4">
+          <summary className="flex cursor-pointer list-none items-center justify-between text-[12px] text-dim hover:text-white [&::-webkit-details-marker]:hidden">
+            <span>{t("Trade rule for the replay")}</span>
+            <span className="group-open:hidden">{t("Show")}</span>
+            <span className="hidden group-open:inline">{t("Hide")}</span>
+          </summary>
+          <div className="mt-4 flex flex-col gap-5">
+            <Field k={t("Buy at minute")}>
+              <SegmentedControl label={t("Entry minute")} options={ENTRIES.map((e) => ({ value: e, label: e }))} value={entry} onChange={setEntry} />
+            </Field>
+            <Field k={t("Take profit, half at each step")}>
+              <SegmentedControl label={t("Take profit")} options={TPS.map((x) => ({ value: x.value, label: x.label }))} value={tp} onChange={setTp} />
+            </Field>
+            <Field k={t("Stop loss below entry")} v={`-${Math.round(stop * 100)}%`}>
+              <Slider label={t("Stop loss")} value={stop} onChange={setStop} min={0.1} max={0.9} step={0.05} />
+            </Field>
+            <Field k={t("Sell the rest after")}>
+              <SegmentedControl label={t("Longest hold")} options={HOLDS} value={hold} onChange={setHold} />
+            </Field>
+          </div>
+        </details>
       </div>
       <div className={`min-w-0 p-4 transition-opacity lg:col-span-8 ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
-        {failed && !bt && <p className="py-10 text-center text-[12.5px] text-faint">{t("The lab did not answer. Try again in a minute.")}</p>}
-        {bt && (
+        {failed && !sc && <p className="py-10 text-center text-[12.5px] text-faint">{t("The lab did not answer. Try again in a minute.")}</p>}
+        {sc && line && (
           <>
-            {bt.trades > 0 && (
-              <p className="mb-3 text-[15px] font-medium leading-[1.45] tracking-[-0.01em] text-white">
-                {bt.meanPct < 0
-                  ? t("After costs this rule lost {x} a trade on average over {n} trades.", { x: `${Math.abs(bt.meanPct).toFixed(1)}%`, n: bt.trades })
-                  : t("After costs this rule made {x} a trade on average over {n} trades.", { x: `${bt.meanPct.toFixed(1)}%`, n: bt.trades })}
-              </p>
-            )}
-            <div className="grid grid-cols-2 overflow-hidden rounded-[10px] border border-line sm:grid-cols-4 [&>*]:border-line [&>*:nth-child(-n+2)]:border-b sm:[&>*:nth-child(-n+2)]:border-b-0 [&>*:not(:last-child)]:sm:border-r [&>*:nth-child(odd)]:border-r">
-              <Tile k={t("Trades")} v={bt.trades.toLocaleString("en-US")} sub={t("passed the filter")} />
-              <Tile k={t("Won")} v={bt.winRate == null ? "-" : `${bt.winRate}%`} sub={t("above entry, after costs")} />
-              <Tile k={t("Average trade")} v={signed(bt.meanPct)} tone={bt.meanPct < 0 ? "danger" : "fg"} sub={t("median {m}", { m: signed(bt.medianPct) })} />
-              <Tile k={t("Range")} v={<span className="text-[20px]">{`${signed(bt.worstPct)} / ${signed(bt.bestPct)}`}</span>} sub={t("worst / best trade")} />
-            </div>
-            {exits.length > 0 && (
-              <p className="mt-3 text-[12.5px] text-dim">
-                {t("How trades closed")}: {exits.map(([k, n]) => `${t(k)} ${n}`).join(" · ")}
-              </p>
-            )}
-            {bt.trades === 0 ? (
-              <p className="py-8 text-center text-[12.5px] text-faint">{t("No graded coin passed this filter. Lower the odds or pick a lower line.")}</p>
-            ) : (
-              <div className="mt-3 border-t border-line">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-x-3 py-2 text-[11.5px] text-faint sm:grid-cols-[minmax(0,1fr)_90px_110px_70px_80px]">
-                  <span>{t("Best five and worst five")}</span>
-                  <span className="hidden text-right sm:block">{t("entry cap")}</span>
-                  <span className="hidden text-right sm:block">{t("closed by")}</span>
-                  <span className="text-right">{t("held")}</span>
-                  <span className="text-right">{t("result")}</span>
+            <p className="max-w-[60ch] text-[20px] font-medium leading-[1.35] tracking-[-0.02em] text-white">
+              {sc.kept
+                ? t("{k} launches pass these filters. {p} of them passed {c}, against {a} of every launch.", { k: sc.kept.toLocaleString("en-US"), p: pct(line.kept), c: label, a: pct(line.all) })
+                : t("No graded launch passes these filters. Loosen one.")}
+              {sc.kept > 0 && line.kept != null && line.all ? <span className="text-dim"> {t("{m}x the average.", { m: (line.kept / line.all).toFixed(1) })}</span> : null}
+            </p>
+            <div className="mt-4 overflow-hidden rounded-[10px] border border-line">
+              <div className="grid grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,64px))] sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,96px))] gap-x-3 px-3.5 py-2 text-[11.5px] text-faint">
+                <span>{t("passed")}</span>
+                <span className="text-right">{t("kept")}</span>
+                <span className="text-right">{t("every launch")}</span>
+                <span className="text-right">{t("lift")}</span>
+              </div>
+              {sc.lines.map((l, i) => (
+                <div key={l.lineSol} className={`grid grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,64px))] sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,96px))] gap-x-3 border-t border-line px-3.5 py-2 text-[13px] tabular-nums ${String(i) === rung ? "bg-night-raised/60" : ""}`}>
+                  <span className="text-fg-2">{rungLabel(l.lineSol, cal.solUsd)}</span>
+                  <span className="text-right font-medium text-white">{pct(l.kept)}</span>
+                  <span className="text-right text-dim">{pct(l.all)}</span>
+                  <span className="text-right text-fg-2">{l.kept != null && l.all ? `${(l.kept / l.all).toFixed(1)}x` : "-"}</span>
                 </div>
-                {bt.sample.map((x, i) => (
-                  <a key={`${x.mint}${i}`} href={`/xray?mint=${x.mint}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 border-t border-line py-2 text-[12.5px] hover:bg-night-raised/40 sm:grid-cols-[minmax(0,1fr)_90px_110px_70px_80px]">
-                    <span className="truncate font-medium text-white">${sym(x)}</span>
-                    <span className="hidden text-right text-fg-2 tabular-nums sm:block">{usd(x.entryUsd)}</span>
-                    <span className="hidden text-right text-dim sm:block">{t(x.exit)}</span>
-                    <span className="text-right text-dim tabular-nums">{x.heldMin >= 120 ? `${Math.round(x.heldMin / 60)} h` : `${x.heldMin} min`}</span>
-                    <span className={`text-right font-medium tabular-nums ${x.pnlPct < 0 ? "text-danger" : "text-white"}`}>{signed(x.pnlPct)}</span>
-                  </a>
-                ))}
+              ))}
+            </div>
+            <p className="mt-2 text-[12px] text-faint">{t("{n} of {m} graded launches carry our minute-five reading; the rest are kept only by the odds filter. Launches with fewer than ten buyers weigh ten.", { n: sc.withMinuteFive.toLocaleString("en-US"), m: sc.launches.toLocaleString("en-US") })}</p>
+
+            {bt && bt.trades > 0 && shown && (
+              <div className="mt-6 border-t border-line pt-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h3 className="text-[13px] font-medium text-white">{t("Trading the kept launches")}</h3>
+                  <SegmentedControl
+                    label={t("Costs")}
+                    options={[
+                      { value: "0", label: t("before costs") },
+                      { value: "1", label: t("after 1% fee + slippage") },
+                    ]}
+                    value={costs ? "1" : "0"}
+                    onChange={(v) => setCosts(v === "1")}
+                  />
+                </div>
+                <div className="mt-3 grid grid-cols-2 overflow-hidden rounded-[10px] border border-line sm:grid-cols-4 [&>*]:border-line [&>*:nth-child(-n+2)]:border-b sm:[&>*:nth-child(-n+2)]:border-b-0 [&>*:not(:last-child)]:sm:border-r [&>*:nth-child(odd)]:border-r">
+                  <Tile k={t("Trades")} v={bt.trades.toLocaleString("en-US")} sub={t("{n} had no market at entry", { n: bt.noMarket ?? 0 })} />
+                  <Tile k={t("Won")} v={shown.won == null ? "-" : `${shown.won}%`} sub={t("closed above entry")} />
+                  <Tile k={t("Average trade")} v={signed(shown.mean)} tone={shown.mean < 0 ? "danger" : "fg"} sub={t("median {m}", { m: signed(shown.median) })} />
+                  <Tile k={t("Range")} v={<span className="text-[20px]">{`${signed(bt.worstPct)} / ${signed(bt.bestPct)}`}</span>} sub={t("worst / best trade, after costs")} />
+                </div>
+                <div className="mt-3 border-t border-line">
+                  {bt.sample.map((x, i) => (
+                    <a key={`${x.mint}${i}`} href={`/xray?mint=${x.mint}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 border-b border-line py-2 text-[12.5px] last:border-0 hover:bg-night-raised/40 sm:grid-cols-[minmax(0,1fr)_90px_110px_70px_80px]">
+                      <span className="truncate font-medium text-white">${sym(x)}</span>
+                      <span className="hidden text-right text-fg-2 tabular-nums sm:block">{usd(x.entryUsd)}</span>
+                      <span className="hidden text-right text-dim sm:block">{t(x.exit)}</span>
+                      <span className="text-right text-dim tabular-nums">{x.heldMin >= 120 ? `${Math.round(x.heldMin / 60)} h` : `${x.heldMin} min`}</span>
+                      <span className={`text-right font-medium tabular-nums ${(costs ? x.pnlPct : (x.grossPct ?? x.pnlPct)) < 0 ? "text-danger" : "text-white"}`}>{signed(costs ? x.pnlPct : (x.grossPct ?? x.pnlPct))}</span>
+                    </a>
+                  ))}
+                </div>
+                <p className="mt-3 text-[12px] leading-[1.55] text-dim">{t("Each trade buys at the close of the entry minute's candle, sells in steps when a later candle's high reaches the target and stops out when a low breaks the stop. After costs: a 1% fee each way and slippage for 0.5 SOL against the pool's depth at that cap. A launch reaching a line is not the same as a trade that pays: most fall back before the target.")}</p>
               </div>
             )}
-            <p className="mt-3 text-[12px] leading-[1.55] text-dim">{t("Each trade buys at the close of the entry minute's candle, sells in steps when a later candle's high reaches the target and stops out when a low breaks the stop. Slippage is the size against the pool's depth at that cap, paid in and out. Candles are a minute wide, so a wick inside one minute can fill better than a real order would.")}</p>
           </>
         )}
       </div>
@@ -495,7 +566,7 @@ export default function Lab() {
             </Panel>
           )}
 
-          <BacktestPanel cal={cal} />
+          <ScreenPanel cal={cal} />
 
           <Panel title={t("How the lab works")} meta={t("built 1 Dec 2026 for this page")} className="lg:col-span-12" bodyClass="grid gap-x-8 gap-y-3 p-4 text-[12.5px] leading-[1.6] text-fg-2 md:grid-cols-2">
             <p>{t("At minute five our stream reads each pump.fun launch and the odds model gives it a chance to pass four market caps. Those odds are stored the moment they are made and never changed.")}</p>
