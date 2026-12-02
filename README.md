@@ -46,10 +46,18 @@ The prize is a place in the **Encode Club x Solana accelerator**. The day after 
 
 At minute five the X-Ray puts odds on every pump.fun launch passing four market caps (about $6K, $22K, $51K and $102K). Anyone can publish odds; the Lab is how you check ours. It grades every one of those odds on **CoinGecko's onchain minute candles, not on our own stream**, so a gap or bug in our data cannot flatter our record, and it replays trading rules on the same candles with costs.
 
-- **Calibration per line.** Launches are bucketed by what the odds said and compared with how many actually passed the line within a day, on CoinGecko's candles. A reliability chart, the base rate, and AUC per line. First 1,500 launches: AUC 0.76 at $22K; launches given 10-20% passed 17% of the time, 12x the average launch.
+<p align="center"><img src=".github/assets/lab-finding.png" alt="The Odds Lab: its finding, and every graded launch drawn as one square ordered by our odds, lit when it passed the line" width="900" /></p>
+
+- **Every launch in one picture.** Each graded launch is a square, ordered left to right by the odds we gave it at minute five and lit when it passed the line on CoinGecko's candles. The light gathers at the right edge: on 9,183 launches by 2 Dec, the top 5% by our odds passed about $22K 27 times as often as the rest. Hover a square for the coin, click it for its X-Ray.
+- **Screener.** Filter launches by what was known at minute five: our odds, the SOL traded so far, copy-farm tickers (one name launched 5+ times; $INFINITE was launched 130 times), devs who dumped most of their launches, our own verdict. See how the launches you kept passed each line against every launch. Default filters keep 118 launches; 36% of them passed $22K against 1.4% of all, 25x. Filters that do not help are shown as they are: leaving out our own "avoid" verdict makes the result worse.
+- **Trades on the kept launches, before and after costs.** Pick an entry minute, take-profit steps, a stop and a longest hold. Each trade buys at the entry candle's close and exits on later candles' highs and lows; switch between the price move alone and the result after a 1% fee each way and constant-product slippage against the pool's depth. Reaching a line is not the same as a trade that pays, and the page says so: from minute five most kept launches fall back before the target.
+- **Calibration per line.** Launches bucketed by what the odds said against how many passed, a reliability chart, the base rate and AUC per line (0.82 at $22K on 9,183 launches).
 - **Dead coins count.** A coin CoinGecko has no pool for is kept and counted as a failure, never dropped. Launches with fewer than ten buyers at minute five are sampled one in ten and weigh ten, so the totals stand for every launch.
-- **Where it was wrong.** The coins the odds liked most that never passed, and the ones they doubted most that passed anyway, each linked to its X-Ray.
-- **Strategy replay.** Pick a line, a minimum odds, an entry minute, take-profit steps, a stop, a longest hold and a size. Each trade buys at the entry candle's close and exits on later candles' highs and lows, paying a 1% fee and constant-product slippage against the pool depth at that cap, in and out. The default rule loses about 10% a trade after costs, and the page says so: ranking launches well is not the same as a strategy that pays.
+- **Where it was wrong.** The coins the odds liked most that never passed and the ones they doubted most that passed anyway, copies of one ticker grouped with their count.
+
+<p align="center"><img src=".github/assets/lab-screener.png" alt="The screener: filters at minute five, how the kept launches passed each line against every launch, and their trades before or after costs" width="900" /></p>
+
+<p align="center"><img src=".github/assets/lab-field.gif" alt="The field re-sorting as the market cap line changes" width="720" />&nbsp;<img src=".github/assets/lab-calibration.png" alt="Reliability chart: what our odds said against how many passed on CoinGecko candles" width="420" /></p>
 
 ### How the CoinGecko API is used
 
@@ -62,6 +70,13 @@ The collector ([`apps/node/src/chain/lab.ts`](apps/node/src/chain/lab.ts)) runs 
 
 Calls are paced at 240 a minute, under the Analyst plan's 500. The key (`COINGECKO_API_KEY`) lives only in the node's environment: the site calls our API, never CoinGecko directly.
 
+### How Solana is used
+
+- **The launches are Solana launches.** Every graded coin is a pump.fun launch on Solana. Its odds come from our own read of the Solana chain at minute five: a Yellowstone gRPC stream decodes every pump.fun and PumpSwap transaction ([`pump.ts`](apps/node/src/chain/pump.ts)), and the screener's minute-five facts (SOL traded, the dev's record, our verdict) come from the same stream.
+- **The grading is Solana pool history.** CoinGecko's `solana` network: each coin's pump.fun bonding curve and its PumpSwap or Raydium pool after graduation, minute by minute.
+- **From a screened coin to a trade.** Every coin on the page opens in the X-Ray, which swaps through Jupiter, signed in the user's own Solana wallet (Phantom, Solflare, Backpack, any Wallet Standard wallet); nothing is custodied.
+- **For trading bots.** The same checks are a Model Context Protocol server at `https://north.zooaiagency.com/mcp`: `pre_trade_check` joins our verdict with CoinGecko's pool liquidity and the price impact of a buy, plus the lab's record and backtests ([`mcp.ts`](apps/node/src/routes/mcp.ts)).
+
 ### Built since 1 Dec 2026
 
 | Commit | |
@@ -72,6 +87,10 @@ Calls are paced at 240 a minute, under the Analyst plan's 500. The key (`COINGEC
 | [`e1e6d7b`](https://github.com/0xNickdev/aiagentzoo/commit/e1e6d7b) | paced reads under the API budget |
 | [`9255c6e`](https://github.com/0xNickdev/aiagentzoo/commit/9255c6e) | second page of candles for busy coins, honest misses per line |
 | [`04be40e`](https://github.com/0xNickdev/aiagentzoo/commit/04be40e) | the `/lab` page: calibration chart, misses, strategy replay |
+| [`89cf080`](https://github.com/0xNickdev/aiagentzoo/commit/89cf080) | the finding headline and the field of every launch (`/v1/lab/field`) |
+| [`8a5df13`](https://github.com/0xNickdev/aiagentzoo/commit/8a5df13) | the screener over minute-five facts, trades before and after costs (`/v1/lab/screen`) |
+| [`eba9db9`](https://github.com/0xNickdev/aiagentzoo/commit/eba9db9) | `npm run lab:verify`: re-read a random sample with your own key (`/v1/lab/sample`) |
+| [`1fd5f35`](https://github.com/0xNickdev/aiagentzoo/commit/1fd5f35) | the pre-trade MCP server for trading bots |
 
 Everything above the line in this README existed before 1 Dec; the Lab reuses the X-Ray's odds and the stream, and adds the grading, the backtests and the page.
 
@@ -245,6 +264,8 @@ Tests: `npm test` (node and SDK), `npm run typecheck`.
 | `GET` | `/v1/claims/:mint` | the links a coin points to (X, Telegram, site, GitHub) and whether they name it back |
 | `POST` | `/v1/claims/:mint/build` | AI check of the GitHub code against what the coin claims (holders) |
 | `GET` | `/v1/lab/calibration` · `/v1/lab/backtest` | the Odds Lab: odds graded on CoinGecko candles, strategy replay with costs |
+| `GET` | `/v1/lab/screen` · `/v1/lab/field` · `/v1/lab/sample` | the screener, every graded launch in one list, a random sample to verify |
+| `POST` | `/mcp` | Model Context Protocol (Streamable HTTP): `pre_trade_check`, `token_verdict`, `token_market`, `odds_record`, `backtest_strategy` |
 | `GET` | `/v1/chain/odds-record` | every launch's minute-five odds, graded a day later on our own stream |
 | `GET` | `/v1/chain/operators/:wallet` · `/v1/chain/smart` | the operator a launch wallet belongs to; smart wallets by realized profit |
 

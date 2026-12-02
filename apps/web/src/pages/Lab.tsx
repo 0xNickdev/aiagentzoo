@@ -448,7 +448,7 @@ export default function Lab() {
   const fieldData = useJson<{ lines: number[]; coins: FieldCoin[] }>(`${NORTH}/v1/lab/field`).data;
   const finding = useMemo(() => (fieldData && rung ? findingOf(fieldData.coins, Number(k), rung.capSol) : null), [fieldData, rung, k]);
   return (
-    <div className="mx-auto max-w-[1440px] px-4 pb-10 pt-8 sm:px-5 sm:pt-12">
+    <div className="lab-page mx-auto max-w-[1440px] px-4 pb-10 pt-8 sm:px-5 sm:pt-12">
       {!cal && !failed && <p className="rounded-[12px] border border-line bg-night-surface py-16 text-center text-[13px] text-faint">{t("Reading the lab…")}</p>}
       {failed && !cal && <p className="rounded-[12px] border border-line bg-night-surface py-16 text-center text-[13px] text-faint">{t("The lab did not answer. Try again in a minute.")}</p>}
       {cal && rung && (
@@ -469,10 +469,10 @@ export default function Lab() {
             </div>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-line pt-4 sm:grid-cols-4 lg:col-span-12">
               {[
-                [cal.coins.toLocaleString("en-US"), t("launches graded")],
-                [cal.notListed.toLocaleString("en-US"), t("not on CoinGecko, counted as failed")],
-                [cal.queued.toLocaleString("en-US"), t("waiting for their first day")],
-                [cal.since ? day(cal.since) : "-", t("first launch graded")],
+                [cal.coins.toLocaleString("en-US"), t("Launches graded")],
+                [cal.notListed.toLocaleString("en-US"), t("Not on CoinGecko, counted as failed")],
+                [cal.queued.toLocaleString("en-US"), t("Waiting for their first day")],
+                [cal.since ? day(cal.since) : "-", t("First launch graded")],
               ].map(([v, k]) => (
                 <div key={k} className="min-w-0">
                   <dt className="text-[12px] text-dim">{k}</dt>
@@ -516,6 +516,8 @@ export default function Lab() {
               )}
             </div>
           </section>
+
+          <ScreenPanel cal={cal} />
 
           <Panel title={t("Were the odds right?")} meta={t("one dot per odds band")} className="lg:col-span-7" bodyClass="p-3">
             <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
@@ -566,13 +568,20 @@ export default function Lab() {
             </Panel>
           )}
 
-          <ScreenPanel cal={cal} />
 
-          <Panel title={t("How the lab works")} meta={t("built 1 Dec 2026 for this page")} className="lg:col-span-12" bodyClass="grid gap-x-8 gap-y-3 p-4 text-[12.5px] leading-[1.6] text-fg-2 md:grid-cols-2">
+          <Panel title={t("How the lab works")} meta={t("new since 1 Dec 2026")} className="lg:col-span-12" bodyClass="grid gap-x-8 gap-y-3 p-4 text-[12.5px] leading-[1.6] text-fg-2 md:grid-cols-2">
             <p>{t("At minute five our stream reads each pump.fun launch and the odds model gives it a chance to pass four market caps. Those odds are stored the moment they are made and never changed.")}</p>
             <p>{t("A day after launch the lab asks CoinGecko's onchain API for the coin's pools and its minute candles across the first 24 hours, bonding curve and graduated pool together. The peak after minute five decides whether each line was passed.")}</p>
             <p>{t("A coin CoinGecko has no pool for is kept and counted as a failure, so dead coins weigh on the record instead of falling out of it. Launches with fewer than ten buyers at minute five are sampled one in ten and weigh ten.")}</p>
             <p>{t("Grading on someone else's data means a gap or bug in our own stream cannot flatter our own record. The CoinGecko key stays on our server; this page reads only our API.")}</p>
+            <p>{t("The screener reads what our stream saw at minute five (the volume traded, our verdict, the dev's record) and the ticker's copies among graded launches, then grades the launches it keeps on the same candles.")}</p>
+            <div>
+              <p>{t("Check our numbers with your own CoinGecko key: it re-reads a random sample of graded launches and compares every peak with ours.")}</p>
+              <code className="mt-2 block overflow-x-auto whitespace-nowrap rounded-[6px] border border-line bg-night px-3 py-2 font-mono text-[12px] text-fg-3">COINGECKO_API_KEY=… npm run lab:verify -w @aiagentzoo/node</code>
+              <a href="https://github.com/0xNickdev/aiagentzoo#check-our-numbers-with-your-own-key-two-minutes" target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-dim underline decoration-line-2 underline-offset-4 hover:text-white">
+                {t("How to run it")}
+              </a>
+            </div>
           </Panel>
         </div>
       )}

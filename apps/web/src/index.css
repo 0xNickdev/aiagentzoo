@@ -241,3 +241,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .radar-row { animation: none; }
 }
+
+/* The lab page: text selection, scrollbars and focus in the site's own night palette. */
+.lab-page ::selection { background: #ffffff; color: #030504; }
+.lab-page * { scrollbar-width: thin; scrollbar-color: #232c27 transparent; }
+.lab-page :focus-visible { outline: 1px solid #ffffff; outline-offset: 2px; }
