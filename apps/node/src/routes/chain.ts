@@ -8,7 +8,7 @@ import { outflowsEnabled, cachedOutflows } from "../chain/outflows.ts";
 import { tape } from "../chain/pump.ts";
 import { solUsd } from "../chain/price.ts";
 import { oddsRecord } from "../chain/odds-record.ts";
-import { backtest, calibration, DEFAULT_STRATEGY, labOf } from "../chain/lab-api.ts";
+import { backtest, calibration, field, DEFAULT_STRATEGY, labOf } from "../chain/lab-api.ts";
 import { route, ROUTE, norm, fromPeer, clientIp, readJson, clampInt, json } from "./http.ts";
 import type { RouteContext } from "./context.ts";
 
@@ -198,6 +198,12 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     if (!lab) return json(res, 404, { error: "the lab runs on north" });
     res.setHeader("cache-control", "public, max-age=120");
     return json(res, 200, calibration(lab));
+  }
+  if (req.method === "GET" && path === "/v1/lab/field") {
+    const lab = labOf();
+    if (!lab) return json(res, 404, { error: "the lab runs on north" });
+    res.setHeader("cache-control", "public, max-age=600");
+    return json(res, 200, field(lab));
   }
   if (req.method === "GET" && path === "/v1/lab/backtest") {
     const lab = labOf();

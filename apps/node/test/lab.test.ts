@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Lab } from "../src/chain/lab.ts";
-import { backtest, calibration, DEFAULT_STRATEGY } from "../src/chain/lab-api.ts";
+import { backtest, calibration, DEFAULT_STRATEGY, field } from "../src/chain/lab-api.ts";
 
 test("lab: calibration counts unlisted coins as misses, backtest takes profit in steps and pays costs", () => {
   const lab = new Lab(":memory:", "k", (async () => new Response("{}", { status: 404 })) as typeof fetch);
@@ -25,6 +25,10 @@ test("lab: calibration counts unlisted coins as misses, backtest takes profit in
   assert.equal(rung1.misses.likedButFailed.length, 2); // both missed the $30k line
   assert.equal(rung0.misses.doubtedButPassed[0]!.symbol, "RUN");
   assert.equal(rung0.misses.likedButFailed[0]!.listed, false);
+  const f = field(lab);
+  assert.equal(f.coins.length, 2);
+  const run = f.coins.find((c) => c[0] === "runner")!;
+  assert.deepEqual(run.slice(1), ["RUN", 0.6, 0.4, 0.2, 0.05, 250, 1, 1]); // peak 25k at $100 = 250 SOL, listed, weight 1
   const again = backtest(lab, { ...DEFAULT_STRATEGY, rung: 0, minP: 0.5 });
   assert.equal(again.meanPct, bt.meanPct); // steps are not spent between runs
 });

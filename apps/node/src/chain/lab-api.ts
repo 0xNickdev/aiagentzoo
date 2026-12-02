@@ -76,6 +76,23 @@ function missesOf(rows: Row[], k: number, sol: number) {
   };
 }
 
+/**
+ * Every graded launch as one row for the page's field: its odds on each line, how far it got (peak over each line, so
+ * the page can tell passed from failed on any line) and whether CoinGecko listed it. Compact arrays, one per coin:
+ * [mint, symbol, p0, p1, p2, p3, peakUsd / solUsd (SOL), listed 1 or 0, buyers5 >= 10 ? 1 : 10 (its weight)].
+ */
+export function field(lab: Lab) {
+  const rows = lab.db.prepare("SELECT mint, symbol, p, buyers5, sol_usd, peak_usd, status FROM lab_coins WHERE status IN ('read', 'missing')").all() as unknown as Row[];
+  const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
+  return {
+    lines: RUNG_SOL,
+    coins: rows.map((r) => {
+      const p = JSON.parse(r.p) as number[];
+      return [r.mint, r.symbol.slice(0, 16), r4(p[0] ?? 0), r4(p[1] ?? 0), r4(p[2] ?? 0), r4(p[3] ?? 0), r.peak_usd ? Math.round(r.peak_usd / r.sol_usd) : 0, r.status === "read" ? 1 : 0, r.buyers5 >= 10 ? 1 : 10];
+    }),
+  };
+}
+
 /** Weighted AUC: the chance a coin that passed is ranked above one that did not. */
 function aucOf(xs: Array<{ p: number; y: number; w: number }>): number | null {
   const s = [...xs].sort((a, b) => a.p - b.p);
