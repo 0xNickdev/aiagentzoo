@@ -9,7 +9,7 @@ import Swap from "../Swap";
 import { factorsOf } from "../Factors";
 import { KIND, kindOf } from "../XRayRadar";
 import type { Early, XRayReport } from "./types";
-import { ageOf, capOf, splitReasons, TONE, venueLabel, VWORD } from "./shared";
+import { ageOf, capOf, NORTH, splitReasons, TONE, venueLabel, VWORD } from "./shared";
 import { pctMove, usdShort } from "./Market";
 import { TERMINALS, TradeOnEvm } from "./Trade";
 import { drawXRay } from "./shareCard";
@@ -192,6 +192,32 @@ function Ladder({ o }: { o: NonNullable<XRayReport["check"]["odds"]> }) {
   );
 }
 
+/**
+ * The odds' record, graded on CoinGecko's candles by the Odds Lab: how often launches given odds like these passed the
+ * line. Read once per page; shown only when the band holds enough coins to mean something.
+ */
+type LabBin = { from: number; to: number; coins: number; actual: number };
+let labCal: Promise<Array<{ capSol: number; bins: LabBin[] }> | null> | null = null;
+function useLabBin(p: number | undefined) {
+  const [bin, setBin] = useState<LabBin | null>(null);
+  useEffect(() => {
+    if (p == null) return;
+    labCal ??= fetch(`${NORTH}/v1/lab/calibration`, { signal: AbortSignal.timeout(10_000) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => (j?.rungs ?? null) as Array<{ capSol: number; bins: LabBin[] }> | null)
+      .catch(() => null);
+    let live = true;
+    void labCal.then((rungs) => {
+      const b = rungs?.[0]?.bins.find((x) => p >= x.from && (p < x.to || x.to >= 1));
+      if (live) setBin(b && b.coins >= 30 ? b : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [p]);
+  return bin;
+}
+
 /** Beside the chart: the odds in one block at the foot of the verdict, a bar against the average launch. */
 function OddsLine({ r }: { r: XRayReport }) {
   const o = r.check.odds;
@@ -200,6 +226,7 @@ function OddsLine({ r }: { r: XRayReport }) {
   // The bar on a log scale from 0.1% to 100%, the average marked on it.
   const pos = (p: number) => Math.min(1, Math.max(0, (Math.log10(Math.max(p, 0.001)) + 3) / 3));
   const below = o.run < avg;
+  const rec = useLabBin(o.at === "5min" ? o.run : undefined);
   return (
     <div className="x-oline">
       <div className="x-oh">
@@ -214,6 +241,11 @@ function OddsLine({ r }: { r: XRayReport }) {
         <i style={{ width: `${pos(o.run) * 100}%` }} className={below ? "x-d" : ""} />
         <em style={{ left: `${pos(avg) * 100}%` }} />
       </div>
+      {rec && (
+        <a className="x-orec" href="/lab">
+          {t("Launches given {a} to {b} passed {p} of the time: {n} graded on CoinGecko candles", { a: `${oddsPct(rec.from)}%`, b: `${oddsPct(rec.to)}%`, p: `${oddsPct(rec.actual)}%`, n: rec.coins.toLocaleString("en-US") })} ↗
+        </a>
+      )}
       {o.ladder && o.ladder.length > 0 && <Ladder o={o} />}
       {o.settled && <p className="x-osettled">{o.settled.ran ? t("Since then: ran to {s}", { s: capOf(o.settled.peakSol, o.solUsd) }) : t("Since then: no run in {h}", { h: hoursOf(o.settled.ageMin) })}</p>}
     </div>

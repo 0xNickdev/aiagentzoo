@@ -498,6 +498,8 @@
 .x-obar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--fg-2); }
 .x-obar i.x-d { background: var(--danger); }
 .x-obar em { position: absolute; top: -4px; width: 1px; height: 12px; background: var(--fg-4); }
+.x-orec { color: var(--fg-4); font-size: 12px; line-height: 1.45; text-decoration: none; }
+.x-orec:hover { color: var(--fg); }
 .x-osettled { margin: 0; color: var(--fg-4); font-size: 12px; }
 .x-tinfo { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
 .x-tinfo + .x-oline { margin-top: 16px; }
