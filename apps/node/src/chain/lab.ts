@@ -137,12 +137,20 @@ export class Lab {
       for (const p of list.slice(0, 3)) {
         this.db.prepare("INSERT OR REPLACE INTO lab_pools (mint, pool, dex, reserve_usd) VALUES (?, ?, ?, ?)").run(mint, p.attributes.address, p.relationships?.dex?.data?.id ?? null, Number(p.attributes.reserve_in_usd) || null);
         // The first day: candles before created_at + 24 h, read back from that moment.
-        const before = Math.floor((created_at + LAB.windowSec * 1000) / 1000);
-        const o = await this.get<{ data: { attributes: { ohlcv_list: Array<[number, number, number, number, number, number]> } } }>(`/pools/${p.attributes.address}/ohlcv/minute?aggregate=1&limit=1000&currency=usd&token=base&before_timestamp=${before}`);
-        for (const [t, op, h, l, c, v] of o.body?.data.attributes.ohlcv_list ?? []) {
-          const had = by.get(t);
-          // Two pools in one minute (the graduation): the busier one's candle.
-          if (!had || v > had[4]) by.set(t, [op * supply, h * supply, l * supply, c * supply, v]);
+        // A page holds 1,000 minutes and the day has 1,440: a coin that traded nearly every minute fills the first page
+        // before reaching its launch, so the page before it is read too, or the busiest coins lose their first hours.
+        let before = Math.floor((created_at + LAB.windowSec * 1000) / 1000);
+        for (let page = 0; page < 2; page++) {
+          const o = await this.get<{ data: { attributes: { ohlcv_list: Array<[number, number, number, number, number, number]> } } }>(`/pools/${p.attributes.address}/ohlcv/minute?aggregate=1&limit=1000&currency=usd&token=base&before_timestamp=${before}`);
+          const list = o.body?.data.attributes.ohlcv_list ?? [];
+          for (const [t, op, h, l, c, v] of list) {
+            const had = by.get(t);
+            // Two pools in one minute (the graduation): the busier one's candle.
+            if (!had || v > had[4]) by.set(t, [op * supply, h * supply, l * supply, c * supply, v]);
+          }
+          const earliest = list.length ? Math.min(...list.map((x) => x[0])) : 0;
+          if (list.length < 1000 || earliest <= Math.floor(created_at / 1000) + 60) break;
+          before = earliest;
         }
       }
       const ins = this.db.prepare("INSERT OR REPLACE INTO lab_candles (mint, t, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)");

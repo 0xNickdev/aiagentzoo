@@ -50,10 +50,30 @@ export function calibration(lab: Lab) {
       base: all.w ? Math.round((all.hits / all.w) * 10_000) / 10_000 : null,
       bins: bins.filter((b) => b.n).map((b) => ({ from: b.from, to: b.to, coins: b.n, predicted: Math.round((b.sumP / b.w) * 10_000) / 10_000, actual: Math.round((b.hits / b.w) * 10_000) / 10_000 })),
       auc: aucOf(rows.map((r) => ({ p: (JSON.parse(r.p) as number[])[k] ?? 0, y: (r.peak_usd ?? 0) >= sol * r.sol_usd ? 1 : 0, w: w(r) }))),
+      misses: missesOf(rows, k, sol),
     };
   });
   const counts = lab.counts();
-  return { source: "CoinGecko onchain OHLCV (minute candles, first 24 h)", coins: rows.length, listed: counts.read ?? 0, notListed: counts.missing ?? 0, queued: counts.queued ?? 0, since: rows.length ? Math.min(...rows.map((r) => r.created_at)) : null, rungs };
+  // SOL in dollars for the page's labels: the median of the days the coins were read on.
+  const usd = rows.map((r) => r.sol_usd).sort((a, b) => a - b);
+  return { source: "CoinGecko onchain OHLCV (minute candles, first 24 h)", solUsd: usd.length ? usd[Math.floor(usd.length / 2)]! : null, coins: rows.length, listed: counts.read ?? 0, notListed: counts.missing ?? 0, queued: counts.queued ?? 0, since: rows.length ? Math.min(...rows.map((r) => r.created_at)) : null, rungs };
+}
+
+/**
+ * The honest misses on a rung: the coins our odds liked most that never passed it, and the ones they liked least that
+ * did. Shown beside the calibration so a reader sees where the model is wrong, not just its averages.
+ */
+function missesOf(rows: Row[], k: number, sol: number) {
+  const scored = rows.map((r) => {
+    const p = (JSON.parse(r.p) as number[])[k] ?? 0;
+    const line = sol * r.sol_usd;
+    return { mint: r.mint, symbol: r.symbol, at: r.created_at, p, lineUsd: Math.round(line), peakUsd: r.peak_usd ? Math.round(r.peak_usd) : null, listed: r.status === "read", hit: (r.peak_usd ?? 0) >= line };
+  });
+  const strip = ({ hit: _h, ...x }: (typeof scored)[number]) => x;
+  return {
+    likedButFailed: scored.filter((x) => !x.hit).sort((a, b) => b.p - a.p).slice(0, 6).map(strip),
+    doubtedButPassed: scored.filter((x) => x.hit).sort((a, b) => a.p - b.p).slice(0, 6).map(strip),
+  };
 }
 
 /** Weighted AUC: the chance a coin that passed is ranked above one that did not. */
