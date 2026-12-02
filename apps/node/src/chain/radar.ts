@@ -617,6 +617,7 @@ export class Radar {
     this.list.unshift(s);
     this.byMint.set(s.mint, s);
     this.append(s);
+    this.emit(s, "candidate");
     return s;
   }
 
@@ -693,6 +694,8 @@ export class Radar {
     const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}), ...(extra.stairs ? { stairs: extra.stairs } : {}), ...(extra.fund ? { fund: extra.fund } : {}), ...(stops.length ? { stops } : {}), ...(live && rose ? { stopsRead: Boolean(extra.hard) } : {}), ...(exit ? { exit } : {}) };
     applyStage(s, line);
     this.append(line);
+    // Only a live confirmation goes out: a backfill after a restart re-reads old stages and must not resend them.
+    if (ok && live) this.emit(s, "confirmed");
     return ok ? s : null;
   }
 
@@ -718,6 +721,16 @@ export class Radar {
     let n = 0;
     for (const x of rows) if (this.confirm(x, false)) n++;
     return n;
+  }
+
+  /** Called when a signal fires: the minute-five candidate, and the minute-20 confirmation. Set by main (webhooks). */
+  onSignal?: (s: Signal, kind: "candidate" | "confirmed") => void;
+  private emit(s: Signal, kind: "candidate" | "confirmed") {
+    try {
+      this.onSignal?.(s, kind);
+    } catch {
+      /* a listener never costs the signal */
+    }
   }
 
   private append(line: object) {

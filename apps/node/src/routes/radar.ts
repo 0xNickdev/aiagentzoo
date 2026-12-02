@@ -4,6 +4,7 @@ import { HOLDER_MIN, TOKEN_MINT } from "../holders.ts";
 import { CONFIRM_DEV_SOLD, CONFIRM_UP, curveCap, FROZEN, PUBLIC_DELAY_MS, type Signal } from "../chain/radar.ts";
 import { tape } from "../chain/pump.ts";
 import { solUsd } from "../chain/price.ts";
+import { HOOK_EVENTS, type HookEvent, type Webhooks } from "../webhooks.ts";
 import { clampInt, clientIp, fromPeer, json, readJson } from "./http.ts";
 import type { RouteContext } from "./context.ts";
 
@@ -45,7 +46,43 @@ function guardianHeader(req: IncomingMessage): GuardianSession | undefined {
  * everyone else gets 403 with the same list held back an hour, so the page still shows what the radar said and
  * what came of it. `delay` (minutes) asks for an older cut; it can only add to the public hour, never take from it.
  */
+let hooks: Webhooks | null = null;
+export const setWebhooks = (h: Webhooks | null) => {
+  hooks = h;
+};
+
+/**
+ * POST /v1/radar/webhooks with a signed-in holder's session: { guardian, action: "list" | "add" | "remove" | "ping",
+ * url?, events?, id? }. The secret that signs deliveries is returned once, on add.
+ */
+async function webhookRoute(ctx: RouteContext, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  if (!hooks) return (json(res, 404, { error: "webhooks run on the north node" }), true);
+  if (ctx.checkGate.take(clientIp(req)) > 0) return (json(res, 429, { error: "slow down" }), true);
+  const body = (await readJson(req).catch(() => null)) as { guardian?: GuardianSession; action?: string; url?: string; events?: string[]; id?: string } | null;
+  const signed = body?.guardian ? verifyGuardian(body.guardian) : null;
+  if (!signed?.ok) return (json(res, 401, { error: "sign in with your wallet: send { guardian } as on the site" }), true);
+  if (!(await ctx.holding.holds(signed.address).catch(() => false))) return (json(res, 403, { error: `webhooks are for holders of ${HOLDER_MIN.toLocaleString("en-US")} $ZOOAGENCY` }), true);
+  const wallet = signed.address;
+  switch (body?.action ?? "list") {
+    case "list":
+      return (json(res, 200, { hooks: hooks.list(wallet), events: HOOK_EVENTS }), true);
+    case "add": {
+      const r = await hooks.add(wallet, String(body?.url ?? ""), (body?.events ?? []) as HookEvent[]);
+      return (json(res, r.ok ? 201 : 400, r.ok ? { hook: r.hook, secret: r.secret, note: "keep the secret: it signs every delivery (x-zoo-signature: t=...,v1=HMAC-SHA256(secret, t + '.' + body)) and is not shown again" } : { error: r.why }), true);
+    }
+    case "remove":
+      return (json(res, hooks.remove(wallet, String(body?.id ?? "")) ? 200 : 404, {}), true);
+    case "ping": {
+      const r = await hooks.ping(wallet, String(body?.id ?? ""));
+      return (json(res, r ? 200 : 404, r ?? { error: "no such webhook" }), true);
+    }
+    default:
+      return (json(res, 400, { error: "action is list, add, remove or ping" }), true);
+  }
+}
+
 export async function radarRoutes(ctx: RouteContext, req: IncomingMessage, res: ServerResponse, url: URL, path: string): Promise<boolean> {
+  if (path === "/v1/radar/webhooks" && req.method === "POST") return webhookRoute(ctx, req, res);
   // The track record is history, not live signals: public, built hourly in the background worker.
   if (path === "/v1/radar/record" && req.method === "GET") {
     if (!ctx.radar) return json(res, 404, { error: "this node does not run the radar; use the north node" });

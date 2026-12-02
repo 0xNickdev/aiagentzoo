@@ -39,6 +39,9 @@ import { sizeBucketsOf } from "./chain/organic.ts";
 import { bumpsOf, capAtMs, type Staircase, staircaseOf } from "./chain/radar-trades.ts";
 import { holderReport, holdersEnabled } from "./chain/holders.ts";
 import { solUsd } from "./chain/price.ts";
+import { signalPayload, Webhooks } from "./webhooks.ts";
+import { isHolder } from "./holders.ts";
+import { setWebhooks } from "./routes/radar.ts";
 import { type HardFacts, transferShareOf } from "./chain/radar.ts";
 import { RadarV2, type V2Row } from "./chain/radar-v2.ts";
 import type { RadarRecord } from "./chain/radar-record.ts";
@@ -397,6 +400,10 @@ if (history) socials.attach(history.db);
 // The runner radar: the models frozen on 21 Nov scored on every 5-minute reading; signals kept in radar.jsonl.
 const radar = config.role === "north" && history ? new Radar(join(config.dataDir, "radar.jsonl"), history.db, undefined, (mint) => ({ cap: tape.capNow(mint), poolSol: tape.facts(mint, Date.now(), true)?.poolSol ?? null })) : null;
 if (radar) {
+  // Radar webhooks for holders: each signal POSTed, signed, to the URLs they registered (src/webhooks.ts).
+  const hooks = new Webhooks(join(config.dataDir, "webhooks.json"), (w) => isHolder(w));
+  setWebhooks(hooks);
+  radar.onSignal = (s, kind) => void hooks.deliver(kind === "confirmed" ? "radar.confirmed" : "radar.candidate", signalPayload(s, solUsd())).catch(() => 0);
   console.log(`[${config.id}] radar restored: ${radar.load()} signals, ${radar.restoreDay(join(config.dataDir, "radar-day.json"), join(config.dataDir, "chain-marks.jsonl"))} scored today`);
   // Confirmations given on a graduation alone, before the pool check, are taken back.
   console.log(`[${config.id}] radar restaged: ${radar.restage()} graduated-before-20 confirmations back to candidates`);
