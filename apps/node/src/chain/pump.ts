@@ -1130,6 +1130,13 @@ export class PumpTape {
     return { capSol, state, dumpedAt: t.dumpedAt };
   }
 
+  /** A coin's highest cap (SOL) and when it was made, for grading the odds; null when the tape no longer holds it. */
+  peakOf(mint: string): { peak: number; at: number } | null {
+    const t = this.tokens.get(mint);
+    if (!t || t.capPeak === undefined) return null;
+    return { peak: t.capPeak, at: t.capPeakAt ?? 0 };
+  }
+
   /** The cap the last trade put on a token, in SOL; null before a trade priced it. */
   capNow(mint: string): number | null {
     return this.tokens.get(mint)?.capNow ?? null;

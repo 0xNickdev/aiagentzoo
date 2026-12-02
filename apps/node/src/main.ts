@@ -23,6 +23,8 @@ import { CabalIndex, startCabals } from "./chain/cabals.ts";
 import { labels } from "./chain/labels.ts";
 import { SideWallets } from "./chain/sidewallets.ts";
 import { oddsOutsideOf } from "./routes/check.ts";
+import { OddsRecord, setOddsRecord } from "./chain/odds-record.ts";
+import { oddsOf } from "./chain/odds.ts";
 import { type FundCluster, fundClusterOf } from "./chain/fund-clusters.ts";
 import { Mentions } from "./chain/mentions.ts";
 import { lineage } from "./chain/lineage.ts";
@@ -177,6 +179,37 @@ if (config.role === "north") {
     };
   }
   sideWallets.start(Number(process.env.ZOO_SIDE_GAP_MS ?? 500));
+  // The odds' track record: every launch's odds at minute five, graded a day later against what its cap did.
+  {
+    const rec = new OddsRecord(join(config.dataDir, "odds-record.json"));
+    setOddsRecord(rec);
+    setInterval(() => {
+      try {
+        const now = Date.now();
+        for (const mint of tape.mints()) {
+          const born = tape.createdAtOf(mint);
+          if (born === null || now - born < 5 * 60_000 || now - born > 7 * 60_000 || rec.has(mint)) continue;
+          const creator = tape.netTokensOf(mint).creator;
+          if (!creator) continue;
+          const read = tape.oddsInputs(mint, oddsOutsideOf(mint, creator, lineage.funderOf(creator) ?? null), now);
+          if (!read || read.at !== "5min") continue;
+          const o = oddsOf(read.inputs, read.at);
+          rec.log(mint, born + 5 * 60_000, [o.run, ...o.ladder.map((l) => l.p)]);
+        }
+      } catch (error) {
+        console.log(`[${config.id}] odds record not written: ${(error as Error).message}`);
+      }
+    }, 30_000).unref();
+    setInterval(() => {
+      try {
+        const n = rec.grade(Date.now(), (m) => tape.peakOf(m));
+        rec.save();
+        if (n) console.log(`[${config.id}] odds record: ${n} calls graded`);
+      } catch (error) {
+        console.log(`[${config.id}] odds record not graded: ${(error as Error).message}`);
+      }
+    }, 10 * 60_000).unref();
+  }
   // The bot's chain.facts read the odds with the same outside inputs as the check (item 15).
   setOddsOutside((mint) => {
     const creator = tape.netTokensOf(mint).creator;

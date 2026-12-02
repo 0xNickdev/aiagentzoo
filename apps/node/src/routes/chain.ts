@@ -7,6 +7,7 @@ import { loopOf, loopEnabled } from "../chain/loop.ts";
 import { outflowsEnabled, cachedOutflows } from "../chain/outflows.ts";
 import { tape } from "../chain/pump.ts";
 import { solUsd } from "../chain/price.ts";
+import { oddsRecord } from "../chain/odds-record.ts";
 import { route, ROUTE, norm, fromPeer, clientIp, readJson, clampInt, json } from "./http.ts";
 import type { RouteContext } from "./context.ts";
 
@@ -189,6 +190,12 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
       if (gtCache.size > 5_000) gtCache.delete(gtCache.keys().next().value!);
     }
     return sendGt(res, r.status, body);
+  }
+  // The odds' track record: what the odds at minute five said, bucketed, against what happened a day later.
+  if (req.method === "GET" && path === "/v1/odds/record") {
+    const r = oddsRecord();
+    res.setHeader("cache-control", "public, max-age=300");
+    return r ? json(res, 200, r.summary()) : json(res, 404, { error: "the odds record is kept on north" });
   }
   // Search by ticker: the tape's live coins first, then the long memory's (90 days) for older ones.
   if (req.method === "GET" && path === "/v1/chain/search") {
