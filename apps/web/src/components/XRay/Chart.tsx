@@ -263,7 +263,7 @@ async function load(mint: string, chain: string, creator: string | null, signal:
   return { candles, devSells, tf: "1m", ...(coarse ? { coarse } : {}) };
 }
 
-const usd = (v: number) => (v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(1)}K` : `$${v.toFixed(0)}`);
+const usd = (v: number) => (v < 0 ? "" : v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(1)}K` : `$${v.toFixed(0)}`);
 const secs = (ms: number) => Math.floor(ms / 1000) as UTCTimestamp;
 
 /** What the report says happened, with times. */
@@ -493,6 +493,12 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
       priceLineColor: C.fg4,
       priceLineStyle: LineStyle.Dotted,
       priceFormat: { type: "custom", formatter: usd, minMove: 1 },
+      // A market cap is never below zero: the scale stops at it instead of padding into negatives.
+      autoscaleInfoProvider: (base: () => { priceRange: { minValue: number; maxValue: number } } | null) => {
+        const r = base();
+        if (r) r.priceRange.minValue = Math.max(0, r.priceRange.minValue);
+        return r;
+      },
     });
     const e = new EventsPrimitive();
     s.attachPrimitive(e);
