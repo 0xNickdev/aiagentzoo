@@ -83,15 +83,22 @@ function Buy({ coin, amount, onState }: { coin: Coin; amount: string; onState: (
     if (!Number.isFinite(sol) || sol <= 0) return onState(t("Set an amount in SOL first."));
     const w = walletProvider();
     if (!w) return onState(t("Install a Solana wallet such as Phantom, Jupiter or Solflare, then try again."));
-    // Not connected: a wallet that already trusts the site reconnects silently (after a reload); otherwise the reader
-    // connects first with the button at the top, and the buy works from then on.
+    // Not connected: the Buy click itself connects. The wallet asks the reader once, the buy goes on, and later buys
+    // need no second approval. (There is no connect button in the top bar; it used to point there.)
     if (!w.publicKey) {
+      setBusy(t("Connect in wallet"));
+      onState(t("Approve the connection in your wallet."));
       try {
-        await withTimeout((w.connect as (o?: { onlyIfTrusted: boolean }) => Promise<unknown>)({ onlyIfTrusted: true }), 3_000);
-      } catch {
-        /* not trusted yet */
+        await withTimeout((w.connect as () => Promise<unknown>)(), 60_000);
+      } catch (error) {
+        setBusy(null);
+        const msg = (error as Error).message ?? "";
+        return onState(msg === "wallet-timeout" ? t("No answer from the wallet. Open it: a request may be waiting there.") : t("The wallet did not connect, so nothing was bought."));
       }
-      if (!w.publicKey) return onState(t("Connect your wallet first: the button at the top right."));
+      if (!w.publicKey) {
+        setBusy(null);
+        return onState(t("The wallet did not connect, so nothing was bought."));
+      }
     }
     setBusy(t("Routing…"));
     try {

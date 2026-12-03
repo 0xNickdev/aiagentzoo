@@ -3047,4 +3047,7 @@ export const ZH: Record<string, string> = {
   "stop": "止损",
   "trailing stop": "移动止损",
   "timeout": "到时卖出",
+  "Connect in wallet": "在钱包中连接",
+  "Approve the connection in your wallet.": "请在钱包中批准连接。",
+  "The wallet did not connect, so nothing was bought.": "钱包没有连接，所以没有买入。",
 };
