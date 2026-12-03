@@ -121,6 +121,21 @@ function wallet() {
   return { address, raw, session };
 }
 
+test("a guardian session names the site; the old message without it only verifies if issued before the change", () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const address = base58Encode(Buffer.from(publicKey.export({ format: "jwk" }).x!, "base64url"));
+  const signed = (message: string) => ({ publicKey: address, message, signature: edSign(null, Buffer.from(message), privateKey).toString("base64") });
+  const legacy = (i: string, e: string) => ["ZOOAI AGENCY guardian session", "", "Sign in as a guardian. This is not a transaction and costs nothing.", "", `Wallet: ${address}`, `Issued: ${i}`, `Expires: ${e}`].join("\n");
+  const later = Date.parse("2026-12-05T10:00:00Z");
+  const i = new Date(later - 60_000).toISOString();
+  const e = new Date(later + 3_600_000).toISOString();
+  assert.match(sessionMessage(address, i, e), /^Domain: zooaiagency\.com$/m);
+  assert.equal(verifyGuardian(signed(sessionMessage(address, i, e)), later).ok, true);
+  assert.equal(verifyGuardian(signed(legacy(i, e)), later).ok, false, "a phishing page could have asked for the old text");
+  const before = Date.parse("2026-12-03T09:00:00Z");
+  assert.equal(verifyGuardian(signed(legacy(new Date(before - 60_000).toISOString(), new Date(before + 3_600_000).toISOString())), before).ok, true, "sessions already signed keep working until they expire");
+});
+
 test("base58 round-trips a Solana address", () => {
   const w = wallet();
   assert.deepEqual(Buffer.from(base58Decode(w.address)), w.raw);

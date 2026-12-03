@@ -42,11 +42,25 @@ export function sessionMessage(publicKey: string, issuedAt: string, expiresAt: s
     "ZOOAI AGENCY guardian session",
     "",
     "Sign in as a guardian. This is not a transaction and costs nothing.",
+    "Only sign this on zooaiagency.com.",
     "",
+    `Domain: ${SESSION_DOMAIN}`,
     `Wallet: ${publicKey}`,
     `Issued: ${issuedAt}`,
     `Expires: ${expiresAt}`,
   ].join("\n");
+}
+
+/** The site a session is for: the wallet shows it, and a message signed for another site does not verify here. */
+export const SESSION_DOMAIN = "zooaiagency.com";
+
+/**
+ * The message before 3 Dec 2026 named no site, so any page could ask for it. Sessions issued before the change keep
+ * working until they expire (24 hours at most), none issued after it.
+ */
+const LEGACY_UNTIL = Date.parse("2026-12-03T12:00:00Z");
+function legacyMessage(publicKey: string, issuedAt: string, expiresAt: string): string {
+  return ["ZOOAI AGENCY guardian session", "", "Sign in as a guardian. This is not a transaction and costs nothing.", "", `Wallet: ${publicKey}`, `Issued: ${issuedAt}`, `Expires: ${expiresAt}`].join("\n");
 }
 
 /** Returns the guardian address if the session is valid and current, else a reason. */
@@ -66,8 +80,9 @@ export function verifyGuardian(session: GuardianSession, now = Date.now()): { ok
   const issued = /^Issued: (.+)$/m.exec(message)?.[1];
   const expires = /^Expires: (.+)$/m.exec(message)?.[1];
   if (!issued || !expires) return { ok: false, reason: "session message missing dates" };
-  if (message !== sessionMessage(publicKey, issued, expires)) return { ok: false, reason: "unexpected session message" };
   const issuedMs = Date.parse(issued);
+  const legacy = issuedMs < LEGACY_UNTIL && message === legacyMessage(publicKey, issued, expires);
+  if (!legacy && message !== sessionMessage(publicKey, issued, expires)) return { ok: false, reason: "unexpected session message" };
   const expiresMs = Date.parse(expires);
   if (!(issuedMs <= now + 60_000) || !(expiresMs > now) || expiresMs - issuedMs > SESSION_MAX_MS) {
     return { ok: false, reason: "session expired or invalid" };

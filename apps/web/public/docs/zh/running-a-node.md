@@ -67,7 +67,7 @@ docker compose --env-file .env.federation up --build
 
 同样的做法适用于任何能跑 docker 的主机：在仓库根目录用 `docker build -f apps/node/Dockerfile .` 构建镜像，每个容器给自己的 `/data` 卷和环境变量，前面放任意一个带 HTTPS 的反向代理。
 
-网站从 Vercel 项目里的 `VITE_ZOO_NODES` 读取这些公开地址，并在 `https://zooaiagency.com/api/north/<path>` 代理 north 的 API（例如 `/api/north/v1/stats`）；`/api/check/<mint>` 和 `/api/xray/<mint>` 是 north 的 `/v1/check` 和 `/v1/xray` 的简写。
+网站从 Vercel 项目里的 `VITE_ZOO_NODES` 读取这些公开地址，并在 `https://zooaiagency.com/api/north/v1/<path>` 代理 north 的 API（例如 `/api/north/v1/stats`）；`/api/check/<mint>` 和 `/api/xray/<mint>` 是 north 的 `/v1/check` 和 `/v1/xray` 的简写。
 
 ## 运维
 

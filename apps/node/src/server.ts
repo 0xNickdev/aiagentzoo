@@ -1,6 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createRouteContext, type RouteContext, type ServerOptions } from "./routes/context.ts";
-import { end, json } from "./routes/http.ts";
+import { clientIp, connectorIp, end, fromPeer, json, viaVercel } from "./routes/http.ts";
+import { RateGate } from "./chain/check.ts";
+
+/** Paths that cost RPC credits, upstream calls or CPU each time (see the gate in createServer). */
+const HEAVY = /^\/v1\/(chain\/holders\/|chain\/bundle\/|chain\/gt\/|chain\/search$|lab\/screen$|lab\/backtest$|check\/key$|watchlist$|humans\/answer$|visitor\/wake\/|x402\/)/;
+/** Of those, the ones whose GET is a cheap read: only their writes count. */
+const HEAVY_POST_ONLY = /^\/v1\/watchlist$/;
+const url0 = (req: IncomingMessage) => (req.url ?? "/").split("?")[0]!;
 import { x402Routes } from "./routes/x402.ts";
 import { mcpRoutes } from "./routes/mcp.ts";
 import { goneRoutes, logRoutes, nodeRoutes } from "./routes/misc.ts";
@@ -63,12 +70,21 @@ export function createNodeServer(options: ServerOptions) {
 
   setInterval(() => void usage.flush(), 60_000).unref();
 
+  const relayGate = new RateGate(6_000);
+  const heavyGate = new RateGate(120);
   const server = createServer(async (req, res) => {
     res.setHeader("access-control-allow-origin", corsOrigin);
     res.setHeader("access-control-allow-headers", "content-type, authorization, solana-client, payment-signature");
     res.setHeader("access-control-expose-headers", "payment-required, payment-response, x-report-sha256, x402-charged");
     res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
     if (req.method === "OPTIONS") return end(res, 204);
+    // Requests that say they came through Vercel are rate limited on the visitor's address (clientIp); this bounds how
+    // much one connection that only claims to be Vercel can send, whatever addresses it names.
+    if (viaVercel(req) && relayGate.take(connectorIp(req)) > 0) return void json(res, 429, { error: "slow down" });
+    // Routes that spend RPC credits, upstream API calls or real CPU per request, and had no limit of their own: one shared
+    // budget per caller. Sibling nodes are not counted.
+    if (HEAVY.test(url0(req)) && (req.method !== "GET" || !HEAVY_POST_ONLY.test(url0(req))) && !fromPeer(req) && heavyGate.take(clientIp(req)) > 0)
+      return void json(res, 429, { error: "slow down: 120 of these a minute" });
 
     const url = new URL(req.url ?? "/", "http://node");
     const path = url.pathname;

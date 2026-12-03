@@ -15,6 +15,7 @@ export interface Mention {
 }
 
 const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
+const MAX_PER_MINT = 50;
 const URL_RE = /^https:\/\/(?:x|twitter)\.com\/[A-Za-z0-9_]{1,15}\/status\/\d{5,25}$/;
 const MINT = /^(?:[1-9A-HJ-NP-Za-km-z]{32,44}|0x[0-9a-f]{40})$/;
 
@@ -42,7 +43,15 @@ export class Mentions {
     const url = typeof raw.url === "string" ? raw.url.split("?")[0]! : "";
     const postAt = Number(raw.postAt);
     if (!MINT.test(mint) || !HANDLE.test(handle) || !URL_RE.test(url) || !Number.isFinite(postAt) || postAt <= 0 || postAt > now + 600_000) return false;
-    this.db.prepare("INSERT OR IGNORE INTO mentions (mint, handle, url, post_at, seen_at) VALUES (?, ?, ?, ?, ?)").run(mint, handle.toLowerCase(), url, Math.round(postAt), now);
+    // Anyone can send a sighting, so only what the link itself proves is kept: the handle is the one in the link, and
+    // the post time is the one written into the post's id (X ids carry their millisecond), not the sender's word.
+    const m = /\/([A-Za-z0-9_]{1,15})\/status\/(\d+)$/.exec(url)!;
+    if (m[1]!.toLowerCase() !== handle.toLowerCase()) return false;
+    const idAt = Number((BigInt(m[2]!) >> 22n) + 1288834974657n);
+    if (!(idAt > 1288834974657 && idAt <= now + 600_000)) return false;
+    // A coin keeps its first posts; a flood of sightings on one coin stops at the cap.
+    if ((this.db.prepare("SELECT count(*) AS n FROM mentions WHERE mint = ?").get(mint) as { n: number }).n >= MAX_PER_MINT) return false;
+    this.db.prepare("INSERT OR IGNORE INTO mentions (mint, handle, url, post_at, seen_at) VALUES (?, ?, ?, ?, ?)").run(mint, handle.toLowerCase(), url, idAt, now);
     return true;
   }
 

@@ -5,6 +5,31 @@
   "outputDirectory": "dist",
   "headers": [
     {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; base-uri 'self'; object-src 'none'"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=63072000; includeSubDomains"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), payment=()"
+        }
+      ]
+    },
+    {
       "source": "/(terminals|research)/(.*)",
       "headers": [
         {
@@ -46,8 +71,8 @@
       "destination": "https://north.zooaiagency.com/v1/check/:mint"
     },
     {
-      "source": "/api/north/:path*",
-      "destination": "https://north.zooaiagency.com/:path*"
+      "source": "/api/north/v1/:path*",
+      "destination": "https://north.zooaiagency.com/v1/:path*"
     },
     {
       "source": "/api/xray/:mint",

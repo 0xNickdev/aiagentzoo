@@ -67,7 +67,7 @@ export async function safeFetch(raw: string, opts: { maxBytes?: number; timeoutM
   return null;
 }
 
-function once(url: URL, maxBytes: number, ms: number): Promise<{ status: number; body: string; location?: string } | null> {
+function once(url: URL, maxBytes: number, ms: number, send?: { body: string; headers: Record<string, string> }): Promise<{ status: number; body: string; location?: string } | null> {
   return new Promise((resolve) => {
     let done = false;
     const end = (v: { status: number; body: string; location?: string } | null) => {
@@ -81,7 +81,8 @@ function once(url: URL, maxBytes: number, ms: number): Promise<{ status: number;
       url,
       {
         agent: false,
-        headers: { "user-agent": "Mozilla/5.0 (compatible; zoo-claims)", accept: "text/html,application/json,text/plain;q=0.9" },
+        method: send ? "POST" : "GET",
+        headers: send ? { ...send.headers, "content-length": String(Buffer.byteLength(send.body)) } : { "user-agent": "Mozilla/5.0 (compatible; zoo-claims)", accept: "text/html,application/json,text/plain;q=0.9" },
         lookup: (host, options, cb) => {
           lookup(host, { all: true }, (err, list) => {
             if (err) return cb(err, "", 4);
@@ -109,6 +110,18 @@ function once(url: URL, maxBytes: number, ms: number): Promise<{ status: number;
     );
     const timer = setTimeout(() => end(null), ms);
     req.on("error", () => end(null));
-    req.end();
+    req.end(send?.body);
   });
+}
+
+/**
+ * POSTs to a URL a stranger registered (webhooks): the same rules as safeFetch, the address checked at the moment of
+ * connecting, and no redirects followed (a 3xx is an answer, not a success). A fetch-shaped result for the callers.
+ */
+export async function safePost(raw: string | URL, init: { headers?: Record<string, string>; body?: string }): Promise<{ ok: boolean; status: number }> {
+  const url = safeUrl(String(raw));
+  if (!url) throw new Error("url refused");
+  const got = await once(url, 4_096, 5_000, { body: init.body ?? "", headers: init.headers ?? {} });
+  if (!got) throw new Error("no answer");
+  return { ok: got.status >= 200 && got.status < 300, status: got.status };
 }

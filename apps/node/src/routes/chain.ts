@@ -9,7 +9,7 @@ import { tape } from "../chain/pump.ts";
 import { solUsd } from "../chain/price.ts";
 import { oddsRecord } from "../chain/odds-record.ts";
 import { backtest, calibration, field, sample, screen, DEFAULT_STRATEGY, labOf } from "../chain/lab-api.ts";
-import { route, ROUTE, norm, fromPeer, clientIp, readJson, clampInt, json } from "./http.ts";
+import { route, ROUTE, norm, fromPeer, clientIp, claimStream, readJson, clampInt, json } from "./http.ts";
 import type { RouteContext } from "./context.ts";
 
 /** Open live charts across all coins: past this a new one waits (each is one socket and a 200 ms timer). */
@@ -94,10 +94,11 @@ export async function cabalRoutes(ctx: RouteContext, req: IncomingMessage, res: 
   // The extension saw a token in a post: who posted it and when. Public posts, nothing about the reader.
   if (req.method === "POST" && path === "/v1/seen") {
     if (!mentions) return json(res, 404, { error: "this node keeps no mentions; use the north node" });
-    const caller = String(req.headers["x-forwarded-for"] ?? "").split(",")[0]?.trim() || clientIp(req);
+    const caller = clientIp(req);
     if (checkGate.take(caller) > 0) return json(res, 429, { error: "slow down" });
     const body = (await readJson(req).catch(() => null)) as { mint?: unknown; handle?: unknown; url?: unknown; postAt?: unknown } | null;
-    return json(res, body && mentions.note(body) ? 200 : 400, { ok: Boolean(body && mentions.note(body)) });
+    const ok = Boolean(body && mentions.note(body));
+    return json(res, ok ? 200 : 400, { ok });
   }
   const mentionsOf = route("/v1/mentions/ADDR").exec(path);
   if (req.method === "GET" && mentionsOf) {
@@ -129,7 +130,7 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
   }
   const pmOf = /^\/v1\/chain\/paymaster\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(path);
   if (req.method === "GET" && pmOf) {
-    const caller = String(req.headers["x-forwarded-for"] ?? "").split(",")[0]?.trim() || clientIp(req);
+    const caller = clientIp(req);
     if (!fromPeer(req)) { const w = deepGate.take(caller); if (w > 0) return json(res, 429, { error: "slow down", retryAfterMs: w }); }
     const funder = pmOf[1]!;
     const devs = lineage.devsOf(funder);
@@ -145,7 +146,7 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     if (!outflowsEnabled()) return json(res, 200, { mint, flows: null, note: "no RPC configured for the trace" });
     // A trace someone else already paid for answers free.
     if (!cachedOutflows(mint) && !fromPeer(req)) {
-      const caller = String(req.headers["x-forwarded-for"] ?? "").split(",")[0]?.trim() || clientIp(req);
+      const caller = clientIp(req);
       const w = deepGate.take(caller);
       if (w > 0) return json(res, 429, { error: "slow down", retryAfterMs: w });
     }
@@ -299,6 +300,7 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     const list = tape.barsOf(mint);
     if (!list) return json(res, 404, { error: "the stream does not hold this coin" });
     if (tape.liveWatchers() >= LIVE_MAX) return json(res, 503, { error: "too many live charts open, retry shortly" });
+    if (!claimStream(req)) return json(res, 429, { error: "too many live charts open from one address" });
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" });
     res.write(`retry: 2000\nevent: bars\ndata: ${JSON.stringify({ unit: "SOL", solUsd: solUsd(), bars: list })}\n\n`);
     let pending: { ts: number; cap: number; sol: number } | null = null;

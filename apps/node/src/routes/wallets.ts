@@ -20,7 +20,7 @@ export async function walletRoutes(ctx: RouteContext, req: IncomingMessage, res:
   const dossierOf = ROUTE.walletHistory.exec(path);
   if (req.method === "GET" && dossierOf) {
     if (!history) return json(res, 404, { error: "this node keeps no chain history; use the north node" });
-    const caller = String(req.headers["x-forwarded-for"] ?? "").split(",")[0]?.trim() || clientIp(req);
+    const caller = clientIp(req);
     const wait = fromPeer(req) ? 0 : checkGate.take(caller);
     if (wait > 0) return json(res, 429, { error: "slow down: too many lookups a minute on the free tier", retryAfterMs: wait });
     const found = history.wallet(norm(dossierOf[1]!), clampInt(url.searchParams.get("limit"), 50, 1, 200));
@@ -38,7 +38,7 @@ export async function walletRoutes(ctx: RouteContext, req: IncomingMessage, res:
   if (req.method === "GET" && walletOf) {
     const w = norm(walletOf[1]!);
     const chain = "solana";
-    const caller = String(req.headers["x-forwarded-for"] ?? "").split(",")[0]?.trim() || clientIp(req);
+    const caller = clientIp(req);
     const wait = fromPeer(req) ? 0 : checkGate.take(caller);
     if (wait > 0) return json(res, 429, { error: "slow down: too many lookups a minute on the free tier", retryAfterMs: wait });
     const dev = tape.creatorProfile(w);

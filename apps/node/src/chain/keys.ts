@@ -55,8 +55,11 @@ export class HoldingCache {
   async holds(wallet: string, now = Date.now()): Promise<boolean> {
     const hit = this.seen.get(wallet);
     if (hit && now - hit.at < HOLDING_TTL_MS) return hit.ok;
-    const ok = await this.check(wallet).catch(() => hit?.ok ?? false);
-    this.seen.set(wallet, { ok, at: now });
+    // A failed read keeps the last answer for now without renewing it: a wallet that sold while the RPC was down is
+    // not a holder for ever, it stops counting once its answer is two lifetimes old.
+    let failed = false;
+    const ok = await this.check(wallet).catch(() => ((failed = true), !!hit && hit.ok && now - hit.at < 2 * HOLDING_TTL_MS));
+    if (!failed) this.seen.set(wallet, { ok, at: now });
     return ok;
   }
 }

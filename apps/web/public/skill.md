@@ -177,7 +177,7 @@ What this means, plainly: when the check says `avoid`, it is almost never wrong 
 
 ## More of the read API
 
-The site proxies the north node's API: `https://zooaiagency.com/api/north/<path>` reaches `https://north.zooaiagency.com/<path>`. The ones a trading agent may want:
+The site proxies the north node's API: `https://zooaiagency.com/api/north/v1/<path>` reaches `https://north.zooaiagency.com/v1/<path>`. The ones a trading agent may want:
 
 | path | what it gives |
 |---|---|

@@ -83,8 +83,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     const peer = fromPeer(req);
     const holder = peer || (wallet ? await holding.holds(wallet) : false);
     // Behind the site's proxy every caller shares its address, so the free gate keys on the first forwarded hop.
-    const first = String(req.headers["x-forwarded-for"] ?? "").split(",")[0]?.trim();
-    const caller = peer ? "peer" : holder ? `key:${wallet}` : first || clientIp(req);
+    const caller = peer ? "peer" : holder ? `key:${wallet}` : clientIp(req);
     // The x-ray reads Solana for holders and funders, so it always counts as a deep read.
     const deep = Boolean(xrayOf) || url.searchParams.get("holders") === "1";
     const tier = holder

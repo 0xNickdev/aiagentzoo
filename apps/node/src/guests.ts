@@ -271,7 +271,10 @@ export function publicGuest({ webhook: _w, ...guest }: Guest): Omit<Guest, "webh
 /** An https URL on a public host: the node will POST to it, so no local names, internal hosts or bare IPs. */
 export function isWebhookUrl(value: unknown): boolean {
   if (!isHttpsUrl(value)) return false;
-  const host = new URL(value as string).hostname.toLowerCase();
+  const u = new URL(value as string);
+  // Port 443 only and no credentials; the address itself is checked when the node connects (safePost in notify.ts).
+  if (u.port || u.username || u.password) return false;
+  const host = u.hostname.toLowerCase();
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) return false;
   if (/^[\d.]+$/.test(host) || host.includes(":") || host.startsWith("[")) return false;
   return host.includes(".");

@@ -293,6 +293,8 @@ export async function answer(m: Rpc, ctx: Ctx): Promise<Json | null> {
   }
 }
 
+const MAX_BATCH = 5;
+
 export async function mcpRoutes(ctx: RouteContext, req: IncomingMessage, res: ServerResponse, _url: URL, path: string): Promise<boolean> {
   if (path === "/.well-known/mcp/server-card.json" && req.method === "GET") {
     return (json(res, 200, { name: "zooai-pre-trade", title: "ZOOAI pre-trade check", version: VERSION, transport: { type: "streamable-http", url: "https://north.zooaiagency.com/mcp" }, tools: TOOLS.map((t) => ({ name: t.name, title: t.title, description: t.description })) }), true);
@@ -315,6 +317,9 @@ export async function mcpRoutes(ctx: RouteContext, req: IncomingMessage, res: Se
   const port = typeof at === "object" && at ? at.port : Number(process.env.PORT ?? 8787);
   const c: Ctx = { self: `http://127.0.0.1:${port}` };
   const batch = Array.isArray(body);
+  // A batch is charged per message, and kept small: each tools/call runs a check and a market read.
+  if (batch && ((body as unknown[]).length === 0 || (body as unknown[]).length > MAX_BATCH)) return (json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: `a batch holds 1 to ${MAX_BATCH} messages` } }), true);
+  if (batch) for (let i = 1; i < (body as unknown[]).length; i++) if (!allowed(clientIp(req))) return (json(res, 429, { jsonrpc: "2.0", id: null, error: { code: -32000, message: "rate limited: 60 calls a minute" } }), true);
   const out = (await Promise.all((batch ? (body as unknown[]) : [body]).map((m) => answer(m as Rpc, c)))).filter(Boolean);
   if (!out.length) {
     res.writeHead(202).end();

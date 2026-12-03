@@ -188,6 +188,25 @@ export class X402Lane {
    * the report came back 200, and the bytes sold are exactly the bytes hashed into the receipt.
    */
   async handle(req: IncomingMessage, res: ServerResponse, routeId: string, mint: string, produce: () => Promise<Produced>): Promise<void> {
+    // One payment, one request at a time: the same signed transfer sent in parallel would pass verify every time and
+    // build a report each time, though only one could ever settle.
+    const header = req.headers["payment-signature"];
+    const key = header ? createHash("sha256").update(String(header)).digest("hex") : null;
+    if (key && this.inFlight.has(key)) {
+      res.writeHead(409, { "content-type": "application/json", "x402-charged": "false" });
+      return void res.end(JSON.stringify({ error: "this payment is already being used by another request: wait for its answer" }));
+    }
+    if (key) this.inFlight.add(key);
+    try {
+      return await this.handleOne(req, res, routeId, mint, produce);
+    } finally {
+      if (key) this.inFlight.delete(key);
+    }
+  }
+
+  private readonly inFlight = new Set<string>();
+
+  private async handleOne(req: IncomingMessage, res: ServerResponse, routeId: string, mint: string, produce: () => Promise<Produced>): Promise<void> {
     const route = this.routes[routeId];
     if (!route) return send(res, 404, { error: "no such paid route" });
     const header = req.headers["payment-signature"] ?? req.headers["x-payment"];

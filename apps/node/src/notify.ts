@@ -1,3 +1,4 @@
+import { safePost } from "./claims/safeFetch.ts";
 import { createEvent, type Enclosure, signEvent } from "@aiagentzoo/sdk";
 import { previousNight, type Scorecard, skillOf } from "./agents/judgement.ts";
 import { nightOf } from "./agents/nightWatch.ts";
@@ -8,7 +9,7 @@ import type { GuestHouse } from "./guests.ts";
  * guest hears again whenever more of its calls are graded; a failed delivery is retried on the next round.
  * Each message is a `guest.graded` event signed by this node, so the guest can check it came from the zoo.
  */
-export async function notifyGraded(enclosure: Enclosure, guests: GuestHouse, briefAt: string, now = Date.now(), post: typeof fetch = fetch): Promise<number> {
+export async function notifyGraded(enclosure: Enclosure, guests: GuestHouse, briefAt: string, now = Date.now(), post: (url: string, init: { method: "POST"; headers: Record<string, string>; body: string; redirect?: "manual"; signal?: AbortSignal }) => Promise<{ ok: boolean }> = (url, init) => safePost(url, init)): Promise<number> {
   const night = previousNight(nightOf(now, briefAt));
   const score = await enclosure.store.get<Scorecard>(`score:${night}`);
   if (!score?.guestCases) return 0;

@@ -1,3 +1,4 @@
+import { safeFetch } from "../claims/safeFetch.ts";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { type PumpTape, tape } from "./pump.ts";
 
@@ -36,6 +37,16 @@ export function socialsOf(meta: { twitter?: unknown; telegram?: unknown }): Soci
   if (group) out.push({ kind: "telegram", key: `telegram:${group[1]!.toLowerCase()}`, url: `https://t.me/${group[1]}`, label: `t.me/${group[1]}` });
   return out;
 }
+
+/**
+ * The metadata uri is the launcher's to choose, so it is read like any stranger's page (claims/safeFetch.ts): https on
+ * 443, public addresses checked at connect, redirects re-checked, 64 KB at most. Fetch-shaped for the reader below.
+ */
+const metaFetch = (async (url: string) => {
+  const p = await safeFetch(url, { maxBytes: 64_000, timeoutMs: 4_000 });
+  if (!p) throw new Error("refused");
+  return { status: p.status, ok: p.status >= 200 && p.status < 300, json: async () => JSON.parse(p.body) as unknown };
+}) as unknown as typeof fetch;
 
 /** IPFS through gateways that answer servers; the uri's own host otherwise. */
 function metadataUrls(uri: string): string[] {
@@ -112,7 +123,7 @@ export class SocialsRegistry {
   /** The long memory: account -> launches (mint, dev, time, dump) for 90 days, in the history database. */
   private db: { db: DatabaseSync; put: StatementSync; byAccount: StatementSync; ofMint: StatementSync; prune: StatementSync } | null = null;
 
-  constructor(t: PumpTape, fetchFn: typeof fetch = fetch) {
+  constructor(t: PumpTape, fetchFn: typeof fetch = metaFetch) {
     this.tape = t;
     this.fetchFn = fetchFn;
   }

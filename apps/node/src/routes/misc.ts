@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isGuestNode } from "../guests.ts";
-import { clampInt, json } from "./http.ts";
+import { claimStream, clampInt, json } from "./http.ts";
 import type { RouteContext } from "./context.ts";
 
 /** Entries a fresh SSE subscriber receives before live updates. */
@@ -49,6 +49,7 @@ export async function logRoutes(ctx: RouteContext, req: IncomingMessage, res: Se
 
   if (req.method === "GET" && path === "/v1/stream") {
     if (streams.size >= MAX_STREAMS) return json(res, 503, { error: "too many live subscribers, retry shortly" });
+    if (!claimStream(req)) return json(res, 429, { error: "too many live streams open from one address" });
     res.writeHead(200, {
       "content-type": "text/event-stream",
       "cache-control": "no-cache, no-transform",

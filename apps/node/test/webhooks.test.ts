@@ -61,8 +61,30 @@ test("webhooks: only public https hosts, signed deliveries, holders only, switch
   const w3 = new Webhooks(null, async () => true, f, check);
   const h3 = await w3.add("W3", "https://example.com/y");
   if (!h3.ok) return;
-  for (let i = 0; i < 20; i++) await w3.ping("W3", h3.hook.id).then(() => w3.list("W3")[0]!.off || null);
-  // ping turns a hook back on before it sends; deliver respects off
+  for (let i = 0; i < 20; i++) await w3.deliver("radar.candidate", payload);
   const listed = w3.list("W3")[0]!;
   assert.equal(listed.fails >= 20, true);
+  assert.equal(listed.off, true);
+  assert.equal(listed.lastError, "answered 500", "only the status goes back, never the receiver's body");
+  // A test ping once per 30 s per hook: it is a request to a URL the caller chose.
+  await w3.ping("W3", h3.hook.id);
+  assert.match((await w3.ping("W3", h3.hook.id))!.error ?? "", /one test every 30 s/);
+});
+
+test("safePost refuses internal targets before connecting", async () => {
+  const { safePost } = await import("../src/claims/safeFetch.ts");
+  for (const u of ["https://127.0.0.1/x", "https://[::ffff:7f00:1]/x", "https://zoo-canyon/x", "https://a.com:8787/x", "http://a.com/x"]) await assert.rejects(safePost(u, { body: "{}" }), /url refused/, u);
+});
+
+test("webhooks: adds sent together cannot pass the per-wallet limit", async () => {
+  const pub = async () => ["93.184.216.34"];
+  const check = (async (raw: string) => safeUrl(raw, pub)) as typeof safeUrl;
+  const w = new Webhooks(null, async () => true, async () => ({ ok: true, status: 200 }), check);
+  const all = await Promise.all(Array.from({ length: 10 }, (_, i) => w.add("W", `https://example.com/h${i}`)));
+  assert.equal(all.filter((r) => r.ok).length, 2);
+  assert.equal(w.list("W").length, 2);
+  // events that are not a list fall back to every event instead of throwing
+  const w2 = new Webhooks(null, async () => true, async () => ({ ok: true, status: 200 }), check);
+  const r = await w2.add("V", "https://example.com/z", "radar.crowd" as never);
+  assert.ok(r.ok);
 });

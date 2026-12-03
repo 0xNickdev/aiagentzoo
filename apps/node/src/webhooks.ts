@@ -36,27 +36,9 @@ export interface Hook {
   lastError: string | null;
 }
 
-/** A public unicast address: not loopback, private, link-local, CGNAT, metadata, multicast or reserved. */
-export function publicAddress(ip: string): boolean {
-  const v = isIP(ip);
-  if (v === 4) {
-    const [a, b] = ip.split(".").map(Number) as [number, number];
-    if (a === 10 || a === 127 || a === 0 || a >= 224) return false;
-    if (a === 169 && b === 254) return false;
-    if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && b === 168) return false;
-    if (a === 100 && b >= 64 && b <= 127) return false;
-    if (a === 198 && (b === 18 || b === 19)) return false;
-    return true;
-  }
-  if (v === 6) {
-    const x = ip.toLowerCase();
-    if (x === "::1" || x === "::" || x.startsWith("fe8") || x.startsWith("fe9") || x.startsWith("fea") || x.startsWith("feb") || x.startsWith("fc") || x.startsWith("fd") || x.startsWith("ff")) return false;
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(x);
-    return mapped ? publicAddress(mapped[1]!) : true;
-  }
-  return false;
-}
+/** A public unicast address (claims/safeFetch.ts: a BlockList, IPv4 forms wrapped in IPv6 included). */
+import { publicAddress, safePost } from "./claims/safeFetch.ts";
+export { publicAddress };
 
 /** The URL is https on the default port and its host resolves only to public addresses. */
 export async function safeUrl(raw: string, resolve: (h: string) => Promise<string[]> = async (h) => (await lookup(h, { all: true })).map((a) => a.address)): Promise<{ ok: true; url: URL } | { ok: false; why: string }> {
@@ -72,8 +54,8 @@ export async function safeUrl(raw: string, resolve: (h: string) => Promise<strin
   if (raw.length > 512) return { ok: false, why: "URL too long" };
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const ips = isIP(host) ? [host] : await resolve(host).catch(() => []);
-  if (!ips.length) return { ok: false, why: "the host does not resolve" };
-  if (!ips.every(publicAddress)) return { ok: false, why: "the host resolves to a private address" };
+  // One answer for both, so the reply never says which internal names exist.
+  if (!ips.length || !ips.every(publicAddress)) return { ok: false, why: "the host must resolve to public addresses only" };
   return { ok: true, url };
 }
 
@@ -81,16 +63,25 @@ export function sign(secret: string, body: string, t: number): string {
   return `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${body}`).digest("hex")}`;
 }
 
+/** How a hook is called: fetch-shaped, so tests pass a fake; north uses safePost (address pinned at connect, no redirects). */
+export type Poster = (url: URL, init: { method: "POST"; headers: Record<string, string>; body: string; redirect?: "manual"; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number }>;
+const pinned: Poster = (url, init) => safePost(url, { headers: init.headers, body: init.body });
+/** A ping per hook at most this often: it is a request to a URL the caller chose. */
+const PING_GAP_MS = 30_000;
+/** Hooks called at once when a signal goes out, so one slow receiver does not hold up the others. */
+const DELIVER_AT_ONCE = 8;
+
 export class Webhooks {
   private hooks: Hook[] = [];
   private held = new Map<string, { ok: boolean; at: number }>();
 
   private readonly file: string | null;
   private readonly holds: (wallet: string) => Promise<boolean>;
-  private readonly f: typeof fetch;
+  private readonly f: Poster;
+  private pinged = new Map<string, number>();
   private readonly check: typeof safeUrl;
 
-  constructor(file: string | null, holds: (wallet: string) => Promise<boolean>, f: typeof fetch = fetch, check: typeof safeUrl = safeUrl) {
+  constructor(file: string | null, holds: (wallet: string) => Promise<boolean>, f: Poster = pinned, check: typeof safeUrl = safeUrl) {
     this.file = file;
     this.holds = holds;
     this.f = f;
@@ -108,7 +99,8 @@ export class Webhooks {
 
   private save(): void {
     if (!this.file) return;
-    writeFileSync(`${this.file}.tmp`, JSON.stringify(this.hooks));
+    // The file holds every hook's signing secret: readable by the node's user only.
+    writeFileSync(`${this.file}.tmp`, JSON.stringify(this.hooks), { mode: 0o600 });
     renameSync(`${this.file}.tmp`, this.file);
   }
 
@@ -121,8 +113,11 @@ export class Webhooks {
     if (mine.length >= MAX_PER_WALLET) return { ok: false, why: `at most ${MAX_PER_WALLET} webhooks per wallet: remove one first` };
     const u = await this.check(rawUrl);
     if (!u.ok) return u;
-    if (mine.some((h) => h.url === u.url.href)) return { ok: false, why: "this URL is already registered" };
-    const evs = events.filter((e) => HOOK_EVENTS.includes(e));
+    // Counted again after the lookup: adds sent together all saw the same count before it.
+    const now = this.hooks.filter((h) => h.wallet === wallet);
+    if (now.length >= MAX_PER_WALLET) return { ok: false, why: `at most ${MAX_PER_WALLET} webhooks per wallet: remove one first` };
+    if (now.some((h) => h.url === u.url.href)) return { ok: false, why: "this URL is already registered" };
+    const evs = (Array.isArray(events) ? events : []).filter((e) => HOOK_EVENTS.includes(e));
     const hook: Hook = {
       id: createHash("sha256").update(`${wallet}${u.url.href}${Date.now()}${randomBytes(8).toString("hex")}`).digest("hex").slice(0, 16),
       wallet,
@@ -151,8 +146,10 @@ export class Webhooks {
   private async stillHolds(wallet: string): Promise<boolean> {
     const c = this.held.get(wallet);
     if (c && Date.now() - c.at < HOLD_RECHECK_MS) return c.ok;
-    const ok = await this.holds(wallet).catch(() => c?.ok ?? false);
-    this.held.set(wallet, { ok, at: Date.now() });
+    // A failed read is not renewed: after two lifetimes without a good read the wallet stops getting signals.
+    let failed = false;
+    const ok = await this.holds(wallet).catch(() => ((failed = true), !!c && c.ok && Date.now() - c.at < 2 * HOLD_RECHECK_MS));
+    if (!failed) this.held.set(wallet, { ok, at: Date.now() });
     return ok;
   }
 
@@ -165,7 +162,8 @@ export class Webhooks {
     if (!u.ok) res = { ok: false, status: null, error: u.why };
     else {
       const r = await this.f(u.url, { method: "POST", redirect: "manual", headers: { "content-type": "application/json", "user-agent": "zooai-webhooks/1", "x-zoo-event": event, "x-zoo-signature": sign(hook.secret, body, t) }, body, signal: AbortSignal.timeout(5_000) }).catch((e: Error) => e);
-      res = r instanceof Error ? { ok: false, status: null, error: r.message.slice(0, 120) } : { ok: r.ok, status: r.status, ...(r.ok ? {} : { error: `answered ${r.status}` }) };
+      // Only the status is kept: the receiver's body and our transport errors never go back to the caller verbatim.
+      res = r instanceof Error ? { ok: false, status: null, error: "no answer" } : { ok: r.ok, status: r.status, ...(r.ok ? {} : { error: `answered ${r.status}` }) };
     }
     if (res.ok) {
       hook.fails = 0;
@@ -183,12 +181,16 @@ export class Webhooks {
   /** Every live hook subscribed to this event, whose owner still holds: one try, then one retry after 30 s. */
   async deliver(event: HookEvent, data: unknown): Promise<number> {
     let sent = 0;
-    for (const hook of this.hooks) {
-      if (hook.off || !hook.events.includes(event)) continue;
-      if (!(await this.stillHolds(hook.wallet))) continue;
-      const r = await this.send(hook, event, data);
-      if (r.ok) sent++;
-      else setTimeout(() => void this.send(hook, event, data), 30_000).unref();
+    const due = this.hooks.filter((h) => !h.off && h.events.includes(event));
+    for (let i = 0; i < due.length; i += DELIVER_AT_ONCE) {
+      await Promise.all(
+        due.slice(i, i + DELIVER_AT_ONCE).map(async (hook) => {
+          if (!(await this.stillHolds(hook.wallet))) return;
+          const r = await this.send(hook, event, data);
+          if (r.ok) sent++;
+          else setTimeout(() => void this.send(hook, event, data), 30_000).unref();
+        }),
+      );
     }
     return sent;
   }
@@ -197,6 +199,9 @@ export class Webhooks {
   async ping(wallet: string, id: string) {
     const hook = this.hooks.find((h) => h.wallet === wallet && h.id === id);
     if (!hook) return null;
+    const last = this.pinged.get(id) ?? 0;
+    if (Date.now() - last < PING_GAP_MS) return { ok: false, status: null, error: `one test every ${PING_GAP_MS / 1000} s` };
+    this.pinged.set(id, Date.now());
     hook.off = false;
     return this.send(hook, "ping", { hello: "a test from zooaiagency.com: radar signals arrive with this signature" });
   }
