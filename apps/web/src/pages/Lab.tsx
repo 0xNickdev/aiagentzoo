@@ -71,6 +71,7 @@ interface Backtest {
   dist?: { edges: number[]; net: number[]; gross: number[] };
   worstGrossPct?: number | null;
   bestGrossPct?: number | null;
+  list?: Array<Trade & { launchedAt: number }>;
 }
 
 const pct = (v: number | null | undefined, digits?: number) => {
@@ -379,6 +380,12 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
   const url = `${NORTH}/v1/lab/screen?rung=${rung}&minP=${minP}&minVol=${minVol}&notAvoid=${notAvoid ? 1 : 0}&noSerial=${noSerial ? 1 : 0}&noClones=${noClones ? 1 : 0}&crowd=${crowd ? 1 : 0}&entry=${entry}&tp=${encodeURIComponent(tp)}&stop=${stop}&hold=${hold}&trail=${trail}&size=0.5&fee=1`;
   const { data: sc, loading, failed } = useJson<ScreenResult>(url);
+  // The full trade list loads only when asked for, and again when the rule changes while it is open.
+  const [showAll, setShowAll] = useState(false);
+  const all = useJson<ScreenResult>(showAll ? `${url}&list=1` : null);
+  // A rule pinned to compare against: its result and a short description of it.
+  const [pinned, setPinned] = useState<{ what: string; mean: number; won: number | null; trades: number; costs: boolean } | null>(null);
+  const describe = () => `${crowd ? t("crowd signal") : t("odds {p}+", { p: pct(minP, 0) })} · ${t("buy min {m}", { m: entry })} · ${TPS.find((x) => x.value === tp)?.label ?? tp} · ${t("stop -{s}%", { s: Math.round(stop * 100) })}`;
   // What the last change did to the kept count, shown beside the result until the next one.
   const prevKept = useRef<number | null>(null);
   const [delta, setDelta] = useState<number | null>(null);
@@ -441,8 +448,28 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
             <Field k={t("Take profit: sell half at each step")}>
               <SegmentedControl label={t("Take profit")} options={TPS.map((x) => ({ value: x.value, label: x.label }))} value={tp} onChange={setTp} />
             </Field>
-            <Field k={t("Stop loss below entry")} v={`-${Math.round(stop * 100)}%`}>
-              <Slider label={t("Stop loss")} value={stop} onChange={setStop} min={0.1} max={0.9} step={0.05} format={(v) => `-${Math.round(v * 100)}%`} marks={[0.2, 0.4, 0.6, 0.8]} />
+            <Field k={t("Stop loss below entry")}>
+              <div className="flex items-center gap-4">
+                <Slider className="flex-1" label={t("Stop loss")} value={stop} onChange={setStop} min={0.1} max={0.9} step={0.05} format={(v) => `-${Math.round(v * 100)}%`} marks={[0.2, 0.4, 0.6, 0.8]} />
+                <label className="flex h-8 shrink-0 items-center rounded-[8px] border border-line-2 bg-night px-2 text-[12.5px] text-white focus-within:border-white/60">
+                  <span className="text-dim">-</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={10}
+                    max={90}
+                    step={5}
+                    aria-label={t("Stop loss in percent")}
+                    value={Math.round(stop * 100)}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v)) setStop(Math.min(0.9, Math.max(0.1, Math.round(v) / 100)));
+                    }}
+                    className="w-9 bg-transparent text-right tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
+                  <span className="text-dim">%</span>
+                </label>
+              </div>
               <span className="text-[11.5px] leading-[1.5] text-faint">{t("Sold where the candle went: a coin that gaps or dumps through the stop in one minute sells below it.")}</span>
             </Field>
             <Field k={t("Trailing stop under the highest price")}>
@@ -488,7 +515,28 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
                       value={costs ? "1" : "0"}
                       onChange={(v) => setCosts(v === "1")}
                     />
+                    <button
+                      type="button"
+                      onClick={() => setPinned(pinned ? null : { what: describe(), mean: shown.mean, won: shown.won, trades: bt.trades, costs })}
+                      className="ml-auto h-7 rounded-[8px] border border-line-2 px-3 text-[12.5px] text-dim transition-colors hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-white"
+                    >
+                      {pinned ? t("Unpin") : t("Pin to compare")}
+                    </button>
                   </div>
+                  {pinned && (
+                    <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 rounded-[10px] border border-dashed border-line-2 px-3.5 py-2.5 text-[12.5px] sm:grid-cols-[minmax(0,1fr)_auto_auto_auto]">
+                      <span className="min-w-0 truncate text-dim" title={pinned.what}>
+                        {t("Pinned")}: {pinned.what}
+                        {pinned.costs !== costs && <span className="text-faint"> · {pinned.costs ? t("after costs") : t("before costs")}</span>}
+                      </span>
+                      <span className={`text-right font-medium tabular-nums ${pinned.mean < 0 ? "text-danger" : "text-white"}`}>{signed(pinned.mean)}</span>
+                      <span className="hidden text-right tabular-nums text-dim sm:block">{t("won {w}", { w: pinned.won == null ? "-" : `${pinned.won}%` })}</span>
+                      <span className="hidden text-right tabular-nums text-dim sm:block">{t("{n} trades", { n: pinned.trades.toLocaleString("en-US") })}</span>
+                      <span className="col-span-full text-[12px] tabular-nums text-faint">
+                        {t("This rule: {d} a trade against the pinned one", { d: `${shown.mean - pinned.mean >= 0 ? "+" : "−"}${Math.abs(shown.mean - pinned.mean).toFixed(1)} pts` })}
+                      </span>
+                    </div>
+                  )}
                   <div className="mt-3 grid grid-cols-2 overflow-hidden rounded-[10px] border border-line sm:grid-cols-4 [&>*]:border-line [&>*:nth-child(-n+2)]:border-b sm:[&>*:nth-child(-n+2)]:border-b-0 [&>*:not(:last-child)]:sm:border-r [&>*:nth-child(odd)]:border-r">
                     <Tile k={t("Average trade")} v={<RollNumber text={signed(shown.mean)} />} tone={shown.mean < 0 ? "danger" : "fg"} sub={t("median {m}", { m: signed(shown.median) })} />
                     <Tile k={t("Won")} v={<RollNumber text={shown.won == null ? "-" : `${shown.won}%`} />} sub={t("closed above entry")} />
@@ -507,7 +555,30 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
                       </a>
                     ))}
                   </div>
-                  <p className="mt-2 text-[11.5px] text-faint">{t("The five best and five worst trades. Open any coin in the X-Ray.")}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
+                    <span className="text-faint">{showAll ? t("Every trade, newest launch last.") : t("The five best and five worst trades.")}</span>
+                    <button type="button" onClick={() => setShowAll(!showAll)} className="text-dim underline decoration-line-2 underline-offset-4 hover:text-white">
+                      {showAll ? t("Hide the full list") : t("Show all {n} trades", { n: bt.trades.toLocaleString("en-US") })}
+                    </button>
+                    <a href={`${url}&format=csv`} download="zoo-lab-trades.csv" className="text-dim underline decoration-line-2 underline-offset-4 hover:text-white">
+                      {t("Download CSV")}
+                    </a>
+                  </div>
+                  {showAll && (
+                    <div className="mt-2 max-h-[420px] overflow-y-auto rounded-[10px] border border-line px-3" aria-busy={all.loading}>
+                      {all.loading && !all.data && <p className="py-6 text-center text-[12px] text-faint">{t("Reading every trade…")}</p>}
+                      {(all.data?.replay.list ?? []).map((x, i) => (
+                        <a key={`${x.mint}${i}`} href={`/xray?mint=${x.mint}`} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 border-b border-line py-1.5 text-[12px] last:border-0 hover:bg-night-raised/40 sm:grid-cols-[64px_minmax(0,1fr)_90px_110px_70px_80px]">
+                          <span className="hidden text-faint tabular-nums sm:block">{day(x.launchedAt)}</span>
+                          <span className="truncate text-white">${sym(x)}</span>
+                          <span className="hidden text-right text-fg-2 tabular-nums sm:block">{usd(x.entryUsd)}</span>
+                          <span className="hidden text-right text-dim sm:block">{t(x.exit)}</span>
+                          <span className="text-right text-dim tabular-nums">{x.heldMin >= 120 ? `${Math.round(x.heldMin / 60)} h` : `${x.heldMin} min`}</span>
+                          <span className={`text-right tabular-nums ${(costs ? x.pnlPct : (x.grossPct ?? x.pnlPct)) < 0 ? "text-danger" : "text-white"}`}>{signed(costs ? x.pnlPct : (x.grossPct ?? x.pnlPct))}</span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

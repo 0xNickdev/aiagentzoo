@@ -128,3 +128,21 @@ test("lab: the trade distribution counts every trade once, by how it ended", asy
   const { DIST_EDGES } = await import("../src/chain/lab-api.ts");
   assert.deepEqual(DIST_EDGES, [-100, -75, -50, -25, 0, 25, 50, 100, 200]);
 });
+
+test("lab: the full list returns every trade, and a ticker never becomes a spreadsheet formula", async () => {
+  const { csvCell } = await import("../src/routes/chain.ts");
+  assert.equal(csvCell("=HYPERLINK(\"x\")"), `"'=HYPERLINK(""x"")"`);
+  assert.equal(csvCell("PEPE"), `"PEPE"`);
+  const lab = new Lab(":memory:", "k", (async () => new Response("{}", { status: 404 })) as typeof fetch);
+  const born = 1_800_000_000_000;
+  lab.queue({ mint: "m", symbol: "M", createdAt: born, p: [0.5, 0.5, 0.5, 0.5], cap5Sol: 100, buyers5: 50, solUsd: 100 });
+  lab.db.prepare("UPDATE lab_coins SET status = 'read', peak_usd = 20000 WHERE mint = 'm'").run();
+  const ins = lab.db.prepare("INSERT INTO lab_candles (mint, t, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  ins.run("m", born / 1000 + 300, 10_000, 10_000, 10_000, 10_000, 1);
+  ins.run("m", born / 1000 + 600, 13_000, 13_000, 12_900, 13_000, 1);
+  const b = backtest(lab, { ...DEFAULT_STRATEGY, rung: 0, minP: 0.1 }, () => true, { list: true });
+  assert.equal(b.list!.length, b.trades);
+  assert.equal(b.list![0]!.launchedAt, born);
+  assert.equal(backtest(lab, { ...DEFAULT_STRATEGY, rung: 0, minP: 0.1 }).list, undefined, "only when asked");
+  assert.equal(b.dist.net.reduce((a, c) => a + c, 0), b.trades, "every trade in one band");
+});

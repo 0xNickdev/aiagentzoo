@@ -109,6 +109,9 @@ export async function cabalRoutes(ctx: RouteContext, req: IncomingMessage, res: 
   return false;
 }
 
+/** A cell a stranger named (a ticker): quoted, and a leading = + - @ made text so a spreadsheet never runs it. */
+export const csvCell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+
 /** Holders, reused socials, usage, builders, paymasters, outflows, ruggers, the live feed and clean launches. */
 export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, res: ServerResponse, url: URL, path: string): Promise<boolean> {
   const { history, deepGate, outflowsOf, usage, cache } = ctx;
@@ -214,7 +217,16 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     const f = { rung, minP: num("minP", 0, 0, 1), minVolSol: num("minVol", 0, 0, 100_000), notAvoid: on("notAvoid"), noSerial: on("noSerial"), noClones: on("noClones"), crowd: on("crowd") };
     const s = { ...DEFAULT_STRATEGY, rung, entryMin: num("entry", 5, 1, 240), takeProfit: tp.length ? tp : DEFAULT_STRATEGY.takeProfit, stop: num("stop", 0.4, 0.05, 0.95), maxHoldMin: num("hold", 360, 5, 1440), trail: q.get("trail") !== null ? num("trail", 0, 0, 0.9) || undefined : DEFAULT_STRATEGY.trail, sizeSol: num("size", 0.5, 0.01, 50), feePct: num("fee", 1, 0, 5) };
     res.setHeader("cache-control", "public, max-age=60");
-    return json(res, 200, screen(lab, f, s));
+    const csv = q.get("format") === "csv";
+    const out = screen(lab, f, s, { list: csv || on("list") });
+    if (csv) {
+      // Every trade of the rule as a spreadsheet: one row per launch, after and before costs.
+      const rows = (out.replay.list ?? []).map((x) => [new Date(x.launchedAt).toISOString(), x.mint, csvCell(x.symbol), x.entryUsd, x.exit, x.heldMin, x.pnlPct, x.grossPct].join(","));
+      res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="zoo-lab-trades.csv"' });
+      res.end(["launched_utc,mint,symbol,entry_cap_usd,exit,held_min,pnl_after_costs_pct,pnl_before_costs_pct", ...rows].join("\n") + "\n");
+      return true;
+    }
+    return json(res, 200, out);
   }
   if (req.method === "GET" && path === "/v1/lab/sample") {
     const lab = labOf();

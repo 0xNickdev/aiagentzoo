@@ -136,7 +136,7 @@ export interface Screen {
  * The screener: launches that pass the chosen filters, how many of them passed each market-cap line on CoinGecko's
  * candles against every launch, and the replay of a strategy on them before and after costs.
  */
-export function screen(lab: Lab, f: Screen, s: Strategy) {
+export function screen(lab: Lab, f: Screen, s: Strategy, opts: { list?: boolean } = {}) {
   const rows = lab.db
     .prepare("SELECT c.mint, c.symbol, c.p, c.buyers5, c.sol_usd, c.peak_usd, m.verdict, m.sol_in, m.sol_out, m.serial, k.fired FROM lab_coins c LEFT JOIN lab_marks m USING (mint) LEFT JOIN lab_crowd k USING (mint) WHERE c.status IN ('read', 'missing')")
     .all() as unknown as Array<Row & { verdict: string | null; sol_in: number | null; sol_out: number | null; serial: number | null; fired: number | null }>;
@@ -167,7 +167,7 @@ export function screen(lab: Lab, f: Screen, s: Strategy) {
     kept: kept.length,
     keptShare: rows.length ? Math.round((kept.reduce((a, r) => a + w(r), 0) / rows.reduce((a, r) => a + w(r), 0)) * 10_000) / 10_000 : 0,
     lines: RUNG_SOL.map((sol) => ({ lineSol: sol, kept: rate(kept, sol), all: rate(rows, sol) })),
-    replay: backtest(lab, { ...s, minP: 0 }, (m) => keptSet.has(m)),
+    replay: backtest(lab, { ...s, minP: 0 }, (m) => keptSet.has(m), opts),
   };
 }
 
@@ -231,10 +231,10 @@ export function fillBelow(level: number, c: { o: number; c: number }): number {
   return level;
 }
 
-export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean = () => true) {
+export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean = () => true, opts: { list?: boolean } = {}) {
   const rows = lab.db.prepare("SELECT mint, symbol, created_at, p, sol_usd, status FROM lab_coins WHERE status IN ('read', 'missing')").all() as unknown as Row[];
   const candles = lab.db.prepare("SELECT t, o, h, l, c FROM lab_candles WHERE mint = ? ORDER BY t");
-  const trades: Array<{ mint: string; symbol: string; entryUsd: number; pnlPct: number; grossPct: number; exit: string; heldMin: number }> = [];
+  const trades: Array<{ mint: string; symbol: string; launchedAt: number; entryUsd: number; pnlPct: number; grossPct: number; exit: string; heldMin: number }> = [];
   let noMarket = 0;
   for (const r of rows) {
     const p = (JSON.parse(r.p) as number[])[s.rung] ?? 0;
@@ -300,7 +300,7 @@ export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean 
     if (left > 0) got += left * (lastClose / entry);
     // Costs: the fee on both fills and slippage paid in, and again out.
     const net = got * (1 - slip) * (1 - s.feePct / 100) / (1 + slip) * (1 - s.feePct / 100);
-    trades.push({ mint: r.mint, symbol: r.symbol, entryUsd: Math.round(entry), pnlPct: Math.round((net - 1) * 1000) / 10, grossPct: Math.round((got - 1) * 1000) / 10, exit, heldMin: Math.round(held) });
+    trades.push({ mint: r.mint, symbol: r.symbol, launchedAt: r.created_at, entryUsd: Math.round(entry), pnlPct: Math.round((net - 1) * 1000) / 10, grossPct: Math.round((got - 1) * 1000) / 10, exit, heldMin: Math.round(held) });
   }
   const n = trades.length;
   const wins = trades.filter((t) => t.pnlPct > 0).length;
@@ -325,8 +325,13 @@ export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean 
     // The worst and best before costs too, so the range follows the costs switch.
     worstGrossPct: n ? gross[0]! : null,
     bestGrossPct: n ? gross[n - 1]! : null,
+    // Every trade, oldest launch first, when asked for (the Lab's full list and CSV): at most LIST_MAX.
+    ...(opts.list ? { list: [...trades].sort((a, b) => a.launchedAt - b.launchedAt).slice(-LIST_MAX) } : {}),
   };
 }
+
+/** The most trades a full list returns: the newest launches when there are more. */
+export const LIST_MAX = 5_000;
 
 /** Bucket edges for the trade distribution, in percent: a loss band per quarter, then wider winners. */
 export const DIST_EDGES = [-100, -75, -50, -25, 0, 25, 50, 100, 200];
