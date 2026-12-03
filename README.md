@@ -25,7 +25,7 @@
 
 ## ZOO Odds Lab: memecoin odds you can check
 
-**New since 1 Dec 2026, built for the CoinGecko Long Tail hackathon (Trading & Financial Markets track).** Live at [zooaiagency.com/lab](https://zooaiagency.com/lab). Market data provided by [CoinGecko](https://www.coingecko.com/en/api).
+**New since 1 Dec 2026, built for the CoinGecko Long Tail hackathon (Trading & Financial Markets track).** Live at [zooaiagency.com/lab](https://zooaiagency.com/lab). Demo video (2:27): [youtu.be/FL5wPxlETVU](https://youtu.be/FL5wPxlETVU). Market data provided by [CoinGecko](https://www.coingecko.com/en/api).
 
 Anyone can post a memecoin call. The Lab is how you check ours. At minute five the X-Ray puts odds on every pump.fun launch passing four market caps (about $6K, $22K, $51K and $102K). A day later the Lab grades every one of those odds on **CoinGecko's onchain minute candles, not on our own stream**, so a gap or bug in our data cannot flatter our record. Then it replays trading rules on the same candles, with fees, slippage and stops that fill where the candle really went.
 
