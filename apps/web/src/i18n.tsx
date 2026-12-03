@@ -86,8 +86,17 @@ export function LangRoot({ children }: { children: (l: Lang) => ReactNode }) {
 }
 
 /** EN / 中文 switch. */
-export function LangSwitch({ className = "" }: { className?: string }) {
+export function LangSwitch({ className = "", compact = false }: { className?: string; compact?: boolean }) {
   const l = current;
+  // One quiet button that names the other language: the top bar has no room for a two-way switch.
+  if (compact) {
+    const to: Lang = l === "en" ? "zh" : "en";
+    return (
+      <button type="button" onClick={() => setLang(to)} lang={to === "zh" ? "zh" : "en"} aria-label={to === "zh" ? "切换到中文" : "Switch to English"} className={`flex h-8 items-center rounded-[7px] px-2.5 text-[12.5px] text-dim transition-colors hover:bg-night-surface hover:text-white ${className}`}>
+        {to === "zh" ? "中文" : "EN"}
+      </button>
+    );
+  }
   const btn = (to: Lang, label: string) => (
     <button
       type="button"
