@@ -25,7 +25,7 @@ export default function SegmentedControl({ options, value, onChange, label, clas
     track.current?.querySelector<HTMLElement>(`[data-value="${CSS.escape(options[to].value)}"]`)?.focus({ preventScroll: true });
   };
   return (
-    <div role="group" aria-label={label} className={`max-w-full overflow-x-auto ${className}`}>
+    <div role="radiogroup" aria-label={label} className={`max-w-full overflow-x-auto ${className}`}>
       <LayoutGroup id={id}>
         <div ref={track} className="inline-flex gap-0.5 rounded-[8px] border border-line bg-night p-0.5">
           {options.map((o, i) => {
@@ -35,7 +35,8 @@ export default function SegmentedControl({ options, value, onChange, label, clas
                 key={o.value}
                 type="button"
                 data-value={o.value}
-                aria-pressed={on}
+                role="radio"
+                aria-checked={on}
                 tabIndex={i === at ? 0 : -1}
                 onClick={() => onChange(o.value)}
                 onKeyDown={onKey}

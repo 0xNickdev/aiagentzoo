@@ -262,7 +262,7 @@ export function ClaimsPanel({ r, span = "x-s4" }: Pick<Ctx, "r"> & { span?: stri
     <Pn span={span} title={t("Links, checked")} meta={t("what it links to, checked")}>
       <div className="x-links">
         <section>
-          <h4>GitHub<b className={tone ? `x-${tone}` : ""}>{t(word)}</b></h4>
+          <h3>GitHub<b className={tone ? `x-${tone}` : ""}>{t(word)}</b></h3>
           {g.days && <Strip days={g.days} launch={r.createdAt} />}
           <Kv
             flush
@@ -278,7 +278,7 @@ export function ClaimsPanel({ r, span = "x-s4" }: Pick<Ctx, "r"> & { span?: stri
           {fl(g.flags)}
         </section>
         <section>
-          <h4>X<b className={x[1] ? `x-${x[1]}` : ""}>{t(x[0])}</b></h4>
+          <h3>X<b className={x[1] ? `x-${x[1]}` : ""}>{t(x[0])}</b></h3>
           <Kv
             flush
             rows={[
@@ -291,7 +291,7 @@ export function ClaimsPanel({ r, span = "x-s4" }: Pick<Ctx, "r"> & { span?: stri
           {fl((a?.flags ?? []).filter((f) => !f.includes(" before")))}
         </section>
         <section>
-          <h4>Telegram<b className={tgWord[1] ? `x-${tgWord[1]}` : ""}>{t(tgWord[0])}</b></h4>
+          <h3>Telegram<b className={tgWord[1] ? `x-${tgWord[1]}` : ""}>{t(tgWord[0])}</b></h3>
           <Kv
             flush
             rows={[
@@ -307,7 +307,7 @@ export function ClaimsPanel({ r, span = "x-s4" }: Pick<Ctx, "r"> & { span?: stri
             ]}
           />
           {fl((tg?.flags ?? []).filter((f) => !f.startsWith("the channel posted '")))}
-          <h4 className="x-lnh2">{t("DexScreener profile")}<b>{paid}</b></h4>
+          <h3 className="x-lnh2">{t("DexScreener profile")}<b>{paid}</b></h3>
           <Kv
             flush
             rows={[d.takeover ? [t("Community takeover"), t("approved")] : null, d.boosts ? [t("DexScreener boosts"), d.boosts] : null]}

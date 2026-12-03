@@ -351,8 +351,8 @@
 /* a full-width panel of facts reads in two columns */
 .x-links { display: grid; gap: 22px 32px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .x-links section { min-width: 0; }
-.x-links h4 { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--fg); }
-.x-links h4 b { font-weight: 500; font-size: 12.5px; color: var(--fg-3); text-align: right; }
+.x-links h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--fg); }
+.x-links h3 b { font-weight: 500; font-size: 12.5px; color: var(--fg-3); text-align: right; }
 .x-links h4.x-lnh2 { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .x-bc { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 .x-bc .x-btn small { margin-left: 2px; }
