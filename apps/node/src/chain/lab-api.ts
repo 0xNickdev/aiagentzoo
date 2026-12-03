@@ -320,5 +320,22 @@ export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean 
     bestPct: n ? sorted[n - 1]!.pnlPct : null,
     exits: trades.reduce<Record<string, number>>((a, t) => ((a[t.exit] = (a[t.exit] ?? 0) + 1), a), {}),
     sample: sorted.slice(-5).reverse().concat(sorted.slice(0, 5)),
+    // Every trade by how it ended, after costs and before: the shape a mean hides (most stop out, a few pay for them).
+    dist: { edges: DIST_EDGES, net: binOf(trades.map((t) => t.pnlPct)), gross: binOf(gross) },
+    // The worst and best before costs too, so the range follows the costs switch.
+    worstGrossPct: n ? gross[0]! : null,
+    bestGrossPct: n ? gross[n - 1]! : null,
   };
+}
+
+/** Bucket edges for the trade distribution, in percent: a loss band per quarter, then wider winners. */
+export const DIST_EDGES = [-100, -75, -50, -25, 0, 25, 50, 100, 200];
+function binOf(xs: number[]): number[] {
+  const out = new Array<number>(DIST_EDGES.length).fill(0);
+  for (const x of xs) {
+    let i = DIST_EDGES.length - 1;
+    while (i > 0 && x < DIST_EDGES[i]!) i--;
+    out[i]!++;
+  }
+  return out;
 }

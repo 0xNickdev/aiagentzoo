@@ -123,3 +123,8 @@ test("lab: a stop fills at the open on a gap, at the close when the candle dumps
   assert.equal(fillBelow(9_000, { o: 10_000, c: 2_000 }), 2_000, "one sell took it through: the close");
   assert.equal(fillBelow(9_000, { o: 10_000, c: 9_500 }), 9_000, "a wick that came back fills at the stop");
 });
+
+test("lab: the trade distribution counts every trade once, by how it ended", async () => {
+  const { DIST_EDGES } = await import("../src/chain/lab-api.ts");
+  assert.deepEqual(DIST_EDGES, [-100, -75, -50, -25, 0, 25, 50, 100, 200]);
+});

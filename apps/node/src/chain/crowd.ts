@@ -10,10 +10,11 @@ import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } f
  * whose seasoned early buyers mostly win is usually worked by snipers and farm wallets that sell into the crowd.
  *
  * Research (scripts/crowd): wallet records as of the start of the launch's day, outcomes from our own long memory,
- * trades replayed on CoinGecko minute candles (buy at minute six, the Lab's default exits, 1% fee each way, slippage):
- *   30 Nov - 2 Dec: 34 trades, +18.2% net per trade, 62% won (all live coins: -8.9%)
- *   26 - 30 Nov:   179 trades,  +9.3% net (90% interval +2.2..+15.9), every day at or above zero
- *                  (large crowd with few losers: -7.3%, random live coins: -7.1%)
+ * trades replayed on CoinGecko minute candles (buy at minute six, the Lab's default exits, 1% fee each way, slippage).
+ * Re-run on 3 Dec after stops began filling where the candle went (lab-api.ts fillBelow):
+ *   30 Nov - 2 Dec: 31 trades, +11.7% net per trade, median +12.9%, 55% won (every launch traded the same: -12.1%)
+ * The first test (26 - 30 Nov, 179 trades, +9.3% net) booked stops at the stop price and its candles are gone, so it
+ * is not counted any more.
  * Early buys by wallets with a profitable record predicted nothing (AUC ~0.5), so this is not copy trading.
  * Thresholds were set before any trade was replayed and are not tuned on trades.
  */

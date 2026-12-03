@@ -12,10 +12,13 @@ CoinGecko minute candles.
 
 | Window | Trades | Net per trade | 90% interval | Won |
 |---|---|---|---|---|
-| 30 Nov - 2 Dec (Lab candles) | 34 | +18.2% | | 62% |
-| 26 - 30 Nov (candles fetched for the test) | 179 | +9.3% | +2.2..+15.9 | 47% |
-| same days, large crowd with few losers | 214 | -7.3% | -11.2..-4.6 | 28% |
-| same days, random live launches | 195 | -7.1% | -9.4..-3.0 | 30% |
+| 30 Nov - 2 Dec (Lab candles), re-run 3 Dec with honest stop fills | 31 | +11.7% | | 55% |
+| same window, every launch traded the same way | 4,085 | -12.1% | | 14% |
+
+Until 3 Dec the replay booked a stop at the stop price; a pump.fun dump often jumps past it inside one candle, so stops
+now fill at the open on a gap or the close when the candle dumps through (`fillBelow` in lab-api.ts). The first test
+(26 - 30 Nov: 179 trades, +9.3% net, 90% interval +2.2..+15.9; large crowd with few losers -7.3%; random live -7.1%)
+used the old fills and its candles were not kept, so it is shown here only as history.
 
 Thresholds were set before any trade was replayed. Shipped as `apps/node/src/chain/crowd.ts`.
 
