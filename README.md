@@ -127,7 +127,7 @@ Thousands of coins launch on pump.fun every hour and almost all of them are dead
 - **The money map**: funder, dev, snipers and what they sold, and **where the SOL went after the dump**.
 - **The tool print**: a rugger swaps wallets, not tools. A fresh wallet launching the way a farm of dumping wallets launches gets flagged, even with no history of its own ([`fingerprint.ts`](apps/node/src/chain/fingerprint.ts)).
 - **The operator**: wallets that signed one transaction together share an owner, read from the transaction's own signatures ([`operators.ts`](apps/node/src/chain/operators.ts)).
-- **The odds**: the chance the coin climbs past 85 SOL market cap after minute five and the chance the dev dumps later, from two models fitted on pump.fun launches; AUC 0.89 on launches they never saw.
+- **The odds**: the chance the coin climbs past 85 SOL market cap after minute five and the chance the dev dumps later, from two models fitted on pump.fun launches; AUC 0.89 on launches they never saw, and 0.69 on the harder set of launches still trading at minute five.
 - **Token rights**: who can still mint, freeze, move or pause it.
 - **A swap**: buy or sell right there through Jupiter, signed in your own wallet, nothing custodied. No SOL in the wallet? Fund the buy from another chain through Aurora Intents.
 - **How the dev sold**: not just "sold", but when, how much they kept and whether they took back only what they put in, read against 23,184 launches ([`check.ts`](apps/node/src/chain/check.ts)).
@@ -138,7 +138,7 @@ Thousands of coins launch on pump.fun every hour and almost all of them are dead
 
 The verdict judges a coin as it is now: a bundle counts while it holds the coin, an established coin with a live pool is read as a market rather than a launch, and with a crowd of buyers in, what most launches look like warns instead of deciding. The rules, with the data behind each: [`check.ts`](apps/node/src/chain/check.ts), [skill.md](https://zooaiagency.com/skill.md).
 
-The same check runs in the Telegram bot [@zooaiagency_bot](https://t.me/zooaiagency_bot), in the [Chrome extension](https://chromewebstore.google.com/detail/zooai-x-ray/jbkieaokkiiajaeclogolieicogbkndl) (on GMGN, Axiom and pump.fun, and next to contract addresses on X) and in a free public API trading agents call before they buy ([`/api/check/<mint>`](https://zooaiagency.com/skill.md)).
+The same check runs in the Telegram bot [@zooaiagency_bot](https://t.me/zooaiagency_bot), in the [Chrome extension](https://chromewebstore.google.com/detail/zooai-x-ray/jbkieaokkiiajaeclogolieicogbkndl) (on GMGN, Axiom and pump.fun, and next to contract addresses on X) and in a free public API trading agents call before they buy ([`/api/check/<mint>`](https://zooaiagency.com/skill.md)). Every answer carries a `version` and, next to each plain reason, a stable code (`creator_sold`, `funder_ring`, `freeze_authority`, ...) that bots branch on.
 
 ## How Solana powers it
 

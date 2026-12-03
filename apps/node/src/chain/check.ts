@@ -1,4 +1,5 @@
 import type { Odds } from "./odds.ts";
+import { reasonCodes } from "./reason-codes.ts";
 import { printWarning, type PrintRecord } from "./fingerprint.ts";
 import { operatorWarning, type OperatorRecord } from "./operators.ts";
 import { operatorGraphWarning, type OperatorSummary } from "./opgraph.ts";
@@ -16,7 +17,7 @@ import type { ChainFacts, CreatorRecord } from "./pump.ts";
  */
 export type CheckVerdict = "avoid" | "caution" | "pass" | "unknown";
 
-export const CHECK_VERSION = 6;
+export const CHECK_VERSION = 7;
 /** A PumpSwap pool opens with about this much SOL when a pump.fun token graduates. */
 export const GRAD_POOL_SOL = 85;
 /** Dev gone, holders carry it: what a token must show before its dev's record stops being the reason to avoid it. */
@@ -87,6 +88,8 @@ export interface TokenCheck {
   proceed: boolean | null;
   /** Why the verdict, in plain words: every avoid reason first, then every caution reason. */
   reasons: string[];
+  /** A stable code per reason, same order (reason-codes.ts): what a bot branches on. Since version 7. */
+  codes: string[];
   /** Worth knowing, never a reason to refuse: "too early to tell", "holders not checked". */
   notes: string[];
   /** A coin read from the chain whose earlier trades could not be read yet: its counts are not the whole story. */
@@ -349,6 +352,7 @@ export function checkToken(
       score: null,
       proceed: null,
       reasons: [NO_RECORD[chain]],
+    codes: reasonCodes([NO_RECORD[chain]]),
       notes: stream.live ? [] : ["the chain stream is down right now: a fresh launch may be missing for that reason"],
       facts: null,
     };
@@ -577,6 +581,7 @@ export function checkToken(
     score,
     proceed: verdict === "pass",
     reasons: verdict === "unknown" ? [PARTIAL_NOTE] : [...avoid, ...caution],
+    codes: reasonCodes(verdict === "unknown" ? [PARTIAL_NOTE] : [...avoid, ...caution]),
     notes,
     ...(partial ? { partial: true } : {}),
     ...(opts.operator ? { operator: { wallets: opts.operator.wallets, launches: opts.operator.launches, settled: opts.operator.settled, dumped: opts.operator.dumped } } : {}),
@@ -714,6 +719,7 @@ export function outsideCheck(
     score: scoreOf(verdict, weights),
     proceed: verdict === "avoid" ? false : null,
     reasons: [...avoid, ...caution],
+    codes: reasonCodes([...avoid, ...caution]),
     notes,
     facts: null,
     ...(rights ? { rights } : {}),
@@ -759,6 +765,7 @@ export function poolCheck(mint: string, p: PoolFacts, opts: { now?: number; stre
     score: scoreOf(verdict, weights),
     proceed: verdict === "avoid" ? false : null,
     reasons: [...avoid, ...caution],
+    codes: reasonCodes([...avoid, ...caution]),
     notes: ["its pool was opened straight on PumpSwap, outside the launchpads the stream reads: this is what the pool's own transactions show, with no launch on record"],
     facts: null,
   };

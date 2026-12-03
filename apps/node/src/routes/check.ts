@@ -20,6 +20,9 @@ import { adoption } from "../chain/adopt.ts";
 import { ROUTE, norm, fromPeer, clientIp, readJson, json } from "./http.ts";
 import type { RouteContext } from "./context.ts";
 
+/** A deep read (holders=1, x-ray) of a coin the stream never saw: origin, holders and rights together, at most. */
+export const DEEP_OUTSIDE_MS = 8_500;
+
 /** The odds' outside inputs, one reading for the check and the bot's chain.facts alike (sources.ts setOddsOutside). */
 export function oddsOutsideOf(mint: string, _creator: string, funder: string | null) {
   return { social: socials.linksSocial(mint), funderExchange: exchangeOf(funder) != null, funderMany: funder ? lineage.devsOf(funder).size >= 3 : false };
@@ -212,10 +215,13 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     // Launched before the stream's window: read where it came from, who holds it now and its dev's kept record,
     // only for a full X-Ray (or ?holders=1), which has its own rate limit, so plain checks cost no RPC calls.
     if (!found && !past && deep && holdersEnabled()) {
+      // One budget for the whole read, so a slow origin leaves the rest less time and the answer stays under 9 s.
+      const deadline = Date.now() + DEEP_OUTSIDE_MS;
+      const left = (most: number) => Math.max(300, Math.min(most, deadline - Date.now()));
       const origin = await within(originOf(mint), 6_000);
       if (origin) {
-        const holdersNow = await within(holderReport(mint, fetch, Date.now(), origin.creator));
-        const rightsNow = holdersNow ? null : await within(mintRights(mint));
+        const holdersNow = await within(holderReport(mint, fetch, Date.now(), origin.creator), left(2_500));
+        const rightsNow = holdersNow ? null : await within(mintRights(mint), left(2_500));
         const kept = history?.wallet(origin.creator, 20) ?? null;
         const dev = kept ? { launches: kept.launches, dumped: kept.dumped } : null;
         const outside = outsideCheck(mint, { symbol: origin.symbol, createdAt: origin.createdAt, holders: holdersNow, rights: rightsNow, dev }, { stream, chain });

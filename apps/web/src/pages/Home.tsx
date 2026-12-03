@@ -197,7 +197,12 @@ function Proof({ record }: { record: CheckRecord | null }) {
                 <div className="absolute left-0 top-[-0.5px] h-[2px] bg-white" style={{ width: `${((0.89 - 0.5) / 0.5) * 100 * k}%` }} />
                 <div className="absolute top-[-7px] h-[15px] w-px bg-white" style={{ left: `${((0.89 - 0.5) / 0.5) * 100}%`, opacity: k > 0.98 ? 1 : 0.25 }} />
                 <span className="absolute top-[-30px] -translate-x-1/2 whitespace-nowrap text-[13px] text-white" style={{ left: `${((0.89 - 0.5) / 0.5) * 100}%` }}>
-                  {t("ZOO odds model")}
+                  {t("0.89 every launch")}
+                </span>
+                {/* The harder case beside it: launches still trading at minute five. */}
+                <div className="absolute top-[-7px] h-[15px] w-px bg-fg-2" style={{ left: `${((0.69 - 0.5) / 0.5) * 100}%`, opacity: k > 0.98 ? 1 : 0.25 }} />
+                <span className="absolute top-[-30px] -translate-x-1/2 whitespace-nowrap text-[13px] text-fg-2" style={{ left: `${((0.69 - 0.5) / 0.5) * 100}%` }}>
+                  {t("0.69 alive at minute 5")}
                 </span>
               </div>
               <div className="mt-3 flex justify-between font-mono text-[11px] text-faint">
@@ -212,7 +217,7 @@ function Proof({ record }: { record: CheckRecord | null }) {
               {t("Our odds model picks which coins survive.")}
             </p>
             <p className={`mt-5 ${lead}`}>
-              {t("Take one coin that lived and one that died. 89 times out of 100 the model rates the survivor higher. Guessing gets you 50.")}
+              {t("Take one coin that lived and one that died. 89 times out of 100 the model rates the survivor higher. Guessing gets you 50. Among coins still trading at minute five, the harder case, it is 69.")}
             </p>
             <p className="mt-6 border-t border-line pt-3 text-[13px] text-faint">{t("Area under the curve, published 28 Oct 2026")}</p>
           </div>

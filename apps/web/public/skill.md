@@ -21,7 +21,7 @@ GET https://zooaiagency.com/api/check/<token address>
 GET https://zooaiagency.com/api/check/<token address>?holders=1
 ```
 
-`?holders=1` also reads who holds the token right now (adds up to 4 seconds). Use it before a large buy: it catches a creator who moved the bag to other wallets instead of selling, and a single wallet sitting on the supply.
+`?holders=1` also reads who holds the token right now (adds a few seconds; see the timeouts under Limits and errors). Use it before a large buy: it catches a creator who moved the bag to other wallets instead of selling, and a single wallet sitting on the supply.
 
 A real answer (October 23, 2026, check version 5, with `?holders=1`), for a wallet that launched 653 tokens in two days:
 
@@ -56,6 +56,25 @@ A real answer (October 23, 2026, check version 5, with `?holders=1`), for a wall
   "access": { "tier": "free", "perMinute": 120, "deepPerMinute": 10 }
 }
 ```
+
+### For bots: `version` and `codes`
+
+`version` is the check's version (7 now): when it changes, a field was added or a rule moved, and this page says which. `codes` (since version 7) carries one stable code per reason, in the same order as `reasons`, so `codes[i]` is the code of `reasons[i]`. The wording of a reason may change; its code does not. Branch on `codes`, show `reasons` to people. For the answer above it would be `["creator_sold", "creator_dumps_launches"]`.
+
+| codes | what |
+|---|---|
+| `creator_sold`, `creator_selling` | the creator sold half their bag or more; sold part of it |
+| `creator_dumps_launches`, `launch_spam`, `creator_many_launches` | the creator's record: dumps most launches; 30+ launches in 24h; 3+ |
+| `creator_crew`, `creator_buyback_crew`, `creator_bag_moved` | first-second wallets that are the creator's own; the dev came back through them; the bag moved to other wallets |
+| `funder_ring`, `operator`, `operator_graph`, `tool_print`, `funded_buyers` | who is behind it: the funder's other launchers, co-signing wallets, the operator group, the launch tool's print, big buyers paid from one wallet |
+| `launch_bundle`, `bundlers`, `early_wallets_hold`, `sniper_ring`, `serial_snipers`, `socials_reused` | bundles and snipers, and an X or Telegram account reused on fast-dumped launches |
+| `top_wallet`, `top10_wallets`, `top5_buying` | concentration of holders or buying |
+| `no_buyers`, `few_buyers`, `sells_outnumber`, `wash_trading`, `bump_bot`, `curve_dead`, `pool_dead`, `liquidity_pulled`, `pools_emptied` | the trading |
+| `freeze_authority`, `permanent_delegate`, `pause_authority`, `default_frozen`, `non_transferable`, `mint_authority`, `transfer_hook`, `transfer_fee` | what the mint still allows |
+| `dev_gone`, `runner_dev` | the softened cases below |
+| `no_record`, `partial_read` | nothing to check yet, or trades before we watched not read |
+
+A code this table does not list reads `other`: treat it as the verdict says.
 
 ### facts
 
@@ -112,7 +131,7 @@ Caps are in dollars at today's SOL price. It describes their habits; it never re
 
 ## What each verdict means and what to do
 
-On pump.fun launches the answer also carries `odds`: `run` is the chance the market cap climbs past 85 SOL after minute five (2.7% for the average launch, `vsAverage` compares), `devDumps` the chance a dev who has not dumped yet sells half the bag later, `why` what moved them, and `settled` once it ran or an hour on. Fitted on 34,183 launches; they rank launches far better than the verdict, which says who is behind it. Odds, not advice.
+On pump.fun launches the answer also carries `odds`: `run` is the chance the market cap climbs past 85 SOL after minute five (2.7% for the average launch, `vsAverage` compares), `devDumps` the chance a dev who has not dumped yet sells half the bag later, `why` what moved them, and `settled` once it ran or an hour on. Fitted on 34,183 launches. Ranking power on held-out launches (AUC): 0.89 for `run` on every launch, 0.69 on launches still trading at minute five. The second is the harder and more honest number: much of the 0.89 is telling a dead launch from a live one, which minute five already shows. Both rank launches far better than the verdict (0.59), which says who is behind it. Odds, not advice.
 
 | verdict | proceed | what fired | do this |
 |---|---|---|---|
@@ -182,7 +201,7 @@ The free tier is enough for any single agent, and it stays free. A bot that chec
 
 - Over the limit: HTTP `429` with `retryAfterMs`. Wait, do not retry in a loop, or pay for that one call: the `429` carries `orPay.x402`, the paid route below.
 - `401`: an unknown or replaced key.
-- If there is no answer within 5 seconds, treat it as `unknown`.
+- Timeouts: a plain check answers from memory and should come back within a second or two; allow 5 seconds. With `holders=1`, and on the x-ray, allow 10 seconds: a coin the stream never saw is read from the chain (where it came from, who holds it, the mint's rights) and that read stops at 9 seconds. A `202` with `reading: true` means the coin is being read now: ask again after `etaSec`. No answer in that time: treat it as `unknown`.
 - `404` means the request reached a node that does not read the chain; use the address above.
 
 ## Who is behind it when the wallet is new
