@@ -40,7 +40,7 @@ export default function SegmentedControl({ options, value, onChange, label, clas
                 tabIndex={i === at ? 0 : -1}
                 onClick={() => onChange(o.value)}
                 onKeyDown={onKey}
-                className={`relative h-7 whitespace-nowrap rounded-[6px] px-3 text-[12.5px] font-medium tabular-nums outline-none transition-colors focus-visible:ring-1 focus-visible:ring-white ${on ? "text-lit-ink" : "text-dim hover:text-white"}`}
+                className={`relative h-9 whitespace-nowrap rounded-[6px] px-3 sm:h-7 text-[12.5px] font-medium tabular-nums outline-none transition-colors focus-visible:ring-1 focus-visible:ring-white ${on ? "text-lit-ink" : "text-dim hover:text-white"}`}
               >
                 {on && <motion.span layoutId="seg" aria-hidden="true" className="absolute inset-0 rounded-[6px] bg-white" transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 40, mass: 0.7 }} />}
                 <span className="relative">{o.label}</span>

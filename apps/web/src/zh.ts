@@ -3038,4 +3038,13 @@ export const ZH: Record<string, string> = {
   "lowest odds": "最低赔率",
   "median {p}": "中位数 {p}",
   "top {q} from {p}": "前 {q} 从 {p} 起",
+  "Line for the launch field": "启动图的线",
+  "The crowd signal is its own rule: odds 0%, any volume, nothing left out, buy at minute 6. Odds screen puts the odds rule back.": "人群信号是独立规则：赔率 0%，不限成交量，不排除任何发行，第 6 分钟买入。选择赔率筛选会恢复赔率规则。",
+  "10 to 90%": "10% 到 90%",
+  "any": "不限",
+  "Trades by result, percent per trade": "按结果分布的交易，每笔百分比",
+  "take profit": "止盈",
+  "stop": "止损",
+  "trailing stop": "移动止损",
+  "timeout": "到时卖出",
 };

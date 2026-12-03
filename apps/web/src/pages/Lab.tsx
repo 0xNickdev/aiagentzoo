@@ -281,7 +281,7 @@ interface ScreenResult {
 }
 
 const VOLS = [
-  { value: "0", label: "any" },
+  { value: "0", label: t("any") },
   { value: "25", label: "25" },
   { value: "100", label: "100" },
   { value: "300", label: "300" },
@@ -326,7 +326,8 @@ function Toggle({ on, onChange, children }: { on: boolean; onChange: (v: boolean
   return (
     <button
       type="button"
-      aria-pressed={on}
+      role="switch"
+      aria-checked={on}
       onClick={() => onChange(!on)}
       className={`flex w-full items-center justify-between gap-3 rounded-[8px] border px-3 py-2 text-left text-[12.5px] transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-white ${on ? "border-white/70 text-white" : "border-line-2 text-dim hover:text-white"}`}
     >
@@ -353,7 +354,7 @@ function Distribution({ dist, net }: { dist: NonNullable<Backtest["dist"]>; net:
   const band = (i: number) => {
     const a = dist.edges[i]!;
     const b = dist.edges[i + 1];
-    return b == null ? `+${a}%+` : a < 0 ? `${a}%` : `+${a}%`;
+    return b == null ? `${a}+` : a <= 0 ? `${a}` : `+${a}`;
   };
   return (
     <figure className="mt-4">
@@ -370,11 +371,12 @@ function Distribution({ dist, net }: { dist: NonNullable<Backtest["dist"]>; net:
       </div>
       <div className="mt-1.5 flex gap-1 border-t border-line pt-1.5">
         {counts.map((_, i) => (
-          <span key={i} className="min-w-0 flex-1 truncate text-center text-[11px] tabular-nums text-faint">
+          <span key={i} className="min-w-0 flex-1 text-center text-[11px] tabular-nums text-faint">
             {band(i)}
           </span>
         ))}
       </div>
+      <figcaption className="mt-1 text-[11px] text-faint">{t("Trades by result, percent per trade")}</figcaption>
     </figure>
   );
 }
@@ -458,6 +460,7 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
               value={crowd ? "crowd" : "odds"}
               onChange={preset}
             />
+            {crowd && <span className="text-[11.5px] leading-[1.5] text-faint">{t("The crowd signal is its own rule: odds 0%, any volume, nothing left out, buy at minute 6. Odds screen puts the odds rule back.")}</span>}
           </Field>
           <Field k={t("Line to pass")}>
             <SegmentedControl label={t("Market cap line")} options={rungs} value={rung} onChange={setRung} />
@@ -486,6 +489,9 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
               <div className="flex items-center gap-4">
                 <Slider className="flex-1" label={t("Stop loss")} value={stop} onChange={setStop} min={0.1} max={0.9} step={0.05} format={(v) => `-${Math.round(v * 100)}%`} marks={[0.2, 0.4, 0.6, 0.8]} />
                 <StopInput stop={stop} onChange={setStop} />
+              </div>
+              <div className="-mt-1 flex justify-end text-[11px] text-faint">
+                <span>{t("10 to 90%")}</span>
               </div>
               <span className="text-[11.5px] leading-[1.5] text-faint">{t("Sold where the candle went: a coin that gaps or dumps through the stop in one minute sells below it.")}</span>
             </Field>
@@ -567,7 +573,7 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
                         <span className="truncate font-medium text-white">${sym(x)}</span>
                         <span className="hidden text-right text-fg-2 tabular-nums sm:block">{usd(x.entryUsd)}</span>
                         <span className="hidden text-right text-dim sm:block">{t(x.exit)}</span>
-                        <span className="text-right text-dim tabular-nums">{x.heldMin >= 120 ? `${Math.round(x.heldMin / 60)} h` : `${x.heldMin} min`}</span>
+                        <span className="text-right text-dim tabular-nums">{x.heldMin >= 120 ? t("{n} h", { n: Math.round(x.heldMin / 60) }) : t("{n} min", { n: x.heldMin })}</span>
                         <span className={`text-right font-medium tabular-nums ${(costs ? x.pnlPct : (x.grossPct ?? x.pnlPct)) < 0 ? "text-danger" : "text-white"}`}>{signed(costs ? x.pnlPct : (x.grossPct ?? x.pnlPct))}</span>
                       </a>
                     ))}
@@ -590,7 +596,7 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
                           <span className="truncate text-white">${sym(x)}</span>
                           <span className="hidden text-right text-fg-2 tabular-nums sm:block">{usd(x.entryUsd)}</span>
                           <span className="hidden text-right text-dim sm:block">{t(x.exit)}</span>
-                          <span className="text-right text-dim tabular-nums">{x.heldMin >= 120 ? `${Math.round(x.heldMin / 60)} h` : `${x.heldMin} min`}</span>
+                          <span className="text-right text-dim tabular-nums">{x.heldMin >= 120 ? t("{n} h", { n: Math.round(x.heldMin / 60) }) : t("{n} min", { n: x.heldMin })}</span>
                           <span className={`text-right tabular-nums ${(costs ? x.pnlPct : (x.grossPct ?? x.pnlPct)) < 0 ? "text-danger" : "text-white"}`}>{signed(costs ? x.pnlPct : (x.grossPct ?? x.pnlPct))}</span>
                         </a>
                       ))}
@@ -620,7 +626,7 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
                   {t("Crowd signal: at minute five, three or more of the early buyers (0.1 SOL+, first five minutes) have sold 10+ coins in our wallet ledger, and 60% or more of them usually lose. That is active retail money, not snipers and farm wallets selling into it. Curve cap 40 SOL+ at minute five. {n} graded launches carry a crowd read; reads before 3 Dec were computed offline with the same rule and day-old wallet records.", { n: (sc.withCrowd ?? 0).toLocaleString("en-US") })}
                 </p>
               )}
-              <p className="mt-3 max-w-[80ch] text-[12px] leading-[1.6] text-faint">{t("Each trade buys at the close of the entry minute's candle and sells in steps when a later high reaches a target. A stop sells where the candle went: at the open when it gaps below, at the close when one minute dumps through, at the stop only on a wick that came back. The trailing stop works the same way under the highest price since entry. After costs: a 1% fee each way and slippage for 0.5 SOL against the pool's depth.")}</p>
+              <p className="mt-3 max-w-[72ch] text-[12px] leading-[1.6] text-faint">{t("Each trade buys at the close of the entry minute's candle and sells in steps when a later high reaches a target. A stop sells where the candle went: at the open when it gaps below, at the close when one minute dumps through, at the stop only on a wick that came back. The trailing stop works the same way under the highest price since entry. After costs: a 1% fee each way and slippage for 0.5 SOL against the pool's depth.")}</p>
             </>
           )}
         </div>
@@ -701,7 +707,7 @@ export default function Lab() {
               <h2 id="field-h" className="text-[13px] font-medium text-white">
                 {t("Every launch, ordered by our odds")}
               </h2>
-              <SegmentedControl label={t("Market cap line")} options={options} value={k} onChange={setK} />
+              <SegmentedControl label={t("Line for the launch field")} options={options} value={k} onChange={setK} />
               <span className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-dim">
                 <span className="flex items-center gap-1.5">
                   <i className="inline-block size-2 bg-white" />
@@ -724,7 +730,7 @@ export default function Lab() {
                 <div className="h-[280px] animate-pulse rounded-[6px] bg-night-raised/50" />
               )}
               {finding && (
-                <p className="mt-1 max-w-[100ch] text-[12.5px] leading-[1.6] text-dim">
+                <p className="mt-1 max-w-[72ch] text-[12.5px] leading-[1.6] text-dim">
                   {t("Launches our odds put in the top 5% passed {c} {m} as often as the rest: {a} against {b}. Tap or hover a square for the coin, open it in the X-Ray. Launches with fewer than ten buyers at minute five are sampled one in ten and weigh ten.", { c: label, m: times(finding.top / finding.rest), a: pct(finding.top), b: pct(finding.rest) })}
                 </p>
               )}
@@ -736,7 +742,7 @@ export default function Lab() {
           <Panel title={t("Were the odds right?")} meta={t("one dot per odds band")} className="lg:col-span-7" bodyClass="p-3">
             <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
               <span className="text-[12px] text-dim">{t("Chance to pass")}</span>
-              <SegmentedControl label={t("Market cap line")} options={options} value={k} onChange={setK} />
+              <SegmentedControl label={t("Chance to pass")} options={options} value={k} onChange={setK} />
             </div>
             <Reliability rung={rung} label={label} />
           </Panel>

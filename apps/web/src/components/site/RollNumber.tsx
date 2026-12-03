@@ -12,7 +12,9 @@ export default function RollNumber({ text, className = "" }: { text: string; cla
     .map(({ c, i }) => ({ c, key: /\d/.test(c) ? `d${digitFromRight++}` : `g${chars.length - 1 - i}`, order: digitFromRight }))
     .reverse();
   return (
-    <span className={`inline-flex items-baseline overflow-hidden tabular-nums ${className}`} aria-label={text} role="text">
+    <span className={`inline-flex items-baseline overflow-hidden tabular-nums ${className}`}>
+      {/* The value as plain text for screen readers: the rolling digits below are drawn for the eye only. */}
+      <span className="sr-only">{text}</span>
       {keyed.map(({ c, key, order }) =>
         /\d/.test(c) ? (
           <span key={key} aria-hidden className="relative inline-block overflow-hidden" style={{ height: "1em", lineHeight: 1 }}>
