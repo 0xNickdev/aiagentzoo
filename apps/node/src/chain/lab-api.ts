@@ -219,6 +219,18 @@ export interface Strategy {
  */
 export const DEFAULT_STRATEGY: Strategy = { rung: 1, minP: 0.1, entryMin: 5, takeProfit: [{ x: 1.5, part: 0.5 }, { x: 2, part: 0.5 }], stop: 0.4, maxHoldMin: 360, sizeSol: 0.5, feePct: 1, trail: 0.15 };
 
+/**
+ * Where a stop sells inside a one-minute candle whose low broke it. A pump.fun dump is often one large sell that jumps
+ * straight past the stop, so the stop's own price is the best case, not the fill (it used to be booked there, which
+ * made a tight stop look like the best rule). Opened below the stop: the open. Closed below it: the close, the dump
+ * went through. Only a wick that came back above the stop fills at the stop.
+ */
+export function fillBelow(level: number, c: { o: number; c: number }): number {
+  if (c.o <= level) return c.o;
+  if (c.c < level) return c.c;
+  return level;
+}
+
 export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean = () => true) {
   const rows = lab.db.prepare("SELECT mint, symbol, created_at, p, sol_usd, status FROM lab_coins WHERE status IN ('read', 'missing')").all() as unknown as Row[];
   const candles = lab.db.prepare("SELECT t, o, h, l, c FROM lab_candles WHERE mint = ? ORDER BY t");
@@ -258,7 +270,7 @@ export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean 
       const c = cs[i]!;
       held = (c.t - e.t) / 60;
       if (c.l <= entry * (1 - s.stop)) {
-        got += left * (1 - s.stop);
+        got += left * (fillBelow(entry * (1 - s.stop), c) / entry);
         left = 0;
         exit = "stop";
         break;
@@ -275,7 +287,7 @@ export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean 
       if (s.trail && left > 0 && high > entry) {
         const level = high * (1 - s.trail);
         if (level > entry * (1 - s.stop) && c.l <= level) {
-          got += left * (level / entry);
+          got += left * (fillBelow(level, c) / entry);
           left = 0;
           exit = "trailing stop";
           break;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Lab } from "../src/chain/lab.ts";
-import { backtest, calibration, DEFAULT_STRATEGY, field } from "../src/chain/lab-api.ts";
+import { backtest, calibration, DEFAULT_STRATEGY, field, fillBelow } from "../src/chain/lab-api.ts";
 
 test("lab: calibration counts unlisted coins as misses, backtest takes profit in steps and pays costs", () => {
   const lab = new Lab(":memory:", "k", (async () => new Response("{}", { status: 404 })) as typeof fetch);
@@ -111,8 +111,15 @@ test("lab: a timeout sells at the close when the hold ends, and a trailing stop 
   // Held 10 minutes: sold at minute 10's close (1.3x), not at the day's last candle (0.3x).
   const short = backtest(lab, { ...base, maxHoldMin: 5 });
   assert.ok(Math.abs(short.beforeCosts!.meanPct - 30) < 0.5, `timeout at the hold: ${short.beforeCosts!.meanPct}`);
-  // A 25% trailing stop: the high is 18k, it sells at 13.5k when the 12k candle breaks it.
+  // A 25% trailing stop: the high is 18k, the level 13.5k; the next candle opens at 12k, under it, so it sells at the
+  // open (12k, +20%), not at the level it jumped past.
   const trailed = backtest(lab, { ...base, maxHoldMin: 1440, trail: 0.25 });
   assert.equal(trailed.exits["trailing stop"], 1);
-  assert.ok(Math.abs(trailed.beforeCosts!.meanPct - 35) < 0.5, `trailing: ${trailed.beforeCosts!.meanPct}`);
+  assert.ok(Math.abs(trailed.beforeCosts!.meanPct - 20) < 0.5, `trailing: ${trailed.beforeCosts!.meanPct}`);
+});
+
+test("lab: a stop fills at the open on a gap, at the close when the candle dumps through it, at the stop on a wick", () => {
+  assert.equal(fillBelow(9_000, { o: 7_000, c: 6_500 }), 7_000, "opened under the stop");
+  assert.equal(fillBelow(9_000, { o: 10_000, c: 2_000 }), 2_000, "one sell took it through: the close");
+  assert.equal(fillBelow(9_000, { o: 10_000, c: 9_500 }), 9_000, "a wick that came back fills at the stop");
 });
