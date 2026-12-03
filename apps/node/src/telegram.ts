@@ -143,6 +143,18 @@ export function runnerAlert(s: RadarSignal): string {
   ].join("\n");
 }
 
+/** A crowd signal (chain/crowd.ts) for a holder's chat: who the early buyers are, the cap, and the Lab's honest record. */
+export function crowdAlert(s: { mint: string; symbol: string; capAtSignal: number; crowd: { experienced: number; losers: number } }): string {
+  return [
+    `<b>${T("Crowd signal · minute five")}</b> · <b>$${esc(s.symbol)}</b>`,
+    capLine(s.capAtSignal, false),
+    `• ${T("{l} of {e} seasoned early buyers are retail traders, not snipers or farm wallets", { l: s.crowd.losers, e: s.crowd.experienced })}`,
+    `• ${T("Replayed in our Lab: +14% a trade after costs on 33 trades, 61% won (30 Nov - 2 Dec, small sample)")}`,
+    `<code>${s.mint}</code>`,
+    T("<i>Not a call to buy. Most coins still die.</i>"),
+  ].join("\n");
+}
+
 /** The label's lines for a message: the funder-farm, sniper-crew and bump-bot warnings always, first; then the rest up to three. */
 const WARN = /pool-drain template|paid from one wallet|paid from the dev's side|sniped \d+ earlier launches together|bump bot activity/;
 export const organicShown = (lines: string[]) => [...lines.filter((l) => WARN.test(l)), ...lines.filter((l) => !WARN.test(l)).slice(0, 3)];
@@ -1108,8 +1120,36 @@ export function startTelegram(opts: TelegramOptions): () => void {
     }
   };
 
+  // Crowd signals from north go to the same chats as confirmed runners: the one rule our Lab replay keeps in profit.
+  let crowdAt = 0;
+  const crowdTick = async () => {
+    if (stopped || !opts.northUrl || Date.now() - crowdAt < 30_000) return;
+    crowdAt = Date.now();
+    await runnersReady;
+    const now = Date.now();
+    const noRuns = new Set((await opts.store.get<number[]>("tg:radar:noruns")) ?? []);
+    const subs = ((await opts.store.get<number[]>("tg:radar")) ?? []).filter((c) => !noRuns.has(c));
+    const body = await north<{ access: string; signals: Array<{ mint: string; symbol: string; at: number; capAtSignal: number; crowd: { experienced: number; losers: number } }> }>("/v1/radar/crowd");
+    if (!body || body.access !== "live") return;
+    const fresh = body.signals.filter((s) => !seenRunners.has(`${s.mint}:x`) && now - s.at <= 15 * 60_000);
+    for (const s of body.signals) seenRunners.add(`${s.mint}:x`);
+    if (!fresh.length) return;
+    await opts.store.set("tg:radar:seen", [...seenRunners].slice(-500));
+    for (const s of fresh) {
+      for (const chat of subs) {
+        if (!(await isHolderChat(chat))) continue;
+        const times = (sentTo.get(chat) ?? []).filter((t) => now - t < 3_600_000);
+        if (times.length >= RUNNER_PER_HOUR) continue;
+        times.push(now);
+        sentTo.set(chat, times);
+        const l = await chatLang(opts.store, chat);
+        await send(chat, inLang(l, () => crowdAlert(s)), [[{ text: T("X-ray it"), url: `${APP_URL}?mint=${s.mint}` }, { text: T("Radar"), url: `${SITE}/radar` }]]);
+      }
+    }
+  };
+
   void poll();
-  const timer = setInterval(() => void restored.then(alerts).then(flush).then(radarTick).then(runnerTick), 10_000);
+  const timer = setInterval(() => void restored.then(alerts).then(flush).then(radarTick).then(runnerTick).then(crowdTick), 10_000);
   timer.unref?.();
   return () => {
     stopped = true;

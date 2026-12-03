@@ -111,3 +111,12 @@ test("webhooks made before the crowd event took every event: they get it too", (
   assert.deepEqual(list.find((x) => x.id === "h")!.events, ["radar.candidate", "radar.confirmed", "radar.crowd"]);
   assert.deepEqual(list.find((x) => x.id === "k")!.events, ["radar.confirmed"]);
 });
+
+test("the crowd alert for holders' chats names the crowd, the cap and the Lab's record, and is not a call to buy", async () => {
+  const { crowdAlert } = await import("../src/telegram.ts");
+  const text = crowdAlert({ mint: "M1", symbol: "<b>X", capAtSignal: 60, crowd: { experienced: 12, losers: 9 } });
+  assert.match(text, /Crowd signal/);
+  assert.match(text, /9 of 12 seasoned early buyers/);
+  assert.match(text, /&lt;b&gt;X/, "the ticker is escaped");
+  assert.match(text, /Not a call to buy/);
+});

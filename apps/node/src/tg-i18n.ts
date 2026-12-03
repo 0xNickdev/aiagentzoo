@@ -451,4 +451,7 @@ export const BOT_ZH: Record<string, string> = {
   "You also get a ping when a coin with no red flags turns. /radar runners for signals only, /radar turns for pings only, /radar off to stop.": "无红旗的币转向时也会提醒你。/radar runners 只要信号，/radar turns 只要提醒，/radar off 关闭。",
   "/radar on · holders: runner radar signals, and a ping the moment a coin with no red flags turns · /radar runners or /radar turns for one of them": "/radar on · 持币者：跑者雷达信号，以及无红旗的币转向时的提醒 · /radar runners 或 /radar turns 只开其中一个",
   "Higher: {l}": "更高市值：{l}",
+  "Crowd signal · minute five": "人群信号 · 第五分钟",
+  "{l} of {e} seasoned early buyers are retail traders, not snipers or farm wallets": "{e} 个老练早期买家中有 {l} 个是散户交易者，不是狙击手或农场钱包",
+  "Replayed in our Lab: +14% a trade after costs on 33 trades, 61% won (30 Nov - 2 Dec, small sample)": "在我们的 Lab 回放：扣除成本后每笔 +14%，共 33 笔，61% 盈利（11 月 30 日至 12 月 2 日，样本较小）",
 };
