@@ -3039,7 +3039,7 @@ export const ZH: Record<string, string> = {
   "median {p}": "中位数 {p}",
   "top {q} from {p}": "前 {q} 从 {p} 起",
   "Line for the launch field": "启动图的线",
-  "The crowd signal is its own rule: odds 0%, any volume, nothing left out, buy at minute 6. Odds screen puts the odds rule back.": "人群信号是独立规则：赔率 0%，不限成交量，不排除任何发行，第 6 分钟买入。选择赔率筛选会恢复赔率规则。",
+  "The crowd signal is its own rule: odds 0%, any volume, nothing left out, bought the minute it fires. Odds screen puts the odds rule back.": "人群信号是独立规则：赔率 0%，不限成交量，不排除任何发行，信号出现的那一分钟买入。选择赔率筛选会恢复赔率规则。",
   "10 to 90%": "10% 到 90%",
   "any": "不限",
   "Trades by result, percent per trade": "按结果分布的交易，每笔百分比",
@@ -3050,4 +3050,6 @@ export const ZH: Record<string, string> = {
   "Connect in wallet": "在钱包中连接",
   "Approve the connection in your wallet.": "请在钱包中批准连接。",
   "The wallet did not connect, so nothing was bought.": "钱包没有连接，所以没有买入。",
+  "Day by day, by launch day (UTC)": "按发行日（UTC）逐日结果",
+  "Replayed in the Lab on CoinGecko candles, bought the minute it fires with the Lab's exits and stops filled where the candle actually went: +14% a trade after costs on 33 trades (30 Nov-2 Dec), 61% won, every launch day at or above zero, against -12% for every launch traded the same way. A small sample: the record grows every day.": "在 Lab 里用 CoinGecko K 线回放，信号出现的那一分钟买入，用 Lab 的退出规则，止损按 K 线实际走到的价格成交：扣除成本后每笔 +14%，共 33 笔（11 月 30 日至 12 月 2 日），61% 盈利，每个发行日都不低于零；同样方式交易所有发行为 -12%。样本还小：记录每天都在增长。",
 };

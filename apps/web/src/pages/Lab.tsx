@@ -72,6 +72,7 @@ interface Backtest {
   worstGrossPct?: number | null;
   bestGrossPct?: number | null;
   list?: Array<Trade & { launchedAt: number }>;
+  byDay?: Array<{ day: string; trades: number; meanPct: number; grossPct: number; winRate: number }>;
 }
 
 const pct = (v: number | null | undefined, digits?: number) => {
@@ -405,7 +406,7 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
     setNoSerial(!c);
     setNoClones(!c);
     setNotAvoid(false);
-    setEntry(c ? "6" : "5");
+    setEntry("5");
   };
   const state: Record<(typeof QS)[number], string> = { minP: String(minP), minVol, notAvoid: notAvoid ? "1" : "0", noSerial: noSerial ? "1" : "0", noClones: noClones ? "1" : "0", crowd: crowd ? "1" : "0", entry, tp, stop: String(stop), hold, trail, costs: costs ? "1" : "0" };
   const query = QS.map((k) => `${k}=${encodeURIComponent(state[k])}`).join("&");
@@ -460,7 +461,7 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
               value={crowd ? "crowd" : "odds"}
               onChange={preset}
             />
-            {crowd && <span className="text-[11.5px] leading-[1.5] text-faint">{t("The crowd signal is its own rule: odds 0%, any volume, nothing left out, buy at minute 6. Odds screen puts the odds rule back.")}</span>}
+            {crowd && <span className="text-[11.5px] leading-[1.5] text-faint">{t("The crowd signal is its own rule: odds 0%, any volume, nothing left out, bought the minute it fires. Odds screen puts the odds rule back.")}</span>}
           </Field>
           <Field k={t("Line to pass")}>
             <SegmentedControl label={t("Market cap line")} options={rungs} value={rung} onChange={setRung} />
@@ -566,6 +567,23 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
                     <Tile k={t("Trades")} v={<RollNumber text={bt.trades.toLocaleString("en-US")} />} sub={t("{n} had no market", { n: bt.noMarket ?? 0 })} />
                     <Tile k={t("Worst / best")} v={<span className="text-[20px]">{`${signed(shown.worst)} / ${signed(shown.best)}`}</span>} sub={t("one trade each")} />
                   </div>
+                  {bt.byDay && bt.byDay.length > 1 && (
+                    <div className="mt-3">
+                      <p className="text-[12px] text-dim">{t("Day by day, by launch day (UTC)")}</p>
+                      <div className="mt-1.5 flex flex-wrap gap-2">
+                        {bt.byDay.map((d) => {
+                          const v = costs ? d.meanPct : d.grossPct;
+                          return (
+                            <span key={d.day} className="inline-flex items-baseline gap-2 rounded-[8px] border border-line px-2.5 py-1 text-[12.5px] tabular-nums">
+                              <span className="text-faint">{day(Date.parse(`${d.day}T00:00:00Z`))}</span>
+                              <span className={`font-medium ${v < 0 ? "text-danger" : "text-white"}`}>{signed(v)}</span>
+                              <span className="text-faint">{t("{n} trades", { n: d.trades })}</span>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   {bt.dist && <Distribution dist={bt.dist} net={costs} />}
                   <div className="mt-3 border-t border-line">
                     {bt.sample.map((x, i) => (

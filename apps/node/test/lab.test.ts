@@ -146,3 +146,16 @@ test("lab: the full list returns every trade, and a ticker never becomes a sprea
   assert.equal(backtest(lab, { ...DEFAULT_STRATEGY, rung: 0, minP: 0.1 }).list, undefined, "only when asked");
   assert.equal(b.dist.net.reduce((a, c) => a + c, 0), b.trades, "every trade in one band");
 });
+
+test("lab: the replay says how each UTC day of launches did on its own", async () => {
+  const lab = new Lab(":memory:", "k", (async () => new Response("{}", { status: 404 })) as typeof fetch);
+  const ins = lab.db.prepare("INSERT INTO lab_candles (mint, t, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)");
+  for (const [mint, born] of [["a", Date.parse("2026-12-01T10:00:00Z")], ["b", Date.parse("2026-12-02T10:00:00Z")]] as const) {
+    lab.queue({ mint, symbol: mint, createdAt: born, p: [0.5, 0.5, 0.5, 0.5], cap5Sol: 100, buyers5: 50, solUsd: 100 });
+    lab.db.prepare("UPDATE lab_coins SET status = 'read', peak_usd = 20000 WHERE mint = ?").run(mint);
+    ins.run(mint, born / 1000 + 300, 10_000, 10_000, 10_000, 10_000, 1);
+    ins.run(mint, born / 1000 + 600, 13_000, 16_000, 12_900, 13_000, 1);
+  }
+  const b = backtest(lab, { ...DEFAULT_STRATEGY, rung: 0, minP: 0.1 });
+  assert.deepEqual(b.byDay.map((d) => [d.day, d.trades]), [["2026-12-01", 1], ["2026-12-02", 1]]);
+});

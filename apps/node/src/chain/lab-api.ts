@@ -322,12 +322,29 @@ export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean 
     sample: sorted.slice(-5).reverse().concat(sorted.slice(0, 5)),
     // Every trade by how it ended, after costs and before: the shape a mean hides (most stop out, a few pay for them).
     dist: { edges: DIST_EDGES, net: binOf(trades.map((t) => t.pnlPct)), gross: binOf(gross) },
+    // Each UTC day of launches on its own: whether a rule held day after day, or one good day carried it.
+    byDay: dayOf(trades),
     // The worst and best before costs too, so the range follows the costs switch.
     worstGrossPct: n ? gross[0]! : null,
     bestGrossPct: n ? gross[n - 1]! : null,
     // Every trade, oldest launch first, when asked for (the Lab's full list and CSV): at most LIST_MAX.
     ...(opts.list ? { list: [...trades].sort((a, b) => a.launchedAt - b.launchedAt).slice(-LIST_MAX) } : {}),
   };
+}
+
+/** Trades grouped by the UTC day of their launch: count, mean after and before costs. */
+function dayOf(trades: Array<{ launchedAt: number; pnlPct: number; grossPct: number }>) {
+  const m = new Map<string, { n: number; net: number; gross: number; won: number }>();
+  for (const t of trades) {
+    const d = new Date(t.launchedAt).toISOString().slice(0, 10);
+    const g = m.get(d) ?? { n: 0, net: 0, gross: 0, won: 0 };
+    g.n++;
+    g.net += t.pnlPct;
+    g.gross += t.grossPct;
+    if (t.pnlPct > 0) g.won++;
+    m.set(d, g);
+  }
+  return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, g]) => ({ day, trades: g.n, meanPct: Math.round((g.net / g.n) * 10) / 10, grossPct: Math.round((g.gross / g.n) * 10) / 10, winRate: Math.round((g.won / g.n) * 1000) / 10 }));
 }
 
 /** The most trades a full list returns: the newest launches when there are more. */

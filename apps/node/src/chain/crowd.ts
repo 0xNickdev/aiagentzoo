@@ -12,7 +12,9 @@ import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } f
  * Research (scripts/crowd): wallet records as of the start of the launch's day, outcomes from our own long memory,
  * trades replayed on CoinGecko minute candles (buy at minute six, the Lab's default exits, 1% fee each way, slippage).
  * Re-run on 3 Dec after stops began filling where the candle went (lab-api.ts fillBelow):
- *   30 Nov - 2 Dec: 31 trades, +11.7% net per trade, median +12.9%, 55% won (every launch traded the same: -12.1%)
+ *   30 Nov - 2 Dec, bought the minute it fires: 33 trades, +14.0% net, 61% won, both halves of the window positive
+ *   (+14.9% and +12.2%), every launch traded the same: -12%. A minute later (entry 6): 31 trades, +11.7%.
+ * Exit rules tuned on the first half did not hold on the second, so the Lab's default exits stay.
  * The first test (26 - 30 Nov, 179 trades, +9.3% net) booked stops at the stop price and its candles are gone, so it
  * is not counted any more.
  * Early buys by wallets with a profitable record predicted nothing (AUC ~0.5), so this is not copy trading.

@@ -12,7 +12,8 @@ CoinGecko minute candles.
 
 | Window | Trades | Net per trade | 90% interval | Won |
 |---|---|---|---|---|
-| 30 Nov - 2 Dec (Lab candles), re-run 3 Dec with honest stop fills | 31 | +11.7% | | 55% |
+| 30 Nov - 2 Dec (Lab candles), honest stop fills, bought the minute it fires | 33 | +14.0% | -2.6..+29.6 | 61% |
+| same, a minute later (entry 6) | 31 | +11.7% | | 55% |
 | same window, every launch traded the same way | 4,085 | -12.1% | | 14% |
 
 Until 3 Dec the replay booked a stop at the stop price; a pump.fun dump often jumps past it inside one candle, so stops
@@ -24,3 +25,8 @@ Thresholds were set before any trade was replayed. Shipped as `apps/node/src/cha
 
 Files: `smart.py` (features from a ledger export, paths point at a local scratch folder), `replay-picks.mjs`
 (per-group, per-day replay with capped means and a bootstrap interval on a local lab.db copy).
+
+
+3 Dec sweep (first half of the Lab window to choose, second half to check): odds bands, volume, money flow, verdict,
+momentum entries at 10-30 min, the shape of the first five candles and 336 exit rules. Only the crowd signal stayed
+positive in both halves (+14.9% / +12.2%); exit rules tuned on the first half failed on the second, so none shipped.
