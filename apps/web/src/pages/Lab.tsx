@@ -287,6 +287,40 @@ const VOLS = [
   { value: "300", label: "300" },
 ];
 
+/**
+ * The stop typed as a number: the draft is kept while typing ("2" on the way to "25" is not clamped to 10), applied
+ * as soon as it is a whole stop in range, and put back in range on Enter or leaving the field.
+ */
+function StopInput({ stop, onChange }: { stop: number; onChange: (v: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = (raw: string) => {
+    const v = Number(raw);
+    if (raw.trim() && Number.isFinite(v)) onChange(Math.min(0.9, Math.max(0.1, Math.round(v) / 100)));
+    setDraft(null);
+  };
+  return (
+    <label className="flex h-8 shrink-0 items-center rounded-[8px] border border-line-2 bg-night px-2 text-[12.5px] text-white focus-within:border-white/60">
+      <span className="text-dim">-</span>
+      <input
+        type="text"
+        inputMode="numeric"
+        aria-label={t("Stop loss in percent")}
+        value={draft ?? String(Math.round(stop * 100))}
+        onChange={(e) => {
+          const raw = e.target.value.replace(/[^0-9]/g, "").slice(0, 2);
+          setDraft(raw);
+          const v = Number(raw);
+          if (raw && v >= 10 && v <= 90) onChange(v / 100);
+        }}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && commit((e.target as HTMLInputElement).value)}
+        className="w-6 bg-transparent text-right tabular-nums outline-none"
+      />
+      <span className="text-dim">%</span>
+    </label>
+  );
+}
+
 /** A filter switch: a quiet bordered button that reads as on (white) or off. */
 function Toggle({ on, onChange, children }: { on: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
   return (
@@ -451,24 +485,7 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
             <Field k={t("Stop loss below entry")}>
               <div className="flex items-center gap-4">
                 <Slider className="flex-1" label={t("Stop loss")} value={stop} onChange={setStop} min={0.1} max={0.9} step={0.05} format={(v) => `-${Math.round(v * 100)}%`} marks={[0.2, 0.4, 0.6, 0.8]} />
-                <label className="flex h-8 shrink-0 items-center rounded-[8px] border border-line-2 bg-night px-2 text-[12.5px] text-white focus-within:border-white/60">
-                  <span className="text-dim">-</span>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={10}
-                    max={90}
-                    step={5}
-                    aria-label={t("Stop loss in percent")}
-                    value={Math.round(stop * 100)}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v)) setStop(Math.min(0.9, Math.max(0.1, Math.round(v) / 100)));
-                    }}
-                    className="w-9 bg-transparent text-right tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                  />
-                  <span className="text-dim">%</span>
-                </label>
+                <StopInput stop={stop} onChange={setStop} />
               </div>
               <span className="text-[11.5px] leading-[1.5] text-faint">{t("Sold where the candle went: a coin that gaps or dumps through the stop in one minute sells below it.")}</span>
             </Field>
