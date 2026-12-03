@@ -23,39 +23,30 @@
 
 </div>
 
-## Recognition
-
-<p align="center"><img src="apps/web/public/hackathon-winner.png" alt="Winner certificate, Encode Club x Solana Hackathon 2026" width="720" /></p>
-
-ZOOAI won **Best Consumer App on Solana** at the Encode Club x Solana Hackathon 2026 (12 October - 16 November 2026), one of the final 8.
-The prize is a place in the **Encode Club x Solana accelerator**. The day after the final we cut everything that was not the x-ray: what was built, what was cut and why is on the [roadmap](https://zooaiagency.com/roadmap), each line with its commit.
-
-## Official token
-
-**$ZOOAGENCY** is live and trading on Solana, launched via [ClawPump](https://clawpump.tech/tokens/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B).
-
-```
-2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B
-```
-
-[Solscan](https://solscan.io/token/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B) · [Buy on ClawPump](https://clawpump.tech/tokens/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B) · [DexScreener](https://dexscreener.com/solana/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B) · [what the token does](https://zooaiagency.com/token)
-
 ## ZOO Odds Lab: memecoin odds you can check
 
 **New since 1 Dec 2026, built for the CoinGecko Long Tail hackathon (Trading & Financial Markets track).** Live at [zooaiagency.com/lab](https://zooaiagency.com/lab). Market data provided by [CoinGecko](https://www.coingecko.com/en/api).
 
-At minute five the X-Ray puts odds on every pump.fun launch passing four market caps (about $6K, $22K, $51K and $102K). Anyone can publish odds; the Lab is how you check ours. It grades every one of those odds on **CoinGecko's onchain minute candles, not on our own stream**, so a gap or bug in our data cannot flatter our record, and it replays trading rules on the same candles with costs.
+Anyone can post a memecoin call. The Lab is how you check ours. At minute five the X-Ray puts odds on every pump.fun launch passing four market caps (about $6K, $22K, $51K and $102K). A day later the Lab grades every one of those odds on **CoinGecko's onchain minute candles, not on our own stream**, so a gap or bug in our data cannot flatter our record. Then it replays trading rules on the same candles, with fees, slippage and stops that fill where the candle really went.
 
-<p align="center"><img src=".github/assets/lab-finding.png" alt="The Odds Lab: its finding, and every graded launch drawn as one square ordered by our odds, lit when it passed the line" width="900" /></p>
+<p align="center"><img src=".github/assets/lab-finding.png" alt="The Odds Lab: every graded launch drawn as one square ordered by our odds, lit when it passed the line" width="900" /></p>
 
-- **Every launch in one picture.** Each graded launch is a square, ordered left to right by the odds we gave it at minute five and lit when it passed the line on CoinGecko's candles. The light gathers at the right edge: on 9,183 launches by 2 Dec, the top 5% by our odds passed about $22K 27 times as often as the rest. Hover a square for the coin, click it for its X-Ray.
-- **Screener.** Filter launches by what was known at minute five: our odds, the SOL traded so far, copy-farm tickers (one name launched 5+ times; $INFINITE was launched 130 times), devs who dumped most of their launches, our own verdict. See how the launches you kept passed each line against every launch. Default filters keep 118 launches; 36% of them passed $22K against 1.4% of all, 25x. Filters that do not help are shown as they are: leaving out our own "avoid" verdict makes the result worse.
-- **Trades on the kept launches, before and after costs.** Pick an entry minute, take-profit steps, a stop and a longest hold. Each trade buys at the entry candle's close and exits on later candles' highs and lows; switch between the price move alone and the result after a 1% fee each way and constant-product slippage against the pool's depth. Reaching a line is not the same as a trade that pays, and the page says so: from minute five most kept launches fall back before the target.
-- **Calibration per line.** Launches bucketed by what the odds said against how many passed, a reliability chart, the base rate and AUC per line (0.82 at $22K on 9,183 launches).
+**What the record says (30 Nov - 2 Dec, 29,362 launches graded, re-pull any figure from [`/v1/lab/screen`](https://north.zooaiagency.com/v1/lab/screen)):**
+
+| Rule, bought at minute five, after a 1% fee each way and slippage | Trades | Mean per trade | Won |
+|---|---:|---:|---:|
+| **Crowd signal** (who the first buyers are by their own record) | 33 | **+14.0%** | 61% |
+| Odds screen (our odds 5%+, 100 SOL traded, no serial dumpers or ticker copies) | 223 | -16.9% | 23% |
+| Every launch | 5,354 | -11.6% | 13% |
+
+- **The crowd signal is the one rule that held.** At minute five, three or more of a coin's early buyers (0.1 SOL+) are wallets that have sold 10+ coins in our ledger and usually lose: active retail money, not snipers and farm wallets. Of 35 such launches, 80% passed $22K against 1.6% of all launches; traded from the minute it fired, both halves of the record were positive (+14.9% and +12.2%), and +12.2% without the best trade. 33 trades is a small sample and the page says so (90% interval about -3% to +30%). It runs live: [the radar](https://zooaiagency.com/radar) and the Telegram bot push it to holders.
+- **Ranking is not a trade, and the Lab shows both.** Launches our odds put in the top 5% passed $22K 20 times as often as the rest (16.3% against 0.8%, AUC 0.77). The trades on them still lose after costs: from minute five most fall back before the target. A 3 Dec sweep of odds bands, volume, entry minutes 10-30, candle shapes and 336 exit rules found nothing else that held on the second half of the record, so none of it shipped ([`scripts/crowd`](scripts/crowd)).
+- **Stops fill where the candle went.** A stop sells at the candle's open on a gap, at its close when one candle dumps through, and at the stop only on a wick ([`fillBelow`](apps/node/src/chain/lab-api.ts)). A holder caught that the old fill at the stop's own price turned a -10% stop into +57.8%; the honest figure is +9.7%, and every number on the page and here was re-run.
+- **Every trade on the record.** Each result comes with every trade by how it ended (a histogram from -100% to +200%), the result of each launch day on its own, the full trade list and a CSV, and a rule pinned to compare against. Settings live in the address, so a link is the exact rule.
 - **Dead coins count.** A coin CoinGecko has no pool for is kept and counted as a failure, never dropped. Launches with fewer than ten buyers at minute five are sampled one in ten and weigh ten, so the totals stand for every launch.
-- **Where it was wrong.** The coins the odds liked most that never passed and the ones they doubted most that passed anyway, copies of one ticker grouped with their count.
+- **Where it was wrong.** The coins the odds liked most that never passed and the ones they doubted most that passed anyway, copies of one ticker grouped with their count ($INFINITE was launched 130 times).
 
-<p align="center"><img src=".github/assets/lab-screener.png" alt="The screener: filters at minute five, how the kept launches passed each line against every launch, and their trades before or after costs" width="900" /></p>
+<p align="center"><img src=".github/assets/lab-screener.png" alt="The screener: the crowd signal or the odds screen, and its trades after costs with every trade drawn by result" width="900" /></p>
 
 <p align="center"><img src=".github/assets/lab-field.gif" alt="The field re-sorting as the market cap line changes" width="720" />&nbsp;<img src=".github/assets/lab-calibration.png" alt="Reliability chart: what our odds said against how many passed on CoinGecko candles" width="420" /></p>
 
@@ -87,12 +78,21 @@ Calls are paced at 240 a minute, under the Analyst plan's 500. The key (`COINGEC
 | [`e1e6d7b`](https://github.com/0xNickdev/aiagentzoo/commit/e1e6d7b) | paced reads under the API budget |
 | [`9255c6e`](https://github.com/0xNickdev/aiagentzoo/commit/9255c6e) | second page of candles for busy coins, honest misses per line |
 | [`04be40e`](https://github.com/0xNickdev/aiagentzoo/commit/04be40e) | the `/lab` page: calibration chart, misses, strategy replay |
-| [`89cf080`](https://github.com/0xNickdev/aiagentzoo/commit/89cf080) | the finding headline and the field of every launch (`/v1/lab/field`) |
+| [`89cf080`](https://github.com/0xNickdev/aiagentzoo/commit/89cf080) | the field of every launch (`/v1/lab/field`) |
 | [`8a5df13`](https://github.com/0xNickdev/aiagentzoo/commit/8a5df13) | the screener over minute-five facts, trades before and after costs (`/v1/lab/screen`) |
 | [`eba9db9`](https://github.com/0xNickdev/aiagentzoo/commit/eba9db9) | `npm run lab:verify`: re-read a random sample with your own key (`/v1/lab/sample`) |
 | [`1fd5f35`](https://github.com/0xNickdev/aiagentzoo/commit/1fd5f35) | the pre-trade MCP server for trading bots |
+| [`f2ef593`](https://github.com/0xNickdev/aiagentzoo/commit/f2ef593) | odds recalibrated with minute-five volume, fitted on launches graded on CoinGecko candles |
+| [`55cb7d3`](https://github.com/0xNickdev/aiagentzoo/commit/55cb7d3) | timeouts sell at the hold's close, an optional trailing stop |
+| [`075dbce`](https://github.com/0xNickdev/aiagentzoo/commit/075dbce) | the crowd signal: who the first buyers are by their own record |
+| [`6c075cf`](https://github.com/0xNickdev/aiagentzoo/commit/6c075cf) | stops fill where the candle went, not at the stop's price |
+| [`3c4386e`](https://github.com/0xNickdev/aiagentzoo/commit/3c4386e) | every trade bucketed by result, worst and best before costs |
+| [`ffdc880`](https://github.com/0xNickdev/aiagentzoo/commit/ffdc880) | the page redesigned: every miss on the record, the result after costs first |
+| [`b9990d4`](https://github.com/0xNickdev/aiagentzoo/commit/b9990d4) | every trade as a list or CSV, a rule pinned to compare, the Lab in Chinese |
+| [`e89e340`](https://github.com/0xNickdev/aiagentzoo/commit/e89e340) | each launch day's result on its own; the crowd preset buys the minute it fires |
+| [`101e922`](https://github.com/0xNickdev/aiagentzoo/commit/101e922) | crowd signals pushed to holders in Telegram |
 
-Everything above the line in this README existed before 1 Dec; the Lab reuses the X-Ray's odds and the stream, and adds the grading, the backtests and the page.
+The X-Ray, the stream, the bot and everything below [Recognition](#recognition) existed before 1 Dec. The Lab reuses the X-Ray's odds and the stream, and adds the grading on CoinGecko candles, the backtests, the crowd signal and the page.
 
 ### Check our numbers with your own key (two minutes)
 
@@ -112,9 +112,27 @@ Follow [Run it locally](#run-it-locally) with `COINGECKO_API_KEY` set for the no
 ```bash
 curl localhost:8781/v1/lab/calibration
 curl "localhost:8781/v1/lab/backtest?rung=1&minP=0.1&entry=5&tp=1.5:0.5,2:0.5&stop=0.4&hold=360&size=0.5&fee=1"
+curl "localhost:8781/v1/lab/screen?rung=1&crowd=1&entry=5&tp=1.5:0.5,2:0.5&stop=0.4&hold=360&trail=0.15&size=0.5&fee=1"   # the crowd signal
 ```
 
 or open `http://localhost:5173/lab`. The same endpoints are public on our node: [calibration](https://north.zooaiagency.com/v1/lab/calibration), [backtest](https://north.zooaiagency.com/v1/lab/backtest). Tests: `npm test -w @aiagentzoo/node` (`test/lab.test.ts`).
+
+## Recognition
+
+<p align="center"><img src="apps/web/public/hackathon-winner.png" alt="Winner certificate, Encode Club x Solana Hackathon 2026" width="720" /></p>
+
+ZOOAI won **Best Consumer App on Solana** at the Encode Club x Solana Hackathon 2026 (12 October - 16 November 2026), one of the final 8.
+The prize is a place in the **Encode Club x Solana accelerator**. The day after the final we cut everything that was not the x-ray: what was built, what was cut and why is on the [roadmap](https://zooaiagency.com/roadmap), each line with its commit.
+
+## Official token
+
+**$ZOOAGENCY** is live and trading on Solana, launched via [ClawPump](https://clawpump.tech/tokens/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B).
+
+```
+2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B
+```
+
+[Solscan](https://solscan.io/token/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B) · [Buy on ClawPump](https://clawpump.tech/tokens/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B) · [DexScreener](https://dexscreener.com/solana/2dZn4npTgAexBYquT3UqQXGiBdZf4F9tDTw419jEoS6B) · [what the token does](https://zooaiagency.com/token)
 
 ## What it is
 
