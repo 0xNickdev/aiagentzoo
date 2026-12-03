@@ -71,6 +71,23 @@ test("prune drops pairs past 90 days, two-day-old dust and rows over the cap", a
   assert.equal(db.prepare("SELECT count(*) AS n FROM wallet_pnl WHERE mint = 'keep2'").get()!.n, 0);
 });
 
+test("dust goes an hour of last_ts at a time, from the oldest row, and the next pass starts where this one stopped", async () => {
+  const db = new DatabaseSync(":memory:");
+  const l = new WalletLedger(db);
+  const now = Date.now();
+  for (let h = 0; h < 30; h++) l.fill("a", `d${h}`, 0.01, true, now - 3 * DAY - h * 3_600_000);
+  for (let h = 0; h < 30; h++) l.fill("b", `k${h}`, 1, true, now - 3 * DAY - h * 3_600_000);
+  l.flush();
+  let statements = 0;
+  const p = await l.prune(now, undefined, { chunk: 4, pause: async () => void statements++ });
+  assert.equal(p.dust, 30);
+  assert.equal(l.rows(), 30);
+  assert.ok(statements >= 24, "one window per hour, each its own statement");
+  l.fill("a", "late", 0.01, true, now - 2 * DAY - 60_000);
+  l.flush();
+  assert.equal((await l.prune(now + 120_000)).dust, 1, "a pair that turned two days old since the last pass");
+});
+
 test("the hot path stays cheap and the pending map is capped", () => {
   const db = new DatabaseSync(":memory:");
   const l = new WalletLedger(db);

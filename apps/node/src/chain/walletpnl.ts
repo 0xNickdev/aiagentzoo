@@ -93,6 +93,8 @@ export interface PnlRows {
   nums: Float64Array;
 }
 
+const DUST_WINDOW_MS = 3_600_000;
+const DUST_OVERLAP_MS = 24 * 3_600_000;
 const r4 = (n: number) => Math.round(n * 10_000) / 10_000;
 
 export class WalletLedger {
@@ -102,6 +104,8 @@ export class WalletLedger {
   private readonly s: Record<string, StatementSync> = {};
   /** Fills seen, pairs flushed, pairs left out when the pending map was full; read for the resource numbers. */
   readonly stats = { fills: 0, flushed: 0, dropped: 0, flushMsMax: 0 };
+  /** Dust is cleared up to here already (last_ts, ms); a restart walks from the oldest row again. */
+  private dustDone: number | null = null;
 
   constructor(db: DatabaseSync | null) {
     this.db = db;
@@ -132,7 +136,12 @@ export class WalletLedger {
         FROM wallet_pnl WHERE wallet > ? GROUP BY wallet ORDER BY wallet LIMIT ?`),
       // Deletes go a few thousand rows at a time so no one statement holds the write lock for long.
       old: db.prepare("DELETE FROM wallet_pnl WHERE (wallet, mint) IN (SELECT wallet, mint FROM wallet_pnl WHERE last_ts < ? LIMIT ?)"),
-      dust: db.prepare("DELETE FROM wallet_pnl WHERE (wallet, mint) IN (SELECT wallet, mint FROM wallet_pnl WHERE last_ts < ? AND sol_in + sol_out < ? LIMIT ?)"),
+      // Dust goes one hour of last_ts at a time: a cut-only filter rescanned every old non-dust row per chunk (6M rows,
+      // a minute under the write lock on 3 Dec), which starved the main thread's writes until it fell over.
+      dust: db.prepare(
+        "DELETE FROM wallet_pnl WHERE (wallet, mint) IN (SELECT wallet, mint FROM wallet_pnl WHERE last_ts >= ? AND last_ts < ? AND sol_in + sol_out < ? LIMIT ?)",
+      ),
+      first: db.prepare("SELECT min(last_ts) AS t FROM wallet_pnl"),
       cap: db.prepare("DELETE FROM wallet_pnl WHERE (wallet, mint) IN (SELECT wallet, mint FROM wallet_pnl WHERE last_ts <= ? LIMIT ?)"),
       count: db.prepare("SELECT count(*) AS n FROM wallet_pnl"),
     };
@@ -228,7 +237,17 @@ export class WalletLedger {
       return n;
     };
     const old = await drain(this.s.old!, Infinity, now - PNL.keepMs);
-    const dust = await drain(this.s.dust!, Infinity, now - PNL.dustAfterMs, PNL.dustSol);
+    const dustCut = now - PNL.dustAfterMs;
+    let dust = 0;
+    // A day of overlap: pairs written late with an older last_ts are still caught.
+    let from = this.dustDone != null ? this.dustDone - DUST_OVERLAP_MS : ((this.s.first!.get() as { t: number | null }).t ?? dustCut);
+    while (from < dustCut) {
+      const to = Math.min(from + DUST_WINDOW_MS, dustCut);
+      dust += await drain(this.s.dust!, Infinity, from, to, PNL.dustSol);
+      from = to;
+      this.dustDone = to;
+      await pause();
+    }
     let capped = 0;
     const over = this.rows() - maxRows;
     if (over > 0) {

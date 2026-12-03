@@ -349,7 +349,12 @@ export class SocialsRegistry {
       if (!mints.size) this.byKey.delete(key);
     }
     if (this.db) {
-      this.db.prune.run(now - SOCIALS_KEEP_MS);
+      // Runs on a timer: a busy history.db must not take the node down, the next hour tries again.
+      try {
+        this.db.prune.run(now - SOCIALS_KEEP_MS);
+      } catch (error) {
+        console.error(`[socials] not pruned: ${(error as Error).message}`);
+      }
     }
   }
 
