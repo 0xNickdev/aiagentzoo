@@ -235,7 +235,7 @@ function MissRow({ m }: { m: Miss }) {
     <a href={`/xray?mint=${m.mint}`} className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 border-b border-line py-2 text-[12.5px] last:border-0 hover:bg-night-raised/40 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="max-w-full truncate font-medium text-white">${sym(m)}</span>
-        {(m.launches ?? 1) > 1 && <span className="shrink-0 rounded-[4px] border border-line-2 px-[5px] text-[10.5px] leading-4 text-dim tabular-nums">{t("{n} launches", { n: m.launches ?? 1 })}</span>}
+        {(m.launches ?? 1) > 1 && <span className="shrink-0 rounded-[4px] border border-line-2 px-[5px] text-[11px] leading-4 text-dim tabular-nums">{t("{n} launches", { n: m.launches ?? 1 })}</span>}
         <span className="shrink-0 text-faint tabular-nums">{day(m.at)}</span>
       </span>
       <span className="text-right text-fg-2 tabular-nums">{t("odds {p}", { p: odds(m.p) })}</span>
@@ -695,7 +695,7 @@ export default function Lab() {
           )}
 
 
-          <Panel title={t("How the lab works")} className="lg:col-span-12" bodyClass="grid gap-x-8 gap-y-3 p-4 text-[12.5px] leading-[1.6] text-fg-2 md:grid-cols-2 [&>*]:min-w-0">
+          <Panel title={t("How the lab works")} className="lg:col-span-12" bodyClass="grid gap-x-8 gap-y-3 p-4 text-[12.5px] leading-[1.6] text-fg-2 md:grid-cols-2 xl:grid-cols-3 [&>*]:min-w-0">
             <p>{t("Our stream reads every launch and trade on pump.fun, PumpSwap, Raydium LaunchLab, Meteora and Raydium. The odds cover pump.fun launches, the models were fitted on its bonding curve: at minute five each one gets a chance to pass four market caps, stored the moment it is made and never changed.")}</p>
             <p>{t("A day after launch the lab asks CoinGecko's onchain API for the coin's pools and its minute candles across the first 24 hours, bonding curve and graduated pool together. The peak after minute five decides whether each line was passed.")}</p>
             <p>{t("A coin CoinGecko has no pool for is kept and counted as a failure, so dead coins weigh on the record instead of falling out of it. Launches with fewer than ten buyers at minute five are sampled one in ten and weigh ten.")}</p>
