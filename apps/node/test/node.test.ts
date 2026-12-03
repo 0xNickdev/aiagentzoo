@@ -227,7 +227,9 @@ test("guardians manage a watchlist and the raven hands it to the hedgehog", asyn
     assert.deepEqual((await (await post({ guardian: w.session(), mint: MINT_A })).json()).mints, [MINT_A]);
     await post({ guardian: w.session(), mint: MINT_B });
     assert.equal((await post({ guardian: w.session(), mint: "So11111111111111111111111111111111111111112" })).status, 409);
-    assert.deepEqual((await (await fetch(`${base}/v1/watchlist/${w.address}`)).json()).mints, [MINT_A, MINT_B]);
+    assert.equal((await fetch(`${base}/v1/watchlist/${w.address}`)).status, 403, "not without the owner's session");
+    assert.equal((await fetch(`${base}/v1/watchlist/${w.address}`, { headers: { "x-guardian": JSON.stringify(wallet().session()) } })).status, 403, "not with someone else's");
+    assert.deepEqual((await (await fetch(`${base}/v1/watchlist/${w.address}`, { headers: { "x-guardian": JSON.stringify(w.session()) } })).json()).mints, [MINT_A, MINT_B]);
     assert.deepEqual((await (await post({ guardian: w.session(), mint: MINT_B, action: "remove" })).json()).mints, [MINT_A]);
 
     await enclosure.wake("raven");

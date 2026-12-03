@@ -17,6 +17,15 @@ export async function agentRoutes(ctx: RouteContext, req: IncomingMessage, res: 
   const watchOf = /^\/v1\/watchlist\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(path);
   if (req.method === "GET" && watchOf) {
     if (!watchlist) return json(res, 404, { error: "no watchlist on this node" });
+    // Only the owner reads their list: the guardian session (JSON) in the x-guardian header, signed by that wallet.
+    let session: GuardianSession | null = null;
+    try {
+      session = JSON.parse(String(req.headers["x-guardian"] ?? "null")) as GuardianSession | null;
+    } catch {
+      session = null;
+    }
+    const who = session ? verifyGuardian(session) : null;
+    if (!who?.ok || who.address !== watchOf[1]) return json(res, 403, { error: "a watchlist is read by its owner: send your guardian session in the x-guardian header" });
     return json(res, 200, { owner: watchOf[1], mints: (await enclosure.store.get<string[]>(`${WATCH_PREFIX}${watchOf[1]}`)) ?? [] });
   }
   if (req.method === "POST" && path === "/v1/watchlist") {

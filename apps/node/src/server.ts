@@ -74,7 +74,7 @@ export function createNodeServer(options: ServerOptions) {
   const heavyGate = new RateGate(120);
   const server = createServer(async (req, res) => {
     res.setHeader("access-control-allow-origin", corsOrigin);
-    res.setHeader("access-control-allow-headers", "content-type, authorization, solana-client, payment-signature");
+    res.setHeader("access-control-allow-headers", "content-type, authorization, solana-client, payment-signature, x-guardian");
     res.setHeader("access-control-expose-headers", "payment-required, payment-response, x-report-sha256, x402-charged");
     res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
     if (req.method === "OPTIONS") return end(res, 204);

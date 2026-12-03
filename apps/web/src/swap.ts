@@ -5,6 +5,7 @@
  */
 
 import { walletProvider } from "./zoo";
+import { foreignInstruction } from "./swap-guard";
 
 export const SOL_MINT = "So11111111111111111111111111111111111111112";
 /** Rent-exempt minimum of a plain system account (0 bytes of data). */
@@ -131,6 +132,10 @@ export async function swap(q: Quote, owner: string): Promise<SwapResult> {
     ...(ixs.cleanupInstruction ? [toIx(ixs.cleanupInstruction)] : []),
     ...(ixs.otherInstructions ?? []).map(toIx),
   ];
+  // What Jupiter sent is checked before the wallet sees it: known programs only, and SOL leaves the wallet only for
+  // its own wrapped-SOL account (or as our fee, added above). A tampered answer cannot add a drain.
+  const bad = foreignInstruction([...ixs.computeBudgetInstructions, ...ixs.setupInstructions, ixs.swapInstruction, ...(ixs.cleanupInstruction ? [ixs.cleanupInstruction] : []), ...(ixs.otherInstructions ?? [])], owner, (seeds, program) => PublicKey.findProgramAddressSync(seeds, new PublicKey(program))[0].toBase58(), (a) => new PublicKey(a).toBytes());
+  if (bad) throw new Error(`the trade was refused before signing: ${bad}`);
   const tables = (
     await Promise.all(ixs.addressLookupTableAddresses.map(async (a) => (await c.getAddressLookupTable(new PublicKey(a))).value))
   ).filter((t): t is NonNullable<typeof t> => t !== null);
