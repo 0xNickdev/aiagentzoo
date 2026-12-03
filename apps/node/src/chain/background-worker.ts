@@ -9,6 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parentPort, workerData } from "node:worker_threads";
 import { RecordBuilder } from "./radar-record.ts";
 import { QualityReader } from "./wallet-quality.ts";
+import { CrowdBook } from "./crowd.ts";
 import { CohortReader } from "./sniper-cohort.ts";
 import { type BuyerRow, ensureBuyers, pruneBuyers, writeBuyers } from "./radar-buyers.ts";
 import { ensureTrades, pruneTrades, type TradeRow, writeTrades } from "./radar-trades.ts";
@@ -133,8 +134,14 @@ async function score(): Promise<void> {
   scoring = true;
   try {
     const p = await ledger.prune(Date.now(), undefined, { chunk: HISTORY_ROWS, pause: historyGap });
-    const list = await ledger.score(Date.now(), { isOperator: (w) => graph?.idOf(w) != null, clustersOf });
+    const counts: Array<{ wallet: string; sold: number; wins: number }> = [];
+    const list = await ledger.score(Date.now(), { isOperator: (w) => graph?.idOf(w) != null, clustersOf }, o.crowdFile ? { book: (wallet, sold, wins) => counts.push({ wallet, sold, wins }) } : {});
     smart.set(list);
+    if (o.crowdFile) {
+      const book = CrowdBook.fromCounts(counts);
+      CrowdBook.write(o.crowdFile, book);
+      log(`crowd book: ${book.losers.length + book.others.length} experienced wallets, ${book.losers.length} usually lose`);
+    }
     post({ t: "smart", wallets: list.wallets.length });
     const s = ledger.stats;
     log(`smart wallets: ${list.wallets.length} of ${list.scanned} wallets (${ledger.rows()} rows; pruned ${p.old} old, ${p.dust} dust, ${p.capped} over the cap; ${s.flushed} pairs written, slowest write ${s.flushMsMax} ms)`);

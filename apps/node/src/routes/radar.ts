@@ -3,6 +3,7 @@ import { type GuardianSession, verifyGuardian } from "../guardian.ts";
 import { HOLDER_MIN, TOKEN_MINT } from "../holders.ts";
 import { CONFIRM_DEV_SOLD, CONFIRM_UP, curveCap, FROZEN, PUBLIC_DELAY_MS, type Signal } from "../chain/radar.ts";
 import { tape } from "../chain/pump.ts";
+import { CROWD, type CrowdBook, type CrowdSignals } from "../chain/crowd.ts";
 import { solUsd } from "../chain/price.ts";
 import { HOOK_EVENTS, type HookEvent, type Webhooks } from "../webhooks.ts";
 import { clampInt, clientIp, fromPeer, json, readJson } from "./http.ts";
@@ -47,6 +48,10 @@ function guardianHeader(req: IncomingMessage): GuardianSession | undefined {
  * what came of it. `delay` (minutes) asks for an older cut; it can only add to the public hour, never take from it.
  */
 let hooks: Webhooks | null = null;
+let crowd: { signals: CrowdSignals; book: CrowdBook | null } | null = null;
+export const setCrowd = (signals: CrowdSignals, book: CrowdBook | null) => {
+  crowd = { signals, book };
+};
 export const setWebhooks = (h: Webhooks | null) => {
   hooks = h;
 };
@@ -90,6 +95,39 @@ export async function radarRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     if (!record) return json(res, 503, { error: "the record is still being built, try again in a minute" });
     res.setHeader("cache-control", "public, max-age=300");
     return json(res, 200, { ...record, solUsd: solUsd() });
+  }
+  // The crowd signal (crowd.ts): live for holders and sibling nodes, an hour late for everyone else, like the radar.
+  if (path === "/v1/radar/crowd" && (req.method === "GET" || req.method === "POST")) {
+    if (!crowd) return json(res, 404, { error: "the crowd signal runs on the north node" });
+    const peer = fromPeer(req);
+    const wait = peer ? 0 : ctx.checkGate.take(clientIp(req));
+    if (wait > 0) return json(res, 429, { error: "slow down", retryAfterMs: wait });
+    const body = req.method === "POST" ? ((await readJson(req).catch(() => null)) as { guardian?: GuardianSession } | null) : null;
+    const who = await access(req, body?.guardian ?? guardianHeader(req), (w) => ctx.holding.holds(w));
+    const now = Date.now();
+    const delay = who.ok ? 0 : PUBLIC_DELAY_MS;
+    const limit = clampInt(url.searchParams.get("limit"), 200, 1, 2000);
+    const out = {
+      access: who.ok ? "live" : "delayed",
+      delayMin: Math.round(delay / 60_000),
+      rule: {
+        early: `first buy within ${CROWD.earlyMs / 60_000} minutes, ${CROWD.minBuySol} SOL or more`,
+        experienced: `${CROWD.minSold}+ coins sold in our wallet ledger`,
+        loses: `under ${CROWD.loserWinRate * 100}% of sold coins above cost`,
+        fires: `curve cap ${CROWD.minCapSol}+ SOL at minute five, ${CROWD.minExperienced}+ experienced early buyers, ${CROWD.minLoserShare * 100}%+ of them usually lose`,
+      },
+      book: { wallets: crowd.book?.size ?? 0, builtAt: crowd.book?.at ?? null },
+      stats: crowd.signals.stats(now),
+      solUsd: solUsd(),
+      signals: crowd.signals.signals(now, delay).slice(0, limit).map((s) => {
+        const f = tape.facts(s.mint);
+        const cap = f ? (f.graduated ? tape.capNow(s.mint) : curveCap(f.curveSol)) : null;
+        const capNow = cap == null ? null : Math.round(cap * 10) / 10;
+        return { ...s, capNow, xNow: capNow == null ? null : Math.round((capNow / Math.max(s.capAtSignal, 1e-9)) * 100) / 100 };
+      }),
+    };
+    res.setHeader("cache-control", "no-store");
+    return json(res, who.ok ? 200 : 403, who.ok ? out : { error: who.state === "sign-in" ? "live signals are for holders: sign in with your wallet" : `live signals are for holders of ${HOLDER_MIN.toLocaleString("en-US")} $ZOOAGENCY`, state: who.state, min: HOLDER_MIN, mint: TOKEN_MINT, ...out });
   }
   if (path !== "/v1/radar" || (req.method !== "GET" && req.method !== "POST")) return false;
   const radar = ctx.radar;

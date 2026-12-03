@@ -8,6 +8,7 @@ import { nodeOf, shortAddress, useGuardian } from "../zoo";
 import RadarDisc from "./RadarDisc";
 import RadarSoon from "./RadarSoon";
 import RadarWebhooks from "./RadarWebhooks";
+import CrowdSignals from "./CrowdSignals";
 import { ConfirmedRecord, TrackRecord, useRadarRecord } from "./TrackRecord";
 import { radarOpen } from "../radarRelease";
 import { Btn, Page, Panel } from "./site/Panel";
@@ -436,6 +437,7 @@ export function RadarLive() {
           )}
         </Panel>
 
+        <CrowdSignals north={NORTH} guardian={session ? { publicKey: session.publicKey, message: session.message, signature: session.signature } : null} />
         <TrackRecord rec={record} />
         {holder && session && <RadarWebhooks north={NORTH} guardian={{ publicKey: session.publicKey, message: session.message, signature: session.signature }} />}
       </div>

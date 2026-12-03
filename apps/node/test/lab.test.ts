@@ -85,6 +85,13 @@ test("lab: the screener keeps launches by odds, volume, verdict, dev and ticker,
   assert.ok(tight.replay.beforeCosts!.meanPct > tight.replay.meanPct, "costs come off");
   assert.equal(screen(lab, { rung: 1, minP: 0, minVolSol: 0, notAvoid: false, noSerial: false, noClones: true }, s).kept, 2);
   assert.equal(screen(lab, { rung: 1, minP: 0, minVolSol: 0, notAvoid: false, noSerial: true, noClones: false }, s).kept, 6);
+  // The crowd filter keeps only launches the crowd signal fired on; a read that did not fire is kept out too.
+  lab.crowd("good", { early: 90, experienced: 80, losers: 70 }, true);
+  lab.crowd(all.kept > 1 ? (lab.db.prepare("SELECT mint FROM lab_coins WHERE mint != 'good' LIMIT 1").get() as { mint: string }).mint : "x", { early: 9, experienced: 4, losers: 1 }, false);
+  const crowd = screen(lab, { rung: 1, minP: 0, minVolSol: 0, notAvoid: false, noSerial: false, noClones: false, crowd: true }, s);
+  assert.equal(crowd.kept, 1);
+  assert.equal(crowd.withCrowd, 2);
+  assert.equal(crowd.replay.trades, 1);
 });
 
 test("lab: a timeout sells at the close when the hold ends, and a trailing stop sells under the highest high", () => {

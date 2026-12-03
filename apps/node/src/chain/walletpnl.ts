@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
+import { CROWD } from "./crowd.ts";
 
 /**
  * Per-wallet SOL ledger and the smart wallets read from it.
@@ -126,7 +127,8 @@ export class WalletLedger {
         sum(sol_out > 0) AS sold, sum(sol_out > sol_in) AS wins, max(last_ts) AS last,
         sum(CASE WHEN sol_out > 0 AND sol_in > 0 THEN min(${PNL.rMax}, (sol_out - sol_in) / sol_in) ELSE 0 END) AS rs,
         sum(CASE WHEN sol_out > 0 AND sol_in > 0 THEN pow(min(${PNL.rMax}, (sol_out - sol_in) / sol_in), 2) ELSE 0 END) AS rs2,
-        sum(sol_out > 0 AND sol_in > 0) AS rn
+        sum(sol_out > 0 AND sol_in > 0) AS rn,
+        sum(sol_out > 0 AND sol_in >= ${CROWD.inSol}) AS xs, sum(sol_out > sol_in AND sol_in >= ${CROWD.inSol}) AS xw
         FROM wallet_pnl WHERE wallet > ? GROUP BY wallet ORDER BY wallet LIMIT ?`),
       // Deletes go a few thousand rows at a time so no one statement holds the write lock for long.
       old: db.prepare("DELETE FROM wallet_pnl WHERE (wallet, mint) IN (SELECT wallet, mint FROM wallet_pnl WHERE last_ts < ? LIMIT ?)"),
@@ -244,7 +246,7 @@ export class WalletLedger {
    * Scores every wallet in chunks (a pause between chunks) and returns the top list: operators out, one wallet per
    * cluster (the best one; the others counted as linked).
    */
-  async score(now = Date.now(), deps: SmartDeps = {}, opts: { top?: number; minSold?: number } = {}): Promise<SmartList> {
+  async score(now = Date.now(), deps: SmartDeps = {}, opts: { top?: number; minSold?: number; book?: (wallet: string, sold: number, wins: number) => void } = {}): Promise<SmartList> {
     const minSold = opts.minSold ?? PNL.minSold;
     const top = opts.top ?? PNL.top;
     const keep: SmartWallet[] = [];
@@ -252,11 +254,13 @@ export class WalletLedger {
     let scanned = 0;
     let noisy = 0;
     for (;;) {
-      const rows = this.s.group!.all(now, PNL.halfLifeMs, after, PNL.chunk) as Array<{ wallet: string; sin: number; pnl: number; score: number; sold: number; wins: number; last: number; rs: number; rs2: number; rn: number }>;
+      const rows = this.s.group!.all(now, PNL.halfLifeMs, after, PNL.chunk) as Array<{ wallet: string; sin: number; pnl: number; score: number; sold: number; wins: number; last: number; rs: number; rs2: number; rn: number; xs: number; xw: number }>;
       if (!rows.length) break;
       after = rows[rows.length - 1]!.wallet;
       scanned += rows.length;
       for (const r of rows) {
+        // The crowd signal's wallet book (crowd.ts) comes from the same pass.
+        if (opts.book && Number(r.xs) >= CROWD.minSold) opts.book(r.wallet, Number(r.xs), Number(r.xw));
         if (Number(r.sold) < minSold || !(r.score > 0)) continue;
         const q = steadiness(Number(r.rs), Number(r.rs2), Number(r.rn));
         if (!q || q.t < PNL.tMin || q.sd >= PNL.sdMax) {

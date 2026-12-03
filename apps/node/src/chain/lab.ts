@@ -68,6 +68,13 @@ const SCHEMA = `
     buyers INTEGER,
     serial INTEGER NOT NULL DEFAULT 0
   ) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS lab_crowd (
+    mint TEXT PRIMARY KEY,
+    early INTEGER NOT NULL,
+    experienced INTEGER NOT NULL,
+    losers INTEGER NOT NULL,
+    fired INTEGER NOT NULL
+  ) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS lab_candles (
     mint TEXT NOT NULL,
     t INTEGER NOT NULL,
@@ -205,6 +212,11 @@ export class Lab {
   }
 
   /** Fills lab_marks from the marks file once, for launches marked before the screener existed. */
+  /** The crowd read at minute five (crowd.ts), for the screener's crowd filter. */
+  crowd(mint: string, c: { early: number; experienced: number; losers: number }, fired: boolean): void {
+    this.db.prepare("INSERT OR REPLACE INTO lab_crowd (mint, early, experienced, losers, fired) VALUES (?, ?, ?, ?, ?)").run(mint, c.early, c.experienced, c.losers, fired ? 1 : 0);
+  }
+
   async backfillMarks(path: string, since: number): Promise<number> {
     if (!existsSync(path) || (this.db.prepare("SELECT count(*) AS n FROM lab_marks").get() as { n: number }).n > 0) return 0;
     let n = 0;

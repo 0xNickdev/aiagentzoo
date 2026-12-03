@@ -5,7 +5,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 /**
  * Radar webhooks: a holder registers an https URL and every radar signal is POSTed to it the moment it fires (the
- * minute-five candidate and the minute-20 confirmation), signed so the receiver can trust it.
+ * minute-five candidate, the minute-20 confirmation and the minute-five crowd signal), signed so the receiver can trust it.
  *
  * Signing (Stripe style): header `x-zoo-signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`.
  * The secret is shown once, at registration. Receivers should reject a t older than five minutes.
@@ -16,8 +16,8 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
  * receiving.
  */
 
-export type HookEvent = "radar.candidate" | "radar.confirmed";
-export const HOOK_EVENTS: HookEvent[] = ["radar.candidate", "radar.confirmed"];
+export type HookEvent = "radar.candidate" | "radar.confirmed" | "radar.crowd";
+export const HOOK_EVENTS: HookEvent[] = ["radar.candidate", "radar.confirmed", "radar.crowd"];
 const MAX_PER_WALLET = 2;
 const FAIL_LIMIT = 20;
 const HOLD_RECHECK_MS = 6 * 3_600_000;
@@ -98,6 +98,8 @@ export class Webhooks {
     if (file) {
       try {
         this.hooks = JSON.parse(readFileSync(file, "utf8")) as Hook[];
+        // Hooks made before the crowd event (3 Dec) took every event there was: they get the new one too.
+        for (const h of this.hooks) if (h.events.length === 2 && h.events.includes("radar.candidate") && h.events.includes("radar.confirmed")) h.events.push("radar.crowd");
       } catch {
         this.hooks = [];
       }
@@ -211,6 +213,21 @@ export function signalPayload(s: { mint: string; symbol: string; stage?: string;
     tier: s.tier ?? null,
     reasons: s.reasons ?? [],
     label: s.organic ? { tag: s.organic.tag, lines: s.organic.lines.slice(0, 4) } : null,
+    xray: `https://zooaiagency.com/xray?mint=${s.mint}`,
+    note: "A signal is a watchlist entry, not advice to buy: most launches fall.",
+  };
+}
+
+/** What a receiver gets for a crowd signal (crowd.ts). */
+export function crowdPayload(s: { mint: string; symbol: string; capAtSignal: number; crowd: { early: number; experienced: number; losers: number } }, solUsd: number | null) {
+  return {
+    mint: s.mint,
+    symbol: s.symbol,
+    stage: "crowd",
+    capSol: s.capAtSignal,
+    capUsd: solUsd ? Math.round(s.capAtSignal * solUsd) : null,
+    crowd: s.crowd,
+    reasons: [`${s.crowd.losers} of ${s.crowd.experienced} seasoned early buyers are active retail traders, not farm wallets`],
     xray: `https://zooaiagency.com/xray?mint=${s.mint}`,
     note: "A signal is a watchlist entry, not advice to buy: most launches fall.",
   };

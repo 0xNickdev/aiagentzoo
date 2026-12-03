@@ -233,7 +233,7 @@ function MissRow({ m }: { m: Miss }) {
   );
 }
 
-const ENTRIES = ["5", "10", "20", "60"];
+const ENTRIES = ["5", "6", "10", "20", "60"];
 const TPS: Array<{ value: string; label: string }> = [
   { value: "1.5:0.5,2:0.5", label: "1.5x, 2x" },
   { value: "2:0.5,3:0.5", label: "2x, 3x" },
@@ -261,6 +261,7 @@ function Field({ k, v, children }: { k: string; v?: string; children: React.Reac
 interface ScreenResult {
   launches: number;
   withMinuteFive: number;
+  withCrowd?: number;
   kept: number;
   keptShare: number;
   lines: Array<{ lineSol: number; kept: number | null; all: number | null }>;
@@ -304,7 +305,19 @@ function ScreenPanel({ cal }: { cal: Calibration }) {
   const [hold, setHold] = useState("360");
   const [trail, setTrail] = useState("0.15");
   const [costs, setCosts] = useState(false);
-  const url = `${NORTH}/v1/lab/screen?rung=${rung}&minP=${minP}&minVol=${minVol}&notAvoid=${notAvoid ? 1 : 0}&noSerial=${noSerial ? 1 : 0}&noClones=${noClones ? 1 : 0}&entry=${entry}&tp=${encodeURIComponent(tp)}&stop=${stop}&hold=${hold}&trail=${trail}&size=0.5&fee=1`;
+  const [crowd, setCrowd] = useState(false);
+  // Two starting points: the odds screen, or the crowd signal alone (its own rule, no odds or volume cut on top).
+  const preset = (v: string) => {
+    const c = v === "crowd";
+    setCrowd(c);
+    setMinP(c ? 0 : 0.05);
+    setMinVol(c ? "0" : "100");
+    setNoSerial(!c);
+    setNoClones(!c);
+    setNotAvoid(false);
+    setEntry(c ? "6" : "5");
+  };
+  const url = `${NORTH}/v1/lab/screen?rung=${rung}&minP=${minP}&minVol=${minVol}&notAvoid=${notAvoid ? 1 : 0}&noSerial=${noSerial ? 1 : 0}&noClones=${noClones ? 1 : 0}&crowd=${crowd ? 1 : 0}&entry=${entry}&tp=${encodeURIComponent(tp)}&stop=${stop}&hold=${hold}&trail=${trail}&size=0.5&fee=1`;
   const { data: sc, loading, failed } = useJson<ScreenResult>(url);
   const rungs = cal.rungs.map((r, i) => ({ value: String(i), label: rungLabel(r.capSol, cal.solUsd) }));
   const line = sc?.lines[Number(rung)];
@@ -315,6 +328,17 @@ function ScreenPanel({ cal }: { cal: Calibration }) {
   return (
     <Panel title={t("Screener")} meta={t("filters at minute five, graded on CoinGecko candles")} className="lg:col-span-12" bodyClass="grid gap-0 lg:grid-cols-12">
       <div className="flex flex-col gap-5 border-b border-line p-4 lg:col-span-4 lg:border-b-0 lg:border-r">
+        <Field k={t("Start from")}>
+          <SegmentedControl
+            label={t("Strategy")}
+            options={[
+              { value: "odds", label: t("Odds screen") },
+              { value: "crowd", label: t("Crowd signal") },
+            ]}
+            value={crowd ? "crowd" : "odds"}
+            onChange={preset}
+          />
+        </Field>
         <Field k={t("Line to pass")}>
           <SegmentedControl label={t("Market cap line")} options={rungs} value={rung} onChange={setRung} />
         </Field>
@@ -324,6 +348,10 @@ function ScreenPanel({ cal }: { cal: Calibration }) {
         <Field k={t("SOL traded by minute five, at least")}>
           <SegmentedControl label={t("Minimum volume")} options={VOLS} value={minVol} onChange={setMinVol} />
         </Field>
+        <div className="flex flex-col gap-2">
+          <span className="text-[12px] text-dim">{t("Keep only")}</span>
+          <Toggle on={crowd} onChange={setCrowd}>{t("crowd signal: seasoned retail early buyers, not farm wallets")}</Toggle>
+        </div>
         <div className="flex flex-col gap-2">
           <span className="text-[12px] text-dim">{t("Leave out")}</span>
           <Toggle on={noClones} onChange={setNoClones}>{t("tickers launched 5+ times (copy farms)")}</Toggle>
@@ -392,6 +420,11 @@ function ScreenPanel({ cal }: { cal: Calibration }) {
               ))}
             </div>
             <p className="mt-2 text-[12px] text-faint">{t("{n} of {m} graded launches carry our minute-five reading; the rest are kept only by the odds filter. Launches with fewer than ten buyers weigh ten.", { n: sc.withMinuteFive.toLocaleString("en-US"), m: sc.launches.toLocaleString("en-US") })}</p>
+            {crowd && (
+              <p className="mt-2 max-w-[72ch] text-[12px] leading-[1.6] text-faint">
+                {t("Crowd signal: at minute five, three or more of the early buyers (0.1 SOL+, first five minutes) have sold 10+ coins in our wallet ledger, and 60% or more of them usually lose. That is active retail money, not snipers and farm wallets selling into it. Curve cap 40 SOL+ at minute five. {n} graded launches carry a crowd read; reads before 3 Dec were computed offline with the same rule and day-old wallet records.", { n: (sc.withCrowd ?? 0).toLocaleString("en-US") })}
+              </p>
+            )}
 
             {bt && bt.trades > 0 && shown && (
               <div className="mt-6 border-t border-line pt-4">

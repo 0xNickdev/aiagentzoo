@@ -26,6 +26,8 @@ export interface BgOptions {
   graphDbPath?: string;
   pnl: boolean;
   smartFile?: string;
+  /** The crowd signal's wallet book (crowd.ts), written in the same daily pass as the smart list. */
+  crowdFile?: string;
   /** Tokens per graph transaction, and the pause between transactions. */
   txTokens?: number;
   pauseMs?: number;
@@ -69,6 +71,7 @@ export interface BgDeps {
   /** The fills ledger on this thread (no store): filled from the tape's hot path. */
   ledger?: WalletLedger | null;
   smart?: SmartWallets | null;
+  crowd?: { reload(): void } | null;
   clusterOf?: (wallet: string) => string | null;
   log?: (m: string) => void;
   onMessage?: (m: BgOut) => void;
@@ -93,7 +96,10 @@ export function startBackground(opts: BgOptions, deps: BgDeps = {}): Background 
   let stopped: (() => void) | null = null;
   worker.on("message", (m: BgOut) => {
     if (m.t === "log") log(m.m);
-    else if (m.t === "smart") deps.smart?.reload();
+    else if (m.t === "smart") {
+      deps.smart?.reload();
+      deps.crowd?.reload();
+    }
     else if (m.t === "clusters?") send({ t: "clusters", id: m.id, clusters: m.wallets.map((w) => deps.clusterOf?.(w) ?? null) });
     else if (m.t === "stopped") stopped?.();
     deps.onMessage?.(m);

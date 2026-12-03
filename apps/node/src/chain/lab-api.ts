@@ -128,6 +128,8 @@ export interface Screen {
   notAvoid: boolean;
   noSerial: boolean;
   noClones: boolean;
+  /** Only launches the crowd signal fired on at minute five (crowd.ts). */
+  crowd?: boolean;
 }
 
 /**
@@ -136,8 +138,8 @@ export interface Screen {
  */
 export function screen(lab: Lab, f: Screen, s: Strategy) {
   const rows = lab.db
-    .prepare("SELECT c.mint, c.symbol, c.p, c.buyers5, c.sol_usd, c.peak_usd, m.verdict, m.sol_in, m.sol_out, m.serial FROM lab_coins c LEFT JOIN lab_marks m USING (mint) WHERE c.status IN ('read', 'missing')")
-    .all() as unknown as Array<Row & { verdict: string | null; sol_in: number | null; sol_out: number | null; serial: number | null }>;
+    .prepare("SELECT c.mint, c.symbol, c.p, c.buyers5, c.sol_usd, c.peak_usd, m.verdict, m.sol_in, m.sol_out, m.serial, k.fired FROM lab_coins c LEFT JOIN lab_marks m USING (mint) LEFT JOIN lab_crowd k USING (mint) WHERE c.status IN ('read', 'missing')")
+    .all() as unknown as Array<Row & { verdict: string | null; sol_in: number | null; sol_out: number | null; serial: number | null; fired: number | null }>;
   const named = new Map<string, number>();
   for (const r of rows) if (r.symbol) named.set(r.symbol, (named.get(r.symbol) ?? 0) + 1);
   const w = (r: Row) => (r.buyers5 >= 10 ? 1 : 10);
@@ -147,6 +149,7 @@ export function screen(lab: Lab, f: Screen, s: Strategy) {
     if (f.notAvoid && r.verdict === "avoid") return false;
     if (f.noSerial && r.serial) return false;
     if (f.noClones && (named.get(r.symbol) ?? 0) >= 5) return false;
+    if (f.crowd && !r.fired) return false;
     return true;
   };
   const kept = rows.filter(passes);
@@ -160,6 +163,7 @@ export function screen(lab: Lab, f: Screen, s: Strategy) {
     filters: f,
     launches: rows.length,
     withMinuteFive: marked,
+    withCrowd: rows.filter((r) => r.fired != null).length,
     kept: kept.length,
     keptShare: rows.length ? Math.round((kept.reduce((a, r) => a + w(r), 0) / rows.reduce((a, r) => a + w(r), 0)) * 10_000) / 10_000 : 0,
     lines: RUNG_SOL.map((sol) => ({ lineSol: sol, kept: rate(kept, sol), all: rate(rows, sol) })),

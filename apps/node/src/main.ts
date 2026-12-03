@@ -39,9 +39,10 @@ import { sizeBucketsOf } from "./chain/organic.ts";
 import { bumpsOf, capAtMs, type Staircase, staircaseOf } from "./chain/radar-trades.ts";
 import { holderReport, holdersEnabled } from "./chain/holders.ts";
 import { solUsd } from "./chain/price.ts";
-import { signalPayload, Webhooks } from "./webhooks.ts";
+import { crowdPayload, signalPayload, Webhooks } from "./webhooks.ts";
+import { CrowdBook, crowdFires, crowdOf, CrowdSignals } from "./chain/crowd.ts";
 import { isHolder } from "./holders.ts";
-import { setWebhooks } from "./routes/radar.ts";
+import { setCrowd, setWebhooks } from "./routes/radar.ts";
 import { type HardFacts, transferShareOf } from "./chain/radar.ts";
 import { RadarV2, type V2Row } from "./chain/radar-v2.ts";
 import type { RadarRecord } from "./chain/radar-record.ts";
@@ -293,6 +294,18 @@ if (config.role === "north") {
           } catch {
             /* the mark stands without it */
           }
+          // The crowd read of every launch at minute five, once the book is built: kept in the lab, a signal when it fires.
+          if (crowdBook?.size && crowdSignals && !info.skip) {
+            try {
+              const c = crowdOf(tape.firstBuyersOf(row.mint, 2_000), crowdBook);
+              const cap5 = row.graduated ? null : curveCap(row.curveSol);
+              const fired = crowdFires(c, cap5, Boolean(row.graduated));
+              if (c.experienced) labOf()?.crowd(row.mint, c, fired);
+              if (fired && !crowdSignals.has(row.mint)) crowdSignals.add({ mint: row.mint, symbol: info.symbol, createdAt: row.createdAt, at: row.at ?? Date.now(), capAtSignal: Math.round(cap5! * 10) / 10, crowd: c });
+            } catch (error) {
+              console.log(`[${config.id}] crowd not read: ${(error as Error).message}`);
+            }
+          }
         }
         if (!radar) return;
         // A candidate at minute twenty: its first 100 buyers as they stand now go to the slim buyer record (written in
@@ -398,12 +411,32 @@ const history = config.role === "north" && process.env.ZOO_HISTORY !== "off" ? n
 // Which launches linked which X account or Telegram, kept beside it for 90 days instead of the tape's two.
 if (history) socials.attach(history.db);
 // The runner radar: the models frozen on 21 Nov scored on every 5-minute reading; signals kept in radar.jsonl.
+// The crowd signal (crowd.ts): at minute five, who the early buyers are by their own record. The wallet book is
+// written by the background worker once a day; signals kept in crowd.jsonl, outcomes graded a day later.
+const crowdBook = history && process.env.ZOO_WALLET_PNL !== "off" ? new CrowdBook(join(config.dataDir, "crowd-book.json")) : null;
+const crowdSignals = crowdBook ? new CrowdSignals(join(config.dataDir, "crowd.jsonl")) : null;
+if (crowdSignals) {
+  setCrowd(crowdSignals, crowdBook);
+  console.log(`[${config.id}] crowd: ${crowdSignals.load()} signals restored, ${crowdBook!.size} wallets in the book`);
+  const peak = history!.db.prepare("SELECT cap_peak, cap_peak_at, graduated_at FROM tokens WHERE mint = ?");
+  setInterval(() => {
+    try {
+      crowdSignals.grade((mint) => {
+        const r = peak.get(mint) as { cap_peak: number | null; cap_peak_at: number | null; graduated_at: number | null } | undefined;
+        return r ? { capPeak: r.cap_peak, capPeakAt: r.cap_peak_at, graduated: r.graduated_at != null } : null;
+      });
+    } catch (error) {
+      console.log(`[${config.id}] crowd not graded: ${(error as Error).message}`);
+    }
+  }, 30 * 60_000).unref();
+}
 const radar = config.role === "north" && history ? new Radar(join(config.dataDir, "radar.jsonl"), history.db, undefined, (mint) => ({ cap: tape.capNow(mint), poolSol: tape.facts(mint, Date.now(), true)?.poolSol ?? null })) : null;
 if (radar) {
   // Radar webhooks for holders: each signal POSTed, signed, to the URLs they registered (src/webhooks.ts).
   const hooks = new Webhooks(join(config.dataDir, "webhooks.json"), (w) => isHolder(w));
   setWebhooks(hooks);
   radar.onSignal = (s, kind) => void hooks.deliver(kind === "confirmed" ? "radar.confirmed" : "radar.candidate", signalPayload(s, solUsd())).catch(() => 0);
+  if (crowdSignals) crowdSignals.onSignal = (s) => void hooks.deliver("radar.crowd", crowdPayload(s, solUsd())).catch(() => 0);
   console.log(`[${config.id}] radar restored: ${radar.load()} signals, ${radar.restoreDay(join(config.dataDir, "radar-day.json"), join(config.dataDir, "chain-marks.jsonl"))} scored today`);
   // Confirmations given on a graduation alone, before the pool check, are taken back.
   console.log(`[${config.id}] radar restaged: ${radar.restage()} graduated-before-20 confirmations back to candidates`);
@@ -447,6 +480,7 @@ const background = history && (opGraphOn || walletPnlOn || radar)
         opgraph: opGraphOn,
         pnl: walletPnlOn,
         smartFile: join(config.dataDir, "smart-wallets.json"),
+        ...(crowdBook ? { crowdFile: join(config.dataDir, "crowd-book.json") } : {}),
         ...(radar ? { record: { marksFile: join(config.dataDir, "chain-marks.jsonl"), radarFile: join(config.dataDir, "radar.jsonl") } } : {}),
       },
       {
@@ -457,6 +491,7 @@ const background = history && (opGraphOn || walletPnlOn || radar)
         },
         ledger: walletLedger,
         smart,
+        crowd: crowdBook,
         // Wallets paid by one wallet are one hand: only the best of them is listed. Exchanges and launchers pay everyone.
         clusterOf: (w) => {
           const f = sideWallets.funderOf(w) ?? lineage.funderOf(w) ?? null;

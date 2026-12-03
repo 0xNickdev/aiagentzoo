@@ -210,7 +210,7 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     const on = (k: string) => q.get(k) === "1";
     const tp = (q.get("tp") ?? "1.5:0.5,2:0.5").split(",").slice(0, 4).map((x) => x.split(":").map(Number)).filter(([x, part]) => x! > 1 && part! > 0).map(([x, part]) => ({ x: x!, part: Math.min(1, part!) }));
     const rung = num("rung", 1, 0, 3);
-    const f = { rung, minP: num("minP", 0, 0, 1), minVolSol: num("minVol", 0, 0, 100_000), notAvoid: on("notAvoid"), noSerial: on("noSerial"), noClones: on("noClones") };
+    const f = { rung, minP: num("minP", 0, 0, 1), minVolSol: num("minVol", 0, 0, 100_000), notAvoid: on("notAvoid"), noSerial: on("noSerial"), noClones: on("noClones"), crowd: on("crowd") };
     const s = { ...DEFAULT_STRATEGY, rung, entryMin: num("entry", 5, 1, 240), takeProfit: tp.length ? tp : DEFAULT_STRATEGY.takeProfit, stop: num("stop", 0.4, 0.05, 0.95), maxHoldMin: num("hold", 360, 5, 1440), trail: q.get("trail") !== null ? num("trail", 0, 0, 0.9) || undefined : DEFAULT_STRATEGY.trail, sizeSol: num("size", 0.5, 0.01, 50), feePct: num("fee", 1, 0, 5) };
     res.setHeader("cache-control", "public, max-age=60");
     return json(res, 200, screen(lab, f, s));
