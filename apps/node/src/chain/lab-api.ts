@@ -50,9 +50,9 @@ export function calibration(lab: Lab) {
       base: all.w ? Math.round((all.hits / all.w) * 10_000) / 10_000 : null,
       bins: bins.filter((b) => b.n).map((b) => ({ from: b.from, to: b.to, coins: b.n, predicted: Math.round((b.sumP / b.w) * 10_000) / 10_000, actual: Math.round((b.hits / b.w) * 10_000) / 10_000 })),
       auc: aucOf(rows.map((r) => ({ p: (JSON.parse(r.p) as number[])[k] ?? 0, y: (r.peak_usd ?? 0) >= sol * r.sol_usd ? 1 : 0, w: w(r) }))),
-      // The harder test: only the launches CoinGecko lists, the ones still trading. Telling dead from alive is easy;
-      // telling which live coin runs is what a trader needs.
-      aucListed: aucOf(rows.filter((r) => r.status === "read").map((r) => ({ p: (JSON.parse(r.p) as number[])[k] ?? 0, y: (r.peak_usd ?? 0) >= sol * r.sol_usd ? 1 : 0, w: w(r) }))),
+      // The harder test: only launches with 10 or more buyers by minute five. Telling a dead launch from a live one is
+      // easy; telling which live launch runs is what a trader needs.
+      aucCrowded: aucOf(rows.filter((r) => r.buyers5 >= 10).map((r) => ({ p: (JSON.parse(r.p) as number[])[k] ?? 0, y: (r.peak_usd ?? 0) >= sol * r.sol_usd ? 1 : 0, w: 1 }))),
       misses: missesOf(rows, k, sol),
     };
   });

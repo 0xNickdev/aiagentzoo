@@ -2921,7 +2921,7 @@ export const ZH: Record<string, string> = {
   "Launches our odds put at {a} to {z} passed {p} of the time, {m} the average launch.": "我们给出 {a} 到 {z} 赔率的发行有 {p} 达到，是平均发行的 {m}。",
   "The {n} launches it gave under {z} passed {p} of the time.": "赔率低于 {z} 的 {n} 个发行有 {p} 达到。",
   "AUC is the chance a launch that passed was ranked above one that did not.": "AUC 是达到的发行排在未达到的发行之前的概率。",
-  "Among only the launches CoinGecko lists, the ones still trading, the AUC is {a}.": "只看 CoinGecko 收录的发行(仍在交易的),AUC 为 {a}。",
+  "Among only the launches with 10 or more buyers by minute five, the harder test, the AUC is {a}.": "只看第五分钟前有 10 个以上买家的发行(更难的检验),AUC 为 {a}。",
   "odds {p}": "赔率 {p}",
   "not on CoinGecko": "不在 CoinGecko 上",
   "no trades after min 5": "第 5 分钟后无交易",

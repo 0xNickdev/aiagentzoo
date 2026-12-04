@@ -36,7 +36,7 @@ interface Rung {
   base: number | null;
   bins: Bin[];
   auc: number | null;
-  aucListed?: number | null;
+  aucCrowded?: number | null;
   misses?: { likedButFailed: Miss[]; doubtedButPassed: Miss[] };
 }
 interface Calibration {
@@ -228,7 +228,7 @@ function Reading({ rung, label }: { rung: Rung; label: string }) {
         </p>
       )}
       {low && low.coins >= 20 && <p>{t("The {n} launches it gave under {z} passed {p} of the time.", { n: low.coins.toLocaleString("en-US"), z: pct(low.to), p: pct(low.actual) })}</p>}
-      {rung.aucListed != null && <p>{t("Among only the launches CoinGecko lists, the ones still trading, the AUC is {a}.", { a: rung.aucListed.toFixed(2) })}</p>}
+      {rung.aucCrowded != null && <p>{t("Among only the launches with 10 or more buyers by minute five, the harder test, the AUC is {a}.", { a: rung.aucCrowded.toFixed(2) })}</p>}
       <p className="text-dim">{t("AUC is the chance a launch that passed was ranked above one that did not.")}</p>
     </div>
   );
