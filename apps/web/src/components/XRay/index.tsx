@@ -119,6 +119,8 @@ export default function XRay() {
     setError(null);
     setRetry(null);
     setWallet(null);
+    // Another coin's report never stays on screen under this one's address, even when this read fails.
+    setReport((cur) => (cur && cur.mint === mint ? cur : null));
     if (!keepSec) setSec("overview");
     try {
       const r = await fetch(`${NORTH}/v1/xray/${mint}`).catch(() => null);
