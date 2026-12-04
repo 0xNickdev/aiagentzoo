@@ -31,18 +31,19 @@ Anyone can post a memecoin call. The Lab is how you check ours. At minute five t
 
 <p align="center"><img src=".github/assets/lab-finding.png" alt="The Odds Lab: every graded launch drawn as one square ordered by our odds, lit when it passed the line" width="900" /></p>
 
-**What the record says (30 Nov - 2 Dec, 29,362 launches graded, re-pull any figure from [`/v1/lab/screen`](https://north.zooaiagency.com/v1/lab/screen)):**
+**What the record says (30 Nov - 2 Dec, 35,426 launches graded, re-pull any figure from [`/v1/lab/screen`](https://north.zooaiagency.com/v1/lab/screen)):**
 
 | Rule, bought at minute five, after a 1% fee each way and slippage | Trades | Mean per trade | Won |
 |---|---:|---:|---:|
 | **Crowd signal** (who the first buyers are by their own record) | 33 | **+14.0%** | 61% |
-| Odds screen (our odds 5%+, 100 SOL traded, no serial dumpers or ticker copies) | 223 | -16.9% | 23% |
-| Every launch | 5,354 | -11.6% | 13% |
+| Odds screen (our odds 5%+, 100 SOL traded, no serial dumpers or ticker copies) | 263 | -16.5% | 24% |
+| Every launch | 5,078 | -12.5% | 16% |
 
-- **The crowd signal is the one rule that held.** At minute five, three or more of a coin's early buyers (0.1 SOL+) are wallets that have sold 10+ coins in our ledger and usually lose: active retail money, not snipers and farm wallets. Of 35 such launches, 80% passed $22K against 1.6% of all launches; traded from the minute it fired, both halves of the record were positive (+14.9% and +12.2%), and +12.2% without the best trade. 33 trades is a small sample and the page says so (90% interval about -3% to +30%). It runs live: [the radar](https://zooaiagency.com/radar) and the Telegram bot push it to holders.
-- **Ranking is not a trade, and the Lab shows both.** Launches our odds put in the top 5% passed $22K 20 times as often as the rest (16.3% against 0.8%, AUC 0.77). The trades on them still lose after costs: from minute five most fall back before the target. A 3 Dec sweep of odds bands, volume, entry minutes 10-30, candle shapes and 336 exit rules found nothing else that held on the second half of the record, so none of it shipped ([`scripts/crowd`](scripts/crowd)).
+- **The crowd signal is the one rule that held.** At minute five, three or more of a coin's early buyers (0.1 SOL+) are wallets that have sold 10+ coins in our ledger and usually lose: active retail money, not snipers and farm wallets. Of 35 such launches, 80% passed $22K against 1.5% of all launches; traded from the minute it fired, both halves of the record were positive (+14.9% and +12.2%), and +12.2% without the best trade. 33 trades is a small sample and the page says so (90% interval about -3% to +30%). It runs live: [the radar](https://zooaiagency.com/radar) and the Telegram bot push it to holders.
+- **Ranking is not a trade, and the Lab shows both.** Launches our odds put in the top 5% passed $22K 20 times as often as the rest (15.5% against 0.76%, AUC 0.78; 0.76 among only the launches with 10+ buyers by minute five). The trades on them still lose after costs: from minute five most fall back before the target. A 3 Dec sweep of odds bands, volume, entry minutes 10-30, candle shapes and 336 exit rules found nothing else that held on the second half of the record, so none of it shipped ([`scripts/crowd`](scripts/crowd)).
 - **Stops fill where the candle went.** A stop sells at the candle's open on a gap, at its close when one candle dumps through, and at the stop only on a wick ([`fillBelow`](apps/node/src/chain/lab-api.ts)). A holder caught that the old fill at the stop's own price turned a -10% stop into +57.8%; the honest figure is +9.7%, and every number on the page and here was re-run.
 - **Every trade on the record.** Each result comes with every trade by how it ended (a histogram from -100% to +200%), the result of each launch day on its own, the full trade list and a CSV, and a rule pinned to compare against. Settings live in the address, so a link is the exact rule.
+- **Each launch at its own SOL price.** The lines are in SOL, the candles in dollars: each launch is converted at SOL's price at its own minute five, read from the SOL/USDC pool's CoinGecko candles, not at the price on the day it was graded.
 - **Dead coins count.** A coin CoinGecko has no pool for is kept and counted as a failure, never dropped. Launches with fewer than ten buyers at minute five are sampled one in ten and weigh ten, so the totals stand for every launch.
 - **Where it was wrong.** The coins the odds liked most that never passed and the ones they doubted most that passed anyway, copies of one ticker grouped with their count ($INFINITE was launched 130 times).
 
@@ -91,6 +92,8 @@ Calls are paced at 240 a minute, under the Analyst plan's 500. The key (`COINGEC
 | [`b9990d4`](https://github.com/0xNickdev/aiagentzoo/commit/b9990d4) | every trade as a list or CSV, a rule pinned to compare, the Lab in Chinese |
 | [`e89e340`](https://github.com/0xNickdev/aiagentzoo/commit/e89e340) | each launch day's result on its own; the crowd preset buys the minute it fires |
 | [`101e922`](https://github.com/0xNickdev/aiagentzoo/commit/101e922) | crowd signals pushed to holders in Telegram |
+| [`b597139`](https://github.com/0xNickdev/aiagentzoo/commit/b597139) | each launch converted at SOL's price at its own minute five, from CoinGecko candles of the SOL/USDC pool |
+| [`3cc028f`](https://github.com/0xNickdev/aiagentzoo/commit/3cc028f) | the harder AUC: among only launches with 10+ buyers by minute five |
 
 The X-Ray, the stream, the bot and everything below [Recognition](#recognition) existed before 1 Dec. The Lab reuses the X-Ray's odds and the stream, and adds the grading on CoinGecko candles, the backtests, the crowd signal and the page.
 
