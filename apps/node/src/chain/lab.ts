@@ -36,7 +36,10 @@ export interface LabCoin {
   /** Our minute-five read for the backtests: cap in SOL, buyers by minute five. */
   cap5Sol: number | null;
   buyers5: number;
-  /** SOL in dollars when the coin was read, to turn the rungs (in SOL) into dollars. */
+  /**
+   * SOL in dollars, to turn the rungs and the entry (in SOL) into dollars. Queued with today's price, then replaced by
+   * SOL's price at the coin's minute five (solAtLaunch) before the coin is graded.
+   */
   solUsd: number;
 }
 
@@ -55,7 +58,8 @@ const SCHEMA = `
     peak_usd REAL,
     peak_at INTEGER,
     last_usd REAL,
-    status TEXT NOT NULL DEFAULT 'queued'
+    status TEXT NOT NULL DEFAULT 'queued',
+    sol_at_launch INTEGER NOT NULL DEFAULT 0
   ) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS lab_coins_status ON lab_coins (status, created_at);
   CREATE INDEX IF NOT EXISTS lab_coins_symbol ON lab_coins (symbol);
@@ -92,6 +96,8 @@ const SCHEMA = `
 
 type Fetch = typeof fetch;
 const CG = "https://pro-api.coingecko.com/api/v3/onchain/networks/solana";
+/** Raydium's SOL/USDC pool, the deepest: SOL's price minute by minute. */
+const SOL_USDC = "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2";
 
 export class Lab {
   readonly db: DatabaseSync;
@@ -108,6 +114,9 @@ export class Lab {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
     this.db.exec(SCHEMA);
+    // Labs made before 4 Dec: their sol_usd is the price on the day they were queued, a day or two after launch.
+    const cols = this.db.prepare("PRAGMA table_info(lab_coins)").all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === "sol_at_launch")) this.db.exec("ALTER TABLE lab_coins ADD COLUMN sol_at_launch INTEGER NOT NULL DEFAULT 0");
     this.key = key;
     this.f = f;
     this.base = opts.demo ? CG.replace("pro-api.coingecko.com", "api.coingecko.com") : CG;
@@ -141,10 +150,43 @@ export class Lab {
   }
 
   /**
+   * Sets each coin's SOL price to SOL's price at its minute five: the close of that five minutes on Solana's largest
+   * SOL/USDC pool, from the same CoinGecko onchain candles as the coins. A launch's SOL lines and its entry are then
+   * turned into dollars at the price of that moment, not at the price a day or two later when it was queued (SOL moved
+   * between 63 and 73 dollars over the Lab's first week).
+   */
+  async solAtLaunch(limit = 50_000): Promise<number> {
+    const rows = this.db.prepare("SELECT mint, created_at FROM lab_coins WHERE sol_at_launch = 0 ORDER BY created_at LIMIT ?").all(limit) as Array<{ mint: string; created_at: number }>;
+    const set = this.db.prepare("UPDATE lab_coins SET sol_usd = ?, sol_at_launch = 1 WHERE mint = ?");
+    let done = 0;
+    for (let i = 0; i < rows.length; ) {
+      // A page is 1,000 five-minute candles (83 hours): one call per 80 hours of launches.
+      const from = rows[i]!.created_at;
+      let j = i;
+      while (j < rows.length && rows[j]!.created_at - from < 80 * 3_600_000) j++;
+      const before = Math.floor(rows[j - 1]!.created_at / 1000) + 1200;
+      const r = await this.get<{ data?: { attributes?: { ohlcv_list?: Array<[number, number, number, number, number, number]> } } }>(`/pools/${SOL_USDC}/ohlcv/minute?aggregate=5&limit=1000&currency=usd&token=base&before_timestamp=${before}`);
+      if (r.status === 429 || r.status === 0) break;
+      const close = new Map((r.body?.data?.attributes?.ohlcv_list ?? []).map(([t, , , , c]) => [t, c] as const));
+      this.db.exec("BEGIN");
+      for (let k = i; k < j; k++) {
+        // The candle holding minute five; a missing one leaves the queued price, tried again next run.
+        const t = Math.floor((rows[k]!.created_at + 300_000) / 300_000) * 300;
+        const c = close.get(t) ?? close.get(t - 300);
+        if (c && c > 0) (set.run(Math.round(c * 100) / 100, rows[k]!.mint), done++);
+      }
+      this.db.exec("COMMIT");
+      i = j;
+    }
+    return done;
+  }
+
+  /**
    * Reads the queued coins old enough to grade: their pools and the first day of minute candles in USD market cap.
    * A coin CoinGecko has no pool for is kept as 'missing', never dropped: dead coins must count.
    */
   async read(now = Date.now(), limit: number = LAB.perRun): Promise<{ read: number; missing: number }> {
+    await this.solAtLaunch();
     const rows = this.db.prepare("SELECT mint, created_at FROM lab_coins WHERE status = 'queued' AND created_at <= ? ORDER BY created_at LIMIT ?").all(now - LAB.minAgeMs, limit) as Array<{ mint: string; created_at: number }>;
     let read = 0;
     let missing = 0;

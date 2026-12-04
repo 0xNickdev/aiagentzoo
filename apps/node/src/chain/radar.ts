@@ -22,7 +22,11 @@ export interface RadarModel {
 export interface Frozen {
   frozenAt: number;
   smartWallets: number[];
-  models: Record<"RB" | "G" | "R3" | "R10", RadarModel>;
+  /**
+   * Only RB and G judge a launch. R3 and R10 were frozen with them on 21 Nov and stay in the
+   * file untouched, so the frozen file is the one the trial was graded on, but nothing reads them.
+   */
+  models: Record<"RB" | "G", RadarModel> & Partial<Record<"R3" | "R10", RadarModel>>;
 }
 
 export const FROZEN: Frozen = JSON.parse(readFileSync(new URL("./radar-model.json", import.meta.url), "utf8")) as Frozen;
@@ -414,6 +418,29 @@ export const PUBLIC_DELAY_MS = 60 * 60_000;
  * Counts the 5-minute readings the radar would have scored since `since`, reading chain-marks.jsonl backwards in
  * chunks so a file of a gigabyte costs only today's tail. A line is a reading of minute five that had not graduated.
  */
+/**
+ * A file's lines read a megabyte at a time, so the signal file never has to fit in memory as one string. Lines are cut
+ * on the newline byte before decoding: a character split across two reads is never broken.
+ */
+export function* linesOf(file: string, chunk = 1 << 20): Generator<string> {
+  const fd = openSync(file, "r");
+  try {
+    let rest = Buffer.alloc(0);
+    const buf = Buffer.alloc(chunk);
+    for (let got = readSync(fd, buf, 0, chunk, null); got > 0; got = readSync(fd, buf, 0, chunk, null)) {
+      let data = Buffer.concat([rest, buf.subarray(0, got)]);
+      for (let nl = data.indexOf(10); nl >= 0; nl = data.indexOf(10)) {
+        yield data.subarray(0, nl).toString("utf8");
+        data = data.subarray(nl + 1);
+      }
+      rest = Buffer.from(data);
+    }
+    if (rest.length) yield rest.toString("utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function countMarksSince(file: string, since: number, chunk = 1 << 20): number {
   if (!existsSync(file)) return 0;
   const fd = openSync(file, "r");
@@ -481,7 +508,7 @@ export class Radar {
   /** Reads the file back: signal lines, then outcome lines that update them. Only the last week stays in memory. */
   load(now = Date.now()): number {
     if (!this.file || !existsSync(this.file)) return 0;
-    for (const line of readFileSync(this.file, "utf8").split("\n")) {
+    for (const line of linesOf(this.file)) {
       if (!line) continue;
       let x: (Signal & { kind?: undefined }) | ({ kind: "outcome"; mint: string } & Outcome) | StageLine;
       try {

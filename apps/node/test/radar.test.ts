@@ -18,7 +18,7 @@ test("radar scores real readings exactly as trial.js did", () => {
   assert.ok(rows.length >= 4);
   for (const r of rows) {
     const f = featuresOf(r.x, { prior: r.prior.n, priorG: r.prior.g, early: r.early });
-    for (const k of ["RB", "G", "R3", "R10"] as const) assert.equal(scoreOf(FROZEN.models[k], f), r.scores[k], `${r.x.mint} ${k}`);
+    for (const k of ["RB", "G", "R3", "R10"] as const) assert.equal(scoreOf(FROZEN.models[k]!, f), r.scores[k], `${r.x.mint} ${k}`);
   }
 });
 
@@ -127,4 +127,15 @@ test("today's scored count survives a restart: day file first, else the marks fi
   writeFileSync(day, JSON.stringify({ day: "2026-11-25", n: 99 }));
   assert.equal(new Radar(null, null).restoreDay(day, marks, now), 2, "yesterday's file is ignored");
   assert.equal(r.lastSignalAt(), null);
+});
+
+test("radar: the signal file is read line by line across chunk edges, multibyte tickers intact", async () => {
+  const { linesOf } = await import("../src/chain/radar.ts");
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const f = join(mkdtempSync(join(tmpdir(), "radar-lines-")), "x.jsonl");
+  const lines = ['{"s":"日本語のコイン"}', "", '{"s":"🚀🚀"}', '{"s":"plain"}'];
+  writeFileSync(f, lines.join("\n"));
+  for (const chunk of [1, 2, 3, 7, 64]) assert.deepEqual([...linesOf(f, chunk)], lines);
 });

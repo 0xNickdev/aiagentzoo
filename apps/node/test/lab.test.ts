@@ -53,7 +53,28 @@ test("lab: a coin that fills a whole page of minutes is read back to its launch"
   const first = lab.db.prepare("SELECT min(t) AS t, count(*) AS n FROM lab_candles").get() as { t: number; n: number };
   assert.equal(first.t, t0); // not 440 minutes late
   assert.equal(first.n, 1440);
-  assert.equal(calls.filter((u) => u.includes("/ohlcv/")).length, 2);
+  assert.equal(calls.filter((u) => u.includes("/ohlcv/") && !u.includes("/pools/58oQ")).length, 2);
+});
+
+test("lab: each launch is priced at SOL's price at its minute five, not on the day it was queued", async () => {
+  const born = 1_800_000_000_000;
+  const t0 = born / 1000;
+  const f = (async (u: string) => {
+    if (!u.includes("/pools/58oQ")) return new Response("{}", { status: 404 });
+    // five-minute SOL candles closing at 60 + minutes / 60 dollars, newest first
+    const before = Number(new URL(u).searchParams.get("before_timestamp"));
+    const list: number[][] = [];
+    for (let t = Math.floor((before - 1) / 300) * 300; list.length < 1000; t -= 300) list.push([t, 0, 0, 0, 60 + (t - t0) / 3600, 1]);
+    return Response.json({ data: { attributes: { ohlcv_list: list } } });
+  }) as unknown as typeof fetch;
+  const lab = new Lab(":memory:", "k", f);
+  lab.queue({ mint: "a", symbol: "A", createdAt: born, p: [0.1], cap5Sol: 100, buyers5: 50, solUsd: 99 });
+  lab.queue({ mint: "b", symbol: "B", createdAt: born + 10 * 3_600_000, p: [0.1], cap5Sol: 100, buyers5: 50, solUsd: 99 });
+  assert.equal(await lab.solAtLaunch(), 2);
+  const px = Object.fromEntries((lab.db.prepare("SELECT mint, sol_usd, sol_at_launch FROM lab_coins").all() as Array<{ mint: string; sol_usd: number; sol_at_launch: number }>).map((r) => [r.mint, [r.sol_usd, r.sol_at_launch]]));
+  assert.deepEqual(px.a, [60.08, 1]); // the candle from minute 5 to 10
+  assert.deepEqual(px.b, [70.08, 1]);
+  assert.equal(await lab.solAtLaunch(), 0); // set once
 });
 
 test("lab: the screener keeps launches by odds, volume, verdict, dev and ticker, and replays them before and after costs", async () => {
