@@ -62,6 +62,7 @@ export function load(path) {
       stairs: st.stairs ?? null,
       scores: r.cand.scores ?? {},
       at5: r.cand.at5 ?? null,
+      reasons: r.cand.reasons ?? [],
       // after minute 20
       ageH,
       x20: peak20 / st.capAt20,

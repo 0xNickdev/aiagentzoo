@@ -708,12 +708,10 @@ export class Radar {
       ok = false;
       exit = null;
     }
-    // Quality over quantity: a coin whose buying looks botted is not confirmed, whatever else it shows.
-    if (ok && organic?.tag === "botted") {
-      stops.push({ key: "botted", line: `buying looks botted: ${organic.lines[0] ?? "bot wallets did most of the buying"}` });
-      ok = false;
-      exit = null;
-    }
+    // "Botted" is a label again, not a stop (5 Dec regrade, scripts/regrade/regrade-lab.mjs): coins alive at minute 20
+    // and tagged botted did no worse after it in either half (26-30 Nov 2x 31% vs 38%, interval -16..+6 points; 1-4 Dec
+    // 44% vs 30%, and bought at minute 20 on CoinGecko candles -9% vs -23% a trade). The stop kept coins out on a
+    // reading that predicted nothing. Old stage lines keep their "botted" stops; nothing new writes one.
     // The pool-drain template (1 Dec): a coin launched like a dozen before it is named first on its label, not stopped.
     if (live && organic && drainTemplate({ graduated, poolSol, buys5: s.at5?.buys ?? null, in5: in5Of(s.reasons) })) {
       organic = { ...organic, lines: [DRAIN_TEMPLATE_LINE, ...organic.lines] };
