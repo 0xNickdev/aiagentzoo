@@ -489,7 +489,8 @@
 }
 .x-vcompact > .x-pb { display: flex; flex-direction: column; }
 .x-oline { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
-.x-oh { display: flex; justify-content: space-between; font: 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-4); }
+.x-oh { display: flex; justify-content: space-between; gap: 12px; font: 10.5px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--fg-4); }
+.x-oh > span:last-child { text-align: right; }
 .x-on { display: flex; align-items: baseline; gap: 10px; }
 .x-on b { font: 600 28px/1 var(--mono); letter-spacing: -0.03em; color: var(--fg); }
 .x-on b.x-d { color: var(--danger); }
