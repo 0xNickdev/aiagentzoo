@@ -9,7 +9,7 @@ import Swap from "../Swap";
 import { factorsOf } from "../Factors";
 import { KIND, kindOf } from "../XRayRadar";
 import type { Early, XRayReport } from "./types";
-import { ageOf, capOf, NORTH, splitReasons, TONE, venueLabel, VWORD } from "./shared";
+import { ageOf, capOf, launchUnread, NORTH, openingMin, splitReasons, TONE, venueLabel, VWORD } from "./shared";
 import { pctMove, usdShort } from "./Market";
 import { TERMINALS, TradeOnEvm } from "./Trade";
 import { drawXRay } from "./shareCard";
@@ -150,7 +150,10 @@ function TokenInfo({ r }: { r: XRayReport }) {
     <div className="x-tinfo">
       <div className="x-oh">
         <span>{t("Token info")}</span>
-        <span>{h ? t("holders read now") : t("from the trades")}</span>
+        <span>
+          {h ? t("holders read now") : t("from the trades")}
+          {openingMin(r) !== null ? ` · ${t("launch: first {n} min", { n: openingMin(r)! })}` : ""}
+        </span>
       </div>
       <dl>
         {shown.map(([k, v, u, warm, red]) => (
@@ -497,6 +500,8 @@ export function RightNowPanel({ r, span = "x-s4" }: Ctx & { span?: string }) {
   const sold = f.creatorSoldPct;
   const top5 = f.top5BuyingPct;
   const churn = f.churnPct ?? 0;
+  // Null when the launch is not on record (a coin read from the chain without it): a dash, not 0.
+  const serialKnown = f.serialSnipers != null;
   const serial = f.serialSnipers ?? 0;
   const soldTone = sold == null ? "" : sold >= 50 ? "d" : sold === 0 && f.buyers >= 10 ? "up" : "";
   const top5Tone = top5 == null ? "" : top5 >= 70 ? "d" : top5 >= 50 ? "w" : "";
@@ -514,7 +519,7 @@ export function RightNowPanel({ r, span = "x-s4" }: Ctx & { span?: string }) {
           <Tile k={t("Bundlers hold")} v={String(f.bundlersHeldPct ?? 0)} unit="%" tone={(f.bundlersHeldPct ?? 0) >= 20 ? "d" : ""} meter={(f.bundlersHeldPct ?? 0) / 100} color={COL[(f.bundlersHeldPct ?? 0) >= 20 ? "d" : ""]} />
         )}
         <Tile k={t("Churn")} v={String(churn)} unit="%" tone={churnTone} meter={churn / 100} color={COL[churnTone]} />
-        <Tile k={t("Serial snipers")} v={String(serial)} tone={serialTone} meter={f.earlyWallets ? serial / f.earlyWallets : 0} color={COL[serialTone]} />
+        <Tile k={t("Serial snipers")} v={serialKnown ? String(serial) : "-"} tone={serialTone} meter={f.earlyWallets ? serial / f.earlyWallets : 0} color={COL[serialTone]} />
         <Tile
           k={f.graduated ? t("Pool") : t("Bonding curve")}
           v={curve == null ? "-" : curve < 1 ? curve.toFixed(3) : curve.toLocaleString("en-US", { maximumFractionDigits: 1 })}
@@ -890,9 +895,11 @@ export function Lanes({ early, max, selected, onSelect }: { early: Early[]; max?
 export function FirstPanel({ r, go, full, selected, onSelect }: Ctx & { full?: boolean; selected?: string | null; onSelect?: (w: string) => void }) {
   const f = r.check.facts;
   const early = r.early;
+  const opening = openingMin(r);
+  const count = (n: number | null | undefined) => (n == null ? "-" : String(n));
   return (
-    <Pn id={full ? undefined : "first"} span={full ? "x-s7" : "x-s5"} title={t("First seconds")} meta={early.length ? t("bought → sold everything") : undefined} more={full || !early.length ? undefined : { label: t("all {n}", { n: early.length }), on: () => go("first") }}>
-      {r.outsideStream ? (
+    <Pn id={full ? undefined : "first"} span={full ? "x-s7" : "x-s5"} title={t("First seconds")} meta={early.length ? (opening === null ? t("bought → sold everything") : t("read from the chain, first {n} min", { n: opening })) : undefined} more={full || !early.length ? undefined : { label: t("all {n}", { n: early.length }), on: () => go("first") }}>
+      {launchUnread(r) ? (
         <p className="x-note">{t("This coin launched before our stream, so its first seconds are not on record.")}</p>
       ) : early.length ? (
         <>
@@ -900,9 +907,9 @@ export function FirstPanel({ r, go, full, selected, onSelect }: Ctx & { full?: b
           {!full && (
             <Kv
               rows={[
-                [t("Supply they took · still hold"), `${pctFine(early.reduce((n, e) => n + e.bought, 0))} · ${pctFine(early.reduce((n, e) => n + e.held, 0))}`],
-                [t("The creator's own crew"), String(f?.creatorCrew ?? 0), (f?.creatorCrew ?? 0) >= 2 ? "d" : ""],
-                [t("In a sniper ring · serial snipers"), `${f?.ringWallets ?? 0} · ${f?.serialSnipers ?? 0}`, (f?.ringWallets ?? 0) >= 3 ? "d" : (f?.serialSnipers ?? 0) >= 2 ? "w" : ""],
+                [opening === null ? t("Supply they took · still hold") : t("Supply they took · held at minute {n}", { n: opening }), `${pctFine(early.reduce((n, e) => n + e.bought, 0))} · ${pctFine(early.reduce((n, e) => n + e.held, 0))}`],
+                [t("The creator's own crew"), count(f?.creatorCrew), (f?.creatorCrew ?? 0) >= 2 ? "d" : ""],
+                [t("In a sniper ring · serial snipers"), `${count(f?.ringWallets)} · ${count(f?.serialSnipers)}`, (f?.ringWallets ?? 0) >= 3 ? "d" : (f?.serialSnipers ?? 0) >= 2 ? "w" : ""],
               ]}
             />
           )}

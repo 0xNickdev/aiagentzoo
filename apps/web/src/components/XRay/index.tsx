@@ -517,7 +517,9 @@ function HowWeKnow({ r }: { r: XRayReport }) {
   const evm = chainOf(r.mint) !== "solana";
   const venue = r.pool ? "PumpSwap" : venueLabel(r.check.facts);
   const text = r.birth?.adopted
-    ? t("How we know: this coin launched before our stream watched. When it was first asked about, its pool, who opened it and its latest trades were read from the chain; every trade since is read live as it happens.")
+    ? r.check.facts?.launch
+      ? t("How we know: this coin launched before our stream watched. When it was first asked about, its launch and its latest trades were read back from the chain, oldest first, and read the way the stream reads a new launch; every trade since is read live as it happens.")
+      : t("How we know: this coin launched before our stream watched. When it was first asked about, its pool, who opened it and its latest trades were read from the chain; every trade since is read live as it happens.")
     : r.pool
     ? t("How we know: this token trades in a pool opened straight on PumpSwap, which the launchpad stream does not read. Who opened the pool, the SOL that went in and came out, and a draw of its trades are read from the pool's own transactions.")
     : r.outsideStream

@@ -9,7 +9,7 @@ import { Tags } from "../WalletTags";
 import { money } from "../../outcome";
 import type { DevPattern } from "../DevHabits";
 import type { XRayReport } from "./types";
-import { KIND_TAGS, openWallet } from "./shared";
+import { KIND_TAGS, launchUnread, openingMin, openWallet } from "./shared";
 import { usdShort } from "./Market";
 import { insideOf, timingOf } from "./Calls";
 import { Dossier } from "./Dossier";
@@ -114,23 +114,28 @@ export function FirstSection(x: Ctx) {
   const took = early.reduce((n, e) => n + e.bought, 0);
   const holds = early.reduce((n, e) => n + e.held, 0);
   const e = early.find((w) => w.wallet === sel) ?? null;
+  const opening = openingMin(r);
+  // A count the node did not read (no launch on record) is a dash, not 0.
+  const count = (n: number | null | undefined) => (n == null ? "-" : String(n));
   return (
     <>
       <FirstPanel {...x} full selected={sel} onSelect={(w) => setSel(sel === w ? null : w)} />
       <Pn span="x-s5" title={e ? t("This wallet") : t("Insiders")} meta={e ? undefined : t("tap a wallet to see who it is")} more={e ? { label: t("back"), on: () => setSel(null) } : undefined}>
         {e ? (
           <Dossier e={e} creator={r.creator} onPick={onPick} deep={access.deep} onUnlock={unlock} />
+        ) : launchUnread(r) ? (
+          <p className="x-note">{t("This coin launched before our stream, so its first wallets are not on record.")}</p>
         ) : (
           <Kv
             flush
             rows={[
               [t("Wallets in the first 5 seconds"), String(early.length)],
               [t("Supply they took"), pctFine(took), took >= 0.25 ? "d" : ""],
-              [t("Supply they still hold"), pctFine(holds), holds >= 0.25 ? "d" : ""],
-              [t("The creator's own crew"), String(f?.creatorCrew ?? 0), (f?.creatorCrew ?? 0) >= 2 ? "d" : ""],
-              [t("In a sniper ring"), String(f?.ringWallets ?? 0), (f?.ringWallets ?? 0) >= 3 ? "d" : ""],
-              [t("Serial snipers"), String(f?.serialSnipers ?? 0), (f?.serialSnipers ?? 0) >= 2 ? "w" : ""],
-              f?.crewHeldPct ? [t("Crew still holds"), `${f.crewHeldPct}%`, f.crewHeldPct >= 5 ? "d" : ""] : null,
+              [opening === null ? t("Supply they still hold") : t("Supply they held at minute {n}", { n: opening }), pctFine(holds), holds >= 0.25 ? "d" : ""],
+              [t("The creator's own crew"), count(f?.creatorCrew), (f?.creatorCrew ?? 0) >= 2 ? "d" : ""],
+              [t("In a sniper ring"), count(f?.ringWallets), (f?.ringWallets ?? 0) >= 3 ? "d" : ""],
+              [t("Serial snipers"), count(f?.serialSnipers), (f?.serialSnipers ?? 0) >= 2 ? "w" : ""],
+              f?.crewHeldPct ? [opening === null ? t("Crew still holds") : t("Crew held at minute {n}", { n: opening }), `${f.crewHeldPct}%`, f.crewHeldPct >= 5 ? "d" : ""] : null,
             ]}
           />
         )}
@@ -207,6 +212,8 @@ export function BundlesSection({ r }: Ctx) {
         <p className="x-note">{t("This coin launched before our stream: its buys and sells are not on record, so bundles and churn cannot be counted.")}</p>
       </Pn>
     );
+  const opening = openingMin(r);
+  const since = f.bundlesSince ? ` · ${t("since {d}", { d: new Date(f.bundlesSince).toISOString().slice(5, 16).replace("T", " ") + " UTC" })}` : "";
   return (
     <>
       <Pn span="x-s7" title={t("Bundles and volume")} meta={t("4+ wallets buying in one block, any time")}>
@@ -215,10 +222,11 @@ export function BundlesSection({ r }: Ctx) {
           rows={[
             [t("Buyers"), f.buyers.toLocaleString("en-US")],
             [t("Buys · sells"), `${f.buys.toLocaleString("en-US")} · ${f.sells.toLocaleString("en-US")}`],
-            [t("Churned volume, at least"), f.churnPct == null ? "-" : `${f.churnPct}%`, (f.churnPct ?? 0) >= 30 && !may ? "d" : ""],
+            // Read from the chain after launch: the launch's first minutes only, or (launch not read) the trades since.
+            [opening === null ? t("Churned volume, at least") : t("Churned volume, first {n} min", { n: opening }), f.churnPct == null ? "-" : `${f.churnPct}%${f.launch === null ? since : ""}`, (f.churnPct ?? 0) >= 30 && !may ? "d" : ""],
             [t("Bump bot trades"), String(f.bumps ?? 0), (f.bumps ?? 0) >= 3 && !may ? "d" : ""],
-            [t("Bought in bundles"), `${f.bundlers ? t("{n} wallets", { n: f.bundlers }) : "0"}${f.bundlesSince ? ` · ${t("since {d}", { d: new Date(f.bundlesSince).toISOString().slice(5, 16).replace("T", " ") + " UTC" })}` : ""}`, (f.bundlers ?? 0) >= 10 && (f.bundlersPeakPct ?? 0) >= 30 && !may ? "d" : ""],
-            f.bundlers ? [t("Bundlers hold now · at most"), `${f.bundlersHeldPct ?? 0}% · ${f.bundlersPeakPct ?? 0}%`, (f.bundlersPeakPct ?? 0) >= 30 && !may ? "d" : ""] : null,
+            [t("Bought in bundles"), `${f.bundlers ? t("{n} wallets", { n: f.bundlers }) : "0"}${opening !== null ? ` · ${t("first {n} min", { n: opening })}` : since}`, (f.bundlers ?? 0) >= 10 && (f.bundlersPeakPct ?? 0) >= 30 && !may ? "d" : ""],
+            f.bundlers ? [opening === null ? t("Bundlers hold now · at most") : t("Bundlers held at minute {n} · at most", { n: opening }), `${f.bundlersHeldPct ?? 0}% · ${f.bundlersPeakPct ?? 0}%`, (f.bundlersPeakPct ?? 0) >= 30 && !may ? "d" : ""] : null,
             f.bundledSol ? [t("{u} through bundles", { u: unitOf(r.mint) }), f.bundledSol.toLocaleString("en-US", { maximumFractionDigits: 1 })] : null,
             // Made only to carry the unclaimed read (a coin older than the tape): no total of its own to show.
             f.creatorFees && (f.creatorFees.total || !f.creatorFees.unclaimed)
@@ -512,7 +520,7 @@ export function WalletsSection(x: Ctx) {
   if (!r.early.length)
     return (
       <Pn span="x-s12" title={t("All wallets")}>
-        <p className="x-note">{r.outsideStream ? t("This coin launched before our stream, so its first wallets are not on record.") : t("Nobody bought in the first seconds, so there are no early wallets to list.")}</p>
+        <p className="x-note">{launchUnread(r) ? t("This coin launched before our stream, so its first wallets are not on record.") : t("Nobody bought in the first seconds, so there are no early wallets to list.")}</p>
       </Pn>
     );
   return (

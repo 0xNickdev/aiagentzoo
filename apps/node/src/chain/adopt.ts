@@ -13,6 +13,11 @@ import type { DexRead, PumpTape } from "./pump.ts";
  * nobody launched cannot run the RPC dry. Raydium AMM v4 and CPMM, PumpSwap, Meteora's DAMM v2, and the pump.fun,
  * LaunchLab and Meteora curves: what the stream reads. A LaunchLab coin found in its Raydium pool, or a Meteora coin in
  * its DAMM v2 pool, is adopted as that launchpad's coin, graduated, not as a launch into the pool.
+ *
+ * With a Helius key its launch is read too: the mint's history oldest first (getTransactionsForAddress), a few pages
+ * of whole transactions, applied before its latest trades so the first-second wallets, the launch bundle, the bundlers,
+ * the creator's crew and the churn come from the real launch, as for a coin the stream saw. Without it, or when that
+ * read fails, those stay "not on record", never 0.
  */
 
 /** A coin's launch as the long memory kept it. */
@@ -53,6 +58,15 @@ export interface AdoptOptions {
   retries?: number;
   /** Coins waiting behind the one being read; more are told to come back. */
   maxQueue?: number;
+  /**
+   * An RPC that answers Helius's getTransactionsForAddress, for the launch read; without one the launch is not read.
+   * It answers null on a refusal worth trying again (429, a timeout) and throws on one that is not (method missing).
+   */
+  history?: Rpc;
+  /** Transactions of the launch read at most (10 Helius credits per 100), per page, and how long it may take in all. */
+  launchTxs?: number;
+  launchPage?: number;
+  launchMs?: number;
   log?: (m: string) => void;
 }
 
@@ -210,6 +224,122 @@ function isTrade(w: Where, mint: string, ev: PumpEvent): boolean {
   return w.kind === "raydium" ? ev.venue === w.venue : true;
 }
 
+/** One page of getTransactionsForAddress with transactionDetails "full". */
+type HistoryPage = { data?: Tx[]; paginationToken?: string | null };
+
+/** What the oldest-first read of a coin's history found: its launch and the trades after it, in order. */
+export interface LaunchRead {
+  creator: string;
+  createdAt: number;
+  createSlot: number | null;
+  /** The mint's first transaction, when it came well before the launch (a coin made first, its pool opened later). */
+  mintCreatedAt: number | null;
+  name?: string;
+  symbol?: string;
+  quote?: string;
+  platform?: string;
+  supply?: number;
+  mayhem?: boolean;
+  trades: Array<{ ev: PumpEvent; tx: string; slot?: number }>;
+  /** Every transaction read, so the latest-trades read does not apply one twice. */
+  sigs: Set<string>;
+  /** The last transaction read: its time (ms) and slot. */
+  to: number;
+  lastSlot: number;
+  /** The history ran out: every transaction of the coin was read. */
+  done: boolean;
+}
+
+/**
+ * A coin's launch from its mint's history, oldest first, in pages of whole transactions: the create event, then its
+ * trades, until the budget or the time runs out. Each event read the way the stream reads it. Null when the history
+ * could not be read or holds no launch of this mint (a pool opened on an older coin past the budget).
+ */
+export async function readLaunch(mint: string, w: Pick<Where, "kind" | "venue" | "pool">, history: Rpc, o: { txs?: number; page?: number; ms?: number; backoffMs?: number; log?: (m: string) => void } = {}): Promise<LaunchRead | null> {
+  const budget = o.txs ?? 3_000;
+  const size = Math.min(1_000, o.page ?? 1_000);
+  const until = Date.now() + (o.ms ?? 12_000);
+  const backoff = o.backoffMs ?? 1_000;
+  // A pump.fun coin launched on pump.fun's curve, wherever it trades now: read from its logs. Any other from its instructions.
+  const opening: Pick<Where, "kind" | "venue"> = w.kind === "pumpswap" || (w.kind === "curve" && !w.venue) ? { kind: "curve" } : { kind: w.kind, ...(w.venue ? { venue: w.venue } : {}) };
+  const out: LaunchRead = { creator: "", createdAt: 0, createSlot: null, mintCreatedAt: null, trades: [], sigs: new Set(), to: 0, lastSlot: 0, done: false };
+  let firstAt: number | null = null;
+  let token: string | undefined;
+  let read = 0;
+  while (read < budget && Date.now() < until) {
+    const params = { transactionDetails: "full", sortOrder: "asc", limit: Math.min(size, budget - read), encoding: "json", maxSupportedTransactionVersion: 1, commitment: "confirmed", filters: { status: "succeeded" }, ...(token ? { paginationToken: token } : {}) };
+    let page: HistoryPage | null = null;
+    // A refusal is tried again after 1, 2 and 4 seconds; an error that is not a refusal ends the read.
+    for (let i = 0; i < 4 && !page && Date.now() < until; i++) {
+      if (i) await sleep(backoff * 2 ** (i - 1));
+      try {
+        page = await history<HistoryPage>("getTransactionsForAddress", [mint, params]);
+      } catch (e) {
+        o.log?.(`launch read ${mint}: ${(e as Error).message}`);
+        return null;
+      }
+    }
+    if (!page || !Array.isArray(page.data)) return null;
+    for (const tx of page.data) {
+      const sig = (tx.transaction as { signatures?: string[] }).signatures?.[0];
+      if (!sig || tx.meta?.err) continue;
+      out.sigs.add(sig);
+      const ts = (tx.blockTime ?? 0) * 1000;
+      firstAt ??= ts || null;
+      out.to = Math.max(out.to, ts);
+      out.lastSlot = Math.max(out.lastSlot, tx.slot ?? 0);
+      for (const ev of eventsOf(opening, tx, ts)) {
+        if (ev.kind === "create" && ev.mint === mint && !out.creator) {
+          Object.assign(out, { creator: ev.creator, createdAt: ev.ts || ts, createSlot: tx.slot ?? null, ...(ev.name ? { name: ev.name } : {}), ...(ev.symbol ? { symbol: ev.symbol } : {}), ...(ev.quote ? { quote: ev.quote } : {}), ...(ev.platform ? { platform: ev.platform } : {}), ...(ev.supply ? { supply: ev.supply } : {}), ...(ev.mayhem ? { mayhem: true } : {}) });
+          continue;
+        }
+        // Trades before the launch are not the launch's; a PumpSwap swap counts only in the pool the coin trades in now.
+        if (!out.creator) continue;
+        if ((ev.kind === "trade" && ev.mint === mint) || (ev.kind === "swap" && w.kind === "pumpswap" && ev.pool === w.pool)) out.trades.push({ ev, tx: sig, ...(tx.slot ? { slot: tx.slot } : {}) });
+      }
+    }
+    read += page.data.length;
+    token = page.paginationToken ?? undefined;
+    if (!token || !page.data.length) {
+      out.done = true;
+      break;
+    }
+  }
+  if (!out.creator) return null;
+  if (firstAt !== null && firstAt < out.createdAt - 60_000) out.mintCreatedAt = firstAt;
+  return out;
+}
+
+/**
+ * An RPC for the launch read: answers null on a refusal worth trying again (429, a timeout, a server error) and throws
+ * on an answer that says the method is not there for this key, so the read stops at once.
+ */
+export function historyRpc(url: string, fetchFn: typeof fetch = fetch): Rpc {
+  return async <T,>(method: string, params: unknown[]): Promise<T | null> => {
+    let body: { result?: T; error?: { code?: number; message?: string } };
+    try {
+      const r = await fetchFn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(20_000) });
+      if (r.status === 429 || r.status >= 500) return null;
+      body = (await r.json()) as typeof body;
+    } catch {
+      return null;
+    }
+    if (body.error) {
+      const m = body.error.message ?? "";
+      if (body.error.code === 429 || /rate|too many/i.test(m)) return null;
+      throw new Error(`${method}: ${m || body.error.code}`);
+    }
+    return body.result ?? null;
+  };
+}
+
+/** Where the launch read is sent: Helius, by its key or an RPC URL that is Helius's. Empty without one. */
+export function historyUrl(env: Record<string, string | undefined> = process.env): string {
+  if (env.HELIUS_API_KEY) return `https://mainnet.helius-rpc.com/?api-key=${env.HELIUS_API_KEY}`;
+  const url = env.SOLANA_RPC_URL ?? "";
+  return url.includes("helius-rpc.com") ? url : "";
+}
+
 export class Adopter {
   private readonly rpc: Rpc;
   private readonly fetchFn: typeof fetch;
@@ -235,6 +365,10 @@ export class Adopter {
   private readonly batch: number;
   private readonly firstN: number;
   private readonly openingMs: number;
+  private readonly history: Rpc | null;
+  private readonly launchTxs: number;
+  private readonly launchPage: number;
+  private readonly launchMs: number;
 
   constructor(tape: PumpTape, o: AdoptOptions) {
     this.tape = tape;
@@ -251,6 +385,10 @@ export class Adopter {
     this.retryMs = o.retryMs ?? 60_000;
     this.retries = o.retries ?? 3;
     this.openingMs = o.openingMs ?? 3 * 60_000;
+    this.history = o.history ?? null;
+    this.launchTxs = o.launchTxs ?? 3_000;
+    this.launchPage = o.launchPage ?? 1_000;
+    this.launchMs = o.launchMs ?? 12_000;
     this.log = o.log ?? (() => {});
   }
 
@@ -349,33 +487,49 @@ export class Adopter {
     const w = await findPool(mint, this.rpc, this.fetchFn);
     if (!w) return "no pool or curve we can read";
     this.stage("meta");
-    const [meta, page] = await Promise.all([
+    // Its launch, oldest first, read beside the rest: it has to be on the tape before the latest trades are.
+    const [meta, page, launch] = await Promise.all([
       readPoolMeta(mint, (m, p) => patient(() => this.rpc(m, p), this.backoffMs)),
       patient(() => this.rpc<Sig[]>("getSignaturesForAddress", [w.pool, { limit: Math.max(PAGE, this.backfillN) }]), this.backoffMs),
+      this.history ? readLaunch(mint, w, this.history, { txs: this.launchTxs, page: this.launchPage, ms: this.launchMs, backoffMs: this.backoffMs, log: this.log }).catch(() => null) : Promise.resolve(null),
     ]);
     const createdAt = (w.listedAt ?? (Array.isArray(page) && page.length ? (page[page.length - 1]!.blockTime ?? 0) * 1000 : 0)) || Date.now();
-    // The card goes up now and the stream follows it from here; who opened it is looked up after.
+    // The card goes up now and the stream follows it from here; who opened it is looked up after, unless the launch read found it.
     const k = this.known.get(mint);
     this.known.delete(mint);
+    const opened = launch ? { creator: launch.creator, createdAt: launch.createdAt } : k ? { creator: k.creator, createdAt: k.createdAt } : null;
+    const name = launch?.name || k?.name;
+    const symbol = launch?.symbol || k?.symbol;
     const adopted = this.tape.adoptToken({
       mint,
       kind: w.kind,
       ...(w.venue ? { venue: w.venue } : {}),
       ...(w.poolVenue ? { poolVenue: w.poolVenue } : {}),
       pool: w.pool,
-      // Known from the long memory: its creator and launch, no search.
-      creator: k?.creator ?? "",
-      createdAt: k?.createdAt ?? createdAt,
-      ...(k ? {} : { creatorPending: true }),
-      ...(k?.name ? { name: k.name } : {}),
-      ...(k?.symbol ? { symbol: k.symbol } : {}),
+      // Known from its launch read or the long memory: its creator and launch, no search.
+      creator: opened?.creator ?? "",
+      createdAt: opened?.createdAt ?? createdAt,
+      ...(opened ? {} : { creatorPending: true }),
+      ...(launch ? { createSlot: launch.createSlot, ...(launch.mintCreatedAt ? { mintCreatedAt: launch.mintCreatedAt } : {}), ...(launch.quote ? { quote: launch.quote } : {}), ...(launch.platform ? { platform: launch.platform } : {}), ...(launch.mayhem ? { mayhem: true } : {}), ...(launch.supply ? { supply: launch.supply } : {}) } : {}),
+      ...(name ? { name } : {}),
+      ...(symbol ? { symbol } : {}),
       ...meta,
     });
     if (!adopted) return null;
     const sigs = Array.isArray(page) ? page : null;
-    await this.readBack(mint, w, sigs ? sigs.slice(0, this.firstN) : null, w.dex ?? null, 0, true);
-    if (sigs && sigs.length > this.firstN) this.later(() => this.readBack(mint, w, sigs.slice(this.firstN, this.backfillN), null, this.retries, false));
-    if (!k) this.later(() => this.findOpening(mint, w));
+    if (launch) {
+      const n = this.tape.backfill(mint, launch.trades);
+      // Whole when the history ran out, or the read reached the oldest of the latest trades read back after it.
+      const oldest = sigs?.length ? sigs[Math.min(sigs.length, this.backfillN) - 1]! : null;
+      const whole = launch.done || (oldest !== null && (launch.sigs.has(oldest.signature) || (oldest.slot !== undefined && launch.lastSlot >= oldest.slot)));
+      this.tape.noteLaunch(mint, { trades: n, to: launch.to, whole });
+      this.log(`adopt ${mint}: launch read, ${n} trades over ${Math.round((launch.to - launch.createdAt) / 60_000)} min${whole ? ", whole" : ""}`);
+    }
+    // The latest trades, less any the launch read already applied.
+    const fresh = sigs && launch ? sigs.filter((x) => !launch.sigs.has(x.signature)) : sigs;
+    await this.readBack(mint, w, fresh ? fresh.slice(0, this.firstN) : null, w.dex ?? null, 0, true);
+    if (fresh && fresh.length > this.firstN) this.later(() => this.readBack(mint, w, fresh.slice(this.firstN, this.backfillN), null, this.retries, false));
+    if (!opened) this.later(() => this.findOpening(mint, w));
     return null;
   }
 

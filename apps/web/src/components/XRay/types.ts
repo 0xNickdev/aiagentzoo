@@ -87,6 +87,12 @@ export interface Check {
     /** unclaimed: what waits in pump.fun's creator vaults now, across all of this creator's coins (the vaults are per creator). */
     creatorFees?: { total: number; curve: number; pool: number; estimated?: boolean; partial?: boolean; unclaimed?: { sol: number; curve: number; pool: number; perCreator: true } };
     bundlesSince?: number | null;
+    /**
+     * A coin read from the chain after its launch: how much of the launch was read back. whole: up to its latest trades;
+     * otherwise its first `minutes`, and what the first wallets and bundlers hold and the churn are as of then. null: the
+     * launch was not read, so its first wallets are not on record.
+     */
+    launch?: { trades: number; minutes: number; whole: boolean } | null;
     /** Share of all buying the five largest buyers did. */
     top5BuyingPct?: number | null;
     graduated: boolean;

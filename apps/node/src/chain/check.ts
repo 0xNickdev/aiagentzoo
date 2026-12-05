@@ -134,6 +134,8 @@ export interface TokenCheck {
     creatorFees?: { total: number; curve: number; pool: number; estimated?: boolean; partial?: boolean; unclaimed?: { sol: number; curve: number; pool: number; perCreator: true } };
     /** Older than the bundle reader: bundles counted only from this time (ms). */
     bundlesSince: number | null;
+    /** A coin read from the chain after launch: how much of its launch was read back (ChainFacts.launch); null when it was not. */
+    launch?: ChainFacts["launch"];
     top5BuyingPct: number | null;
     graduated: boolean;
     /** The token it trades against when not SOL; then curveSol is null. */
@@ -563,6 +565,8 @@ export function checkToken(
   const issued = issuedNote(mint, rights);
   if (issued) notes.push(issued);
   if (partial) notes.unshift(PARTIAL_NOTE);
+  // A coin read from the chain whose launch read stopped short of its latest trades: those numbers are of that window.
+  if (f.launch && !f.launch.whole) notes.push(`its launch was read back from the chain, the first ${f.launch.minutes} min (${f.launch.trades} trades): what the first-second wallets and the bundlers hold and the churn are as of minute ${f.launch.minutes}`);
   if (f.creatorPending) notes.unshift("dev is still being looked up: who launched it is not in this answer yet");
   // Nothing found and the trades not read: not a pass, just not known yet.
   const verdict: CheckVerdict = avoid.length ? "avoid" : caution.length ? "caution" : partial ? "unknown" : "pass";
@@ -608,6 +612,7 @@ export function checkToken(
       bundledSol: f.bundledSol ?? null,
       ...(f.creatorFees ? { creatorFees: f.creatorFees } : {}),
       bundlesSince: f.bundlesSince ?? null,
+      ...(f.launch !== undefined ? { launch: f.launch } : {}),
       top5BuyingPct: pct(f.top5Share),
       graduated: f.graduated,
       quote: f.quote ?? null,

@@ -62,6 +62,13 @@ export interface ChainFacts {
   partial?: boolean;
   /** DexScreener's read of the pool, for an adopted coin whose trades could not be read back. */
   dex?: DexRead;
+  /**
+   * Adopted coins only: its launch as read back from the chain, oldest first. trades: launch trades read; minutes: how
+   * far past the launch they reach; whole: the read met the latest trades, so nothing in between is missing. When not
+   * whole, the first-second wallets' and bundlers' holdings and the churn are as they stood at that minute. null: the
+   * launch was not read, so its first wallets, launch bundle and crew are not known (left out, not zero).
+   */
+  launch?: { trades: number; minutes: number; whole: boolean } | null;
   /** Launched in Mayhem Mode: pump.fun's bot trades it for its first 24 hours, so its volume and churn are partly that bot. */
   mayhem?: boolean;
   /** Launched on Raydium LaunchLab or Meteora's bonding curve; absent for pump.fun. */
@@ -239,6 +246,14 @@ interface Tracked {
   /** Whether the read-back of its past trades worked, and how many it read. */
   backfillOk?: boolean;
   tradesRead?: number;
+  /** The oldest trade a read-back applied (ms): an adopted coin's numbers start there unless its launch was read. */
+  readFrom?: number;
+  /**
+   * An adopted coin whose launch was read back from the chain, oldest first: trades read, the last one's time, whether
+   * the read met the latest trades. When it did not, `at` keeps what the first-second wallets and the bundlers held and
+   * the churn as of that last trade: the trades in the gap after it are not read, so later numbers would be guesses.
+   */
+  launchRead?: { trades: number; to: number; whole: boolean; at?: { earlyHeld: number; washShare: number; held: Record<string, number>; bundlers: number; bundleHeld: number; bundlePeak: number; bundledSol: number } };
   dex?: DexRead;
   /** When the mint itself was made, when that is well before its pool opened (createdAt is the pool's opening then). */
   mintCreatedAt?: number;
@@ -569,7 +584,7 @@ export class PumpTape {
    * followed, and the recent trades read back from the chain are applied quietly, oldest first. Not in the feed, the
    * launches list, the timed readings or the odds: none of those can judge a coin whose launch nobody here saw.
    */
-  adoptToken(a: { mint: string; creatorPending?: boolean; kind?: "raydium" | "pumpswap" | "curve"; venue?: Venue; poolVenue?: Venue; quote?: string; platform?: string; mayhem?: boolean; pool: string; creator: string; createdAt: number; mintCreatedAt?: number | null; name?: string; symbol?: string; supply?: number; trades?: Array<{ ev: PumpEvent; tx?: string; slot?: number }> }, now = Date.now()): boolean {
+  adoptToken(a: { mint: string; creatorPending?: boolean; kind?: "raydium" | "pumpswap" | "curve"; venue?: Venue; poolVenue?: Venue; quote?: string; platform?: string; mayhem?: boolean; pool: string; creator: string; createdAt: number; createSlot?: number | null; mintCreatedAt?: number | null; name?: string; symbol?: string; supply?: number; trades?: Array<{ ev: PumpEvent; tx?: string; slot?: number }> }, now = Date.now()): boolean {
     if (this.tokens.has(a.mint)) return false;
     this.tokens.set(a.mint, {
       mint: a.mint,
@@ -604,7 +619,8 @@ export class PumpTape {
       graduated: Boolean(a.poolVenue),
       dumped: false,
       dumpedAt: null,
-      createSlot: null,
+      // Known when its launch was read back: the launch block's buyers are then its bundle, as for a launch the stream saw.
+      createSlot: a.createSlot ?? null,
       launchBuys: new Map(),
       pool: null,
       poolSol: null,
@@ -676,6 +692,29 @@ export class PumpTape {
     if (r.dex) t.dex = r.dex;
   }
 
+  /**
+   * An adopted coin's launch, read back oldest first and applied before its latest trades: how much was read. When the
+   * read stopped short of the latest trades, what the first wallets and bundlers held and the churn are kept as of its
+   * last trade, since the trades after it are not read.
+   */
+  noteLaunch(mint: string, r: { trades: number; to: number; whole: boolean }): void {
+    const t = this.tokens.get(mint);
+    if (!t || !t.adopted) return;
+    // The last block read is closed now: the next trade applied is from much later, not the same block.
+    this.closeBundleSlot(t);
+    t.bslot = undefined;
+    t.bpend = undefined;
+    t.launchRead = { trades: r.trades, to: r.to, whole: r.whole };
+    if (r.whole) return;
+    const e = this.early(t);
+    const held: Record<string, number> = {};
+    for (const w of this.earlyWalletsOf(t)) {
+      const b = t.buyers.get(w)!;
+      held[w] = Math.max(0, (b.tok ?? 0) - Math.min(b.tok ?? 0, b.sold ?? 0));
+    }
+    t.launchRead.at = { earlyHeld: e.earlyHeld, washShare: e.washShare, held, bundlers: t.bundlers?.size ?? 0, bundleHeld: t.bundleHeld ?? 0, bundlePeak: t.bundlePeak ?? 0, bundledSol: t.bundledSol ?? 0 };
+  }
+
   /** Past trades of a coin applied without moments, counters or the stream's heartbeat moving. */
   backfill(mint: string, trades: Array<{ ev: PumpEvent; tx?: string; slot?: number }>, now = Date.now()): number {
     if (!this.tokens.has(mint)) return 0;
@@ -690,6 +729,9 @@ export class PumpTape {
         if (ev.kind === "trade" ? ev.mint !== mint : ev.kind !== "swap" || this.pools.get(ev.pool) !== mint) continue;
         this.apply(ev, now, tx, slot);
         n += 1;
+        const t = this.tokens.get(mint);
+        const ts = tsOf(ev);
+        if (t && ts && ts < (t.readFrom ?? Infinity)) t.readFrom = ts;
       }
     } finally {
       this.quiet = false;
@@ -989,7 +1031,8 @@ export class PumpTape {
         notePeak(b);
       } else if (t.buyers.size < BUYERS_FULL) {
         t.buyers.set(ev.user, { sol: ev.sol, buys: 1, tok: ev.tokens, sold: 0, out: 0, trades: 1, at: ev.ts, peak: ev.tokens });
-        if (ev.user !== t.creator && ev.ts - t.createdAt <= EARLY_MS) this.noteEarly(ev.user, t.mint, now);
+        // An adopted coin older than the sniper lists' two days stays out of them: its launch is not one of those days'.
+        if (ev.user !== t.creator && ev.ts - t.createdAt <= EARLY_MS && !(t.adopted && now - t.createdAt > 2 * DAY_MS)) this.noteEarly(ev.user, t.mint, now);
       }
       else if ((t.moreBuyers?.size ?? 0) < BUYERS_MAX - BUYERS_FULL) (t.moreBuyers ??= new Set()).add(hash32(ev.user));
       if (ev.user === t.creator) {
@@ -1595,9 +1638,11 @@ export class PumpTape {
     const m = t.crew?.members;
     if (!m) return 0;
     let held = 0;
+    const at = t.launchRead?.at;
     for (const w of new Set([...m.crew, ...m.ring])) {
       const b = t.buyers.get(w);
-      if (b) held += Math.max(0, (b.tok ?? 0) - (b.sold ?? 0));
+      if (at) held += at.held[w] ?? 0;
+      else if (b) held += Math.max(0, (b.tok ?? 0) - (b.sold ?? 0));
     }
     return Math.round(Math.min(1, held / supplyOf(t)) * 1000) / 1000;
   }
@@ -1704,10 +1749,12 @@ export class PumpTape {
         const b = t.buyers.get(wallet)!;
         const tok = b.tok ?? 0;
         const sold = Math.min(tok, b.sold ?? 0);
+        // A launch read that stopped short of the latest trades: what they held at its end, not a guess past the gap.
+        const at = t.launchRead?.at;
         return {
           wallet,
           bought: r(tookOf(b, supply) / supply),
-          held: r(Math.min(tok - sold, supply) / supply),
+          held: r(Math.min(at ? (at.held[wallet] ?? 0) : tok - sold, supply) / supply),
           afterSec: Math.max(0, Math.round(((b.at ?? t.createdAt) - t.createdAt) / 1000)),
           exitSec: b.exitAt !== undefined && b.at !== undefined ? Math.max(0, Math.round((b.exitAt - b.at) / 1000)) : null,
           bundle: t.launchBuys.has(wallet),
@@ -1829,6 +1876,11 @@ export class PumpTape {
    */
   private earlyFacts(t: Tracked) {
     const e = this.early(t);
+    // An adopted coin whose launch was not read: who was in first is not known, so it is left out rather than said 0.
+    if (!this.launchKnown(t)) return { washShare: e.washShare, bumps: e.bumps };
+    // Its launch read stopped short of the latest trades: holdings and churn as of the read's last trade.
+    const at = t.launchRead?.at;
+    if (at) Object.assign(e, { earlyHeld: at.earlyHeld, washShare: at.washShare });
     // Unless its pool after graduation is followed (a SOL pair): then its trades there are on the tape too.
     if (t.venue && t.graduated && !(t.gradPool && !t.quote)) {
       const { earlyHeld: _held, ...rest } = e;
@@ -1837,10 +1889,19 @@ export class PumpTape {
     return e;
   }
 
+  /** Whether a token's first seconds are on the tape: seen live, read back from its launch, or reached by its read-back. */
+  private launchKnown(t: Tracked): boolean {
+    return !t.adopted || Boolean(t.launchRead) || (t.readFrom !== undefined && t.readFrom <= t.createdAt + EARLY_MS);
+  }
+
   facts(mint: string, now = Date.now(), light = false): ChainFacts | null {
     const t = this.tokens.get(mint);
     if (!t) return null;
     const round = (n: number) => Math.round(n * 1000) / 1000;
+    const lr = t.launchRead;
+    const at = lr?.at;
+    const bundleHeld = at ? at.bundleHeld : (t.bundleHeld ?? 0);
+    const bundlePeak = at ? at.bundlePeak : (t.bundlePeak ?? 0);
     return {
       ageMin: Math.max(0, Math.round((now - t.createdAt) / 60_000)),
       ...(t.quote ? { quote: t.quote } : {}),
@@ -1851,6 +1912,8 @@ export class PumpTape {
       ...(t.creatorPending ? { creatorPending: true } : {}),
       ...(t.adopted && !t.backfillOk ? { partial: true } : {}),
       ...(t.adopted && t.dex ? { dex: t.dex } : {}),
+      // Minutes rounded up: a read that reached 20 seconds in is "the first minute", never "the first 0 min".
+      ...(t.adopted ? { launch: lr ? { trades: lr.trades, minutes: Math.max(1, Math.ceil((lr.to - t.createdAt) / 60_000)), whole: lr.whole } : null } : {}),
       buys: t.buys,
       sells: t.sells,
       buyers: t.buyers.size + (t.moreBuyers?.size ?? 0),
@@ -1885,12 +1948,13 @@ export class PumpTape {
         }, 0);
         return round(Math.min(1, held / took));
       })(),
-      bundlers: t.bundlers?.size ?? 0,
-      bundlersHeld: round(Math.min(1, (t.bundleHeld ?? 0) / supplyOf(t))),
-      bundlersPeak: round(Math.min(1, (t.bundlePeak ?? 0) / supplyOf(t))),
-      bundledSol: t.quote ? null : round(t.bundledSol ?? 0),
-      // A pinned coin was read whole from its launch, bundles included.
-      bundlesSince: t.createdAt >= this.bundleSince || this.pinned.has(t.mint) ? null : this.bundleSince,
+      bundlers: at ? at.bundlers : (t.bundlers?.size ?? 0),
+      bundlersHeld: round(Math.min(1, bundleHeld / supplyOf(t))),
+      bundlersPeak: round(Math.min(1, bundlePeak / supplyOf(t))),
+      bundledSol: t.quote ? null : round(at ? at.bundledSol : (t.bundledSol ?? 0)),
+      // A pinned coin was read whole from its launch, bundles included; so was an adopted coin whose launch was read.
+      // An adopted coin whose launch was not: from the oldest trade read back.
+      bundlesSince: t.adopted ? (lr ? null : (t.readFrom ?? t.adoptedAt ?? null)) : t.createdAt >= this.bundleSince || this.pinned.has(t.mint) ? null : this.bundleSince,
       poolSol: t.poolSol === null ? null : round(t.poolSol),
       ammBuys: t.ammBuys,
       ammSells: t.ammSells,
@@ -1904,12 +1968,12 @@ export class PumpTape {
               curve: Math.round((t.cfCurve ?? 0) * 1e6) / 1e6,
               pool: Math.round((t.cfPool ?? 0) * 1e6) / 1e6,
               ...(t.cfEst ? { estimated: true } : {}),
-              ...(t.adopted ? { partial: true } : {}),
+              ...(t.adopted && !lr?.whole ? { partial: true } : {}),
             },
           }
         : {}),
       ...this.earlyFacts(t),
-      ...(light ? {} : { ...this.crewOf(t, now), crewHeld: this.crewHeldOf(t) }),
+      ...(light || !this.launchKnown(t) ? {} : { ...this.crewOf(t, now), crewHeld: this.crewHeldOf(t) }),
     };
   }
 

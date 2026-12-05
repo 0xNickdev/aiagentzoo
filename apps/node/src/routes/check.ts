@@ -195,7 +195,11 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     }
     mark("odds", tOdds);
     if (birth?.mintCreatedAt) check.notes.unshift(`coin created ${dayOf(birth.mintCreatedAt)}, pool opened ${dayOf(birth.poolOpenedAt)}`);
-    if (birth?.adopted && birth.adoptedAt) check.notes.unshift(`launched before we watched: read live since ${dayOf(birth.adoptedAt)}, trades before that are the last ones read back from the chain`);
+    if (birth?.adopted && birth.adoptedAt) {
+      const l = check.facts?.launch;
+      const before = l?.whole ? "every trade before that was read back from the chain" : l ? `its launch (the first ${l.minutes} min) and its last trades before that were read back from the chain` : "trades before that are the last ones read back from the chain";
+      check.notes.unshift(`launched before we watched: read live since ${dayOf(birth.adoptedAt)}, ${before}`);
+    }
     res.setHeader("cache-control", "no-store");
     const memory = past ? { fromHistory: true, historySince: history!.since(), recordedAt: past.recordedAt } : {};
     if (past) check.notes.unshift(recordNote(past.recordedAt, past.createdAt));

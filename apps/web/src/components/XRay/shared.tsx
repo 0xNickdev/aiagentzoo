@@ -64,6 +64,16 @@ export const ageOf = (r: XRayReport) => {
   return m < 120 ? t("{m} min old", { m }) : m < 2_880 ? t("{h} h old", { h: Math.round(m / 60) }) : t("{d} days old", { d: Math.round(m / 1_440) });
 };
 export const mintIn = addressIn;
+/**
+ * Its first seconds are not on record: launched before our stream and not read here, or read from the chain after its
+ * launch without the launch itself. Then the first wallets and the crew are unknown, not zero.
+ */
+export const launchUnread = (r: XRayReport) => Boolean(r.outsideStream) || (r.check.facts?.launch === null && !r.early.length);
+/** A coin read from the chain whose launch read covers only its first minutes: those minutes, else null. */
+export const openingMin = (r: XRayReport) => {
+  const l = r.check.facts?.launch;
+  return l && !l.whole ? l.minutes : null;
+};
 
 /** The verdict as one word, the way the dashboard and the share card both say it. */
 export const VWORD: Record<string, { w: string; long?: boolean }> = {

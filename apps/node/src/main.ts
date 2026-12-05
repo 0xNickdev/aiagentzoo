@@ -12,7 +12,7 @@ import { createNodeServer } from "./server.ts";
 import { allTools, chainClean, setOddsOutside } from "./sources.ts";
 import { startPumpStream, startRelayFeed, tape } from "./chain/pump.ts";
 import { PoolMetaQueue } from "./chain/poolMeta.ts";
-import { Adopter, adoption, patient } from "./chain/adopt.ts";
+import { Adopter, adoption, historyRpc, historyUrl, patient } from "./chain/adopt.ts";
 import { HistoryStore, startHistory } from "./chain/history.ts";
 import { OperatorGraph, openOpGraphDb } from "./chain/opgraph.ts";
 import { SmartWallets, WalletLedger } from "./chain/walletpnl.ts";
@@ -167,7 +167,14 @@ if (config.role === "north") {
   const poolMeta = new PoolMetaQueue((method, params) => patient(() => rpcRead(method, params)), (mint, meta) => void tape.fillMeta(mint, meta));
   tape.onPoolLaunch = (mint) => poolMeta.add(mint);
   // A coin asked about that launched before the stream watched: read from the chain once, then followed live.
-  adoption.current = new Adopter(tape, { rpc: (method, params) => rpcRead(method, params), log: (m) => console.log(`[${config.id}] ${m}`) });
+  // With a Helius key its launch is read too, oldest first: up to ADOPT_LAUNCH_TXS transactions (3,000 by default, 10
+  // credits per 100, so about 300 credits a coin at most).
+  const launchUrl = historyUrl();
+  adoption.current = new Adopter(tape, {
+    rpc: (method, params) => rpcRead(method, params),
+    ...(launchUrl ? { history: historyRpc(launchUrl), launchTxs: Number(process.env.ADOPT_LAUNCH_TXS) || 3_000 } : {}),
+    log: (m) => console.log(`[${config.id}] ${m}`),
+  });
   setTimeout(() => void adoption.current?.resume().catch(() => {}), 30_000).unref();
   if (existsSync(lineageFile)) console.log(`[${config.id}] lineage restored: ${lineage.load(readFileSync(lineageFile, "utf8"))} creators`);
   if (existsSync(sideFile)) console.log(`[${config.id}] side wallets restored: ${sideWallets.load(readFileSync(sideFile, "utf8"))} wallets`);
