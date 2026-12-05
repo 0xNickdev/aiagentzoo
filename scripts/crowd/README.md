@@ -30,3 +30,23 @@ Files: `smart.py` (features from a ledger export, paths point at a local scratch
 3 Dec sweep (first half of the Lab window to choose, second half to check): odds bands, volume, money flow, verdict,
 momentum entries at 10-30 min, the shape of the first five candles and 336 exit rules. Only the crowd signal stayed
 positive in both halves (+14.9% / +12.2%); exit rules tuned on the first half failed on the second, so none shipped.
+
+## Forward record and why it failed (5 Dec)
+
+The thresholds stayed frozen; the forward record is every launch from 3 Dec on, traded the same way (Lab, bought the
+minute it fires, default exits, after costs):
+
+| Window | Trades | Net per trade | 90% interval | Won |
+|---|---|---|---|---|
+| 30 Nov - 2 Dec (chosen on) | 33 | +14.0% | -2.7..+30.9 | 61% |
+| 3 - 4 Dec (forward, 4 Dec graded to ~06:00 UTC) | 29 | -24.3% | -39.0..-7.2 | 31% |
+| live coins at minute five that did not fire, 3 - 4 Dec | 643 | -18.9% | | 22% |
+
+Why (`farm-check.cjs` on the wallet ledger, run in a throwaway container): every firing but one was a relaunch of a
+ticker seen in the 24 hours before (FIGHT x10, PQC Panic x11, Tesla Throne x7, MrBeast, Anthropic, Gemini...). 392
+wallets were early buyers in five or more firings; in most firings they were 85-98% of the early buyers, against 6.6%
+in launches that did not fire, and 62-69% of a firing's early buyers had bought a firing in the 24 hours before
+(launches that did not fire: 11-36%). The "seasoned retail who usually lose" are mostly a farm's volume wallets that
+buy every relaunch of a series and lose by design; the 30 Nov - 2 Dec profit was that series while it pumped. Rules
+tried after seeing 3-4 Dec (first launch of a series only: 9 trades +22% then 7 trades -21%; a cap band; under 90%
+seasoned) do not rescue it and would be post hoc anyway. It stays on the record as a label, not a buy signal.

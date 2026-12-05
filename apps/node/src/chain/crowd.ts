@@ -19,6 +19,9 @@ import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } f
  * is not counted any more.
  * Early buys by wallets with a profitable record predicted nothing (AUC ~0.5), so this is not copy trading.
  * Thresholds were set before any trade was replayed and are not tuned on trades.
+ * Forward (5 Dec): 3-4 Dec, 29 trades, -24.3% net. In most firings 85-98% of the early buyers are the same few hundred
+ * wallets buying relaunch series of famous-name tickers: a farm's volume, not retail (scripts/crowd/README.md). Kept
+ * as a label on the record; not a buy signal.
  */
 export const CROWD = {
   /** Wallet book: sold coins (bought with at least inSol) before a wallet counts, and the win rate under which it loses. */

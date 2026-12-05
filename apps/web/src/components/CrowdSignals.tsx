@@ -73,7 +73,7 @@ export default function CrowdSignals({ north, guardian }: { north: string; guard
       <div className="grid gap-4 border-b border-line p-4 lg:grid-cols-12">
         <p className="max-w-[64ch] text-[14px] leading-[1.6] text-fg-2 lg:col-span-8">
           {t(
-            "At minute five, who is buying. When most of a launch's seasoned early buyers are retail traders who usually lose, the demand is real money, not snipers and farm wallets selling into it. Replayed in the Lab on CoinGecko candles, bought the minute it fires with the Lab's exits and stops filled where the candle actually went: +14% a trade after costs on 33 trades (30 Nov-2 Dec), 61% won, every launch day at or above zero, against -12% for every launch traded the same way. A small sample: the record grows every day.",
+            "At minute five, who is buying: it fires when most of a launch's seasoned early buyers usually lose. Its first days in the Lab looked good (30 Nov-2 Dec: +14% a trade after costs on 33 trades); since 3 Dec it has lost (-24% a trade on 29 trades, 4 Dec partly graded). The reason, found 5 Dec: in most firings 85-98% of those early buyers are the same few hundred wallets, buying run after run of relaunched famous-name tickers. That is a farm's volume, not retail demand. It stays on the record as a label, not a reason to buy.",
           )}
         </p>
         <dl className="grid grid-cols-3 gap-3 text-[12px] lg:col-span-4">
