@@ -279,7 +279,11 @@ export async function readLaunch(mint: string, w: Pick<Where, "kind" | "venue" |
         return null;
       }
     }
-    if (!page || !Array.isArray(page.data)) return null;
+    if (!page || !Array.isArray(page.data)) {
+      // A page that did not come (refused, timed out, the time spent): what was read stands, short of the whole.
+      o.log?.(`launch read ${mint}: page ${Math.round(read / size) + 1} not answered after ${read} transactions${out.creator ? ", kept what was read" : ""}`);
+      break;
+    }
     for (const tx of page.data) {
       const sig = (tx.transaction as { signatures?: string[] }).signatures?.[0];
       if (!sig || tx.meta?.err) continue;
@@ -305,7 +309,10 @@ export async function readLaunch(mint: string, w: Pick<Where, "kind" | "venue" |
       break;
     }
   }
-  if (!out.creator) return null;
+  if (!out.creator) {
+    if (read) o.log?.(`launch read ${mint}: no launch of this mint in its first ${read} transactions`);
+    return null;
+  }
   if (firstAt !== null && firstAt < out.createdAt - 60_000) out.mintCreatedAt = firstAt;
   return out;
 }
@@ -314,18 +321,25 @@ export async function readLaunch(mint: string, w: Pick<Where, "kind" | "venue" |
  * An RPC for the launch read: answers null on a refusal worth trying again (429, a timeout, a server error) and throws
  * on an answer that says the method is not there for this key, so the read stops at once.
  */
-export function historyRpc(url: string, fetchFn: typeof fetch = fetch): Rpc {
+export function historyRpc(url: string, fetchFn: typeof fetch = fetch, log?: (m: string) => void): Rpc {
   return async <T,>(method: string, params: unknown[]): Promise<T | null> => {
     let body: { result?: T; error?: { code?: number; message?: string } };
+    const started = Date.now();
     try {
-      const r = await fetchFn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(20_000) });
-      if (r.status === 429 || r.status >= 500) return null;
+      // A page of whole transactions can be ten megabytes: room to fetch and parse it on a busy node.
+      const r = await fetchFn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(45_000) });
+      if (r.status === 429 || r.status >= 500) {
+        log?.(`${method}: HTTP ${r.status}`);
+        return null;
+      }
       body = (await r.json()) as typeof body;
-    } catch {
+    } catch (e) {
+      log?.(`${method}: ${(e as Error).name === "TimeoutError" ? "timed out" : (e as Error).message} after ${Math.round((Date.now() - started) / 1000)} s`);
       return null;
     }
     if (body.error) {
       const m = body.error.message ?? "";
+      log?.(`${method}: ${m || body.error.code}`);
       if (body.error.code === 429 || /rate|too many/i.test(m)) return null;
       throw new Error(`${method}: ${m || body.error.code}`);
     }
@@ -387,7 +401,8 @@ export class Adopter {
     this.openingMs = o.openingMs ?? 3 * 60_000;
     this.history = o.history ?? null;
     this.launchTxs = o.launchTxs ?? 3_000;
-    this.launchPage = o.launchPage ?? 1_000;
+    // 500 a page: a page of 1,000 whole transactions ran to 12 MB on a busy launch (FBisTd..., 5 Dec).
+    this.launchPage = o.launchPage ?? 500;
     this.launchMs = o.launchMs ?? 12_000;
     this.log = o.log ?? (() => {});
   }
@@ -410,15 +425,22 @@ export class Adopter {
     if (asked?.pending) return true;
     if (!this.history || this.current?.mint === mint) return false;
     const w = this.tape.launchWanted(mint);
-    if (!w || (asked && now - asked.at < this.missMs)) return false;
+    // A read that failed is asked again after two minutes, not ten: nobody waits on this one but the next x-ray.
+    if (!w || (asked && now - asked.at < Math.min(this.missMs, LATE_RETRY_MS))) return false;
     if (this.launchAsked.size > 5_000) this.launchAsked.clear();
     const entry = { at: now, pending: true };
     this.launchAsked.set(mint, entry);
     this.later(async () => {
       try {
-        const launch = await readLaunch(mint, w, this.history!, { txs: this.launchTxs, page: this.launchPage, ms: this.launchMs, backoffMs: this.backoffMs, log: this.log }).catch(() => null);
+        // Behind the cards, so it may take its time: a minute, not the card's twelve seconds.
+        const launch = await readLaunch(mint, w, this.history!, { txs: this.launchTxs, page: this.launchPage, ms: Math.max(this.launchMs, LATE_MS), backoffMs: this.backoffMs, log: this.log }).catch((e: Error) => {
+          this.log(`adopt ${mint}: late launch read failed: ${e.message}`);
+          return null;
+        });
         const merged = launch ? this.tape.mergeLaunch(mint, launch) : null;
-        this.log(`adopt ${mint}: late launch read, ${merged ? `${merged.trades} trades merged${merged.whole ? ", whole" : ""}` : "not read"}`);
+        this.log(`adopt ${mint}: late launch read, ${merged ? `${merged.trades} trades merged${merged.whole ? ", whole" : ""}` : launch ? "already read" : "not read"}`);
+      } catch (e) {
+        this.log(`adopt ${mint}: late launch merge failed: ${(e as Error).message}`);
       } finally {
         entry.pending = false;
       }
@@ -675,6 +697,10 @@ function migratedFrom(tx: Tx, mint: string): string | null {
   const ix = raw.ixs.find((i) => i.program === DBC_PROGRAM && i.data.subarray(0, 8).equals(MIGRATE) && i.accounts[13] === mint);
   return ix?.accounts[0] ?? null;
 }
+
+/** A late launch read (a coin adopted before launch reads): how long it may take, and when a failed one is asked again. */
+const LATE_MS = 60_000;
+const LATE_RETRY_MS = 2 * 60_000;
 
 /** Signatures asked for the card's first page. */
 const PAGE = 250;

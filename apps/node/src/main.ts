@@ -172,7 +172,7 @@ if (config.role === "north") {
   const launchUrl = historyUrl();
   adoption.current = new Adopter(tape, {
     rpc: (method, params) => rpcRead(method, params),
-    ...(launchUrl ? { history: historyRpc(launchUrl), launchTxs: Number(process.env.ADOPT_LAUNCH_TXS) || 3_000 } : {}),
+    ...(launchUrl ? { history: historyRpc(launchUrl, fetch, (m) => console.log(`[${config.id}] launch read: ${m}`)), launchTxs: Number(process.env.ADOPT_LAUNCH_TXS) || 3_000 } : {}),
     log: (m) => console.log(`[${config.id}] ${m}`),
   });
   setTimeout(() => void adoption.current?.resume().catch(() => {}), 30_000).unref();

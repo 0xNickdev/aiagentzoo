@@ -63,7 +63,7 @@ const HISTORY = [
 ];
 
 /** A fake RPC: the curve account is pump.fun's, its signatures newest first, and the history in pages of `size`. */
-function chain(o: { size?: number; history?: "ok" | "missing" | "refuse-once" } = {}) {
+function chain(o: { size?: number; history?: "ok" | "missing" | "refuse-once" | "first-page-only"; emptyPool?: boolean } = {}) {
   const curve = bondingCurveOf(MINT);
   const calls = { history: 0, getTransaction: 0, sigs: 0 };
   let refused = false;
@@ -76,7 +76,8 @@ function chain(o: { size?: number; history?: "ok" | "missing" | "refuse-once" } 
       if (a !== curve) return [] as T;
       // The card's page has the latest two trades only, as a busy pool's would; the walk back to the opening has them all.
       const all = [...HISTORY].reverse().map((t) => ({ signature: t.transaction.signatures[0]!, slot: t.slot, blockTime: t.blockTime }));
-      return ((params[1] as { limit: number }).limit === 1000 ? all : all.slice(0, 2)) as T;
+      // emptyPool: the card's read found no trades at all (a dead coin read back to nothing).
+      return ((params[1] as { limit: number }).limit === 1000 ? all : o.emptyPool ? [] : all.slice(0, 2)) as T;
     }
     if (method === "getTransaction") {
       calls.getTransaction += 1;
@@ -96,6 +97,8 @@ function chain(o: { size?: number; history?: "ok" | "missing" | "refuse-once" } 
       refused = true;
       return null;
     }
+    // A second page that never comes (timed out every time).
+    if (o.history === "first-page-only" && p.paginationToken) return null;
     const from = p.paginationToken ? Number(p.paginationToken) : 0;
     const take = Math.min(p.limit, o.size ?? 1_000);
     const data = HISTORY.slice(from, from + take);
@@ -275,5 +278,43 @@ test("a coin adopted before launch reads gets its launch read late on an x-ray, 
     again.load(tape.snapshot());
     assert.deepEqual(again.token(MINT)!.facts, tape.token(MINT)!.facts);
     assert.equal(again.launchWanted(MINT), null);
+  }
+});
+
+test("a coin adopted with nothing read back (0 buyers, 0 trades) gets its whole launch late, and a page that never comes keeps what was read", async () => {
+  for (const mode of ["ok", "first-page-only"] as const) {
+    // Adopted dead: the card's read found no trades, so the tape holds the coin with 0 buyers.
+    const before = chain({ emptyPool: true });
+    const old = new PumpTape();
+    const a0 = new Adopter(old, { rpc: before.rpc, fetchFn: noDex, gapMs: 0, backoffMs: 0 });
+    assert.equal((await a0.ensure(MINT, 5_000)).state, "tracked");
+    await a0.idle();
+    assert.equal(old.token(MINT)!.facts.buyers, 0);
+    assert.equal(old.token(MINT)!.facts.launch, null);
+
+    const tape = new PumpTape();
+    tape.load(old.snapshot());
+    const { rpc, history } = chain({ emptyPool: true, history: mode, size: 6 });
+    const logs: string[] = [];
+    const a = new Adopter(tape, { rpc, history, fetchFn: noDex, gapMs: 0, backoffMs: 0, launchPage: 6, log: (m) => logs.push(m) });
+    assert.equal(a.readLaunchOf(MINT), true);
+    await a.idle();
+    const f = tape.token(MINT)!.facts;
+    assert.ok(logs.some((m) => m.includes("late launch read,") && m.includes("merged")), logs.join("\n"));
+    assert.equal(f.earlyWallets, 4);
+    assert.equal(f.bundleWallets, 4);
+    if (mode === "ok") {
+      // Nothing on the tape to cut at: every launch trade is new.
+      assert.deepEqual(f.launch, { trades: 12, minutes: 150, whole: true });
+      assert.equal(f.buys, 9);
+      assert.equal(f.sells, 3);
+      assert.equal(f.earlyHeld, 0.09);
+    } else {
+      // The second page timed out: the first six transactions stand, labelled as the first minute.
+      assert.ok(logs.some((m) => m.includes("page 2 not answered after 6 transactions, kept what was read")), logs.join("\n"));
+      assert.deepEqual(f.launch, { trades: 6, minutes: 1, whole: false });
+      assert.equal(f.buys, 6);
+      assert.equal(f.earlyHeld, 0.12);
+    }
   }
 });
