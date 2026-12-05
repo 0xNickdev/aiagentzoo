@@ -3,7 +3,7 @@ Item 3: odds conditioned on the curve level at several checkpoints, against the 
 Lab coins (CoinGecko minute candles, cap in USD), checkpoints 5/10/15/20/30 min. Population at a checkpoint: launches
 still trading (a candle closed in the last 10 min) with cap >= 30 SOL that have not passed the line yet.
 Fit on launches before CUT, test on launches after (and the reverse, for stability).
-    venv/bin/python r/curve.py data/lab-snap.db
+    python scripts/model/odds_curve_study.py lab.db   (trades replay lab-api.ts backtest, checked equal on 62 trades)
 """
 import json, math, sqlite3, sys
 from collections import defaultdict
