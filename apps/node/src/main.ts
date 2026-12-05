@@ -443,7 +443,7 @@ if (radar) {
   const hooks = new Webhooks(join(config.dataDir, "webhooks.json"), (w) => isHolder(w));
   setWebhooks(hooks);
   radar.onSignal = (s, kind) => void hooks.deliver(kind === "confirmed" ? "radar.confirmed" : "radar.candidate", signalPayload(s, solUsd())).catch(() => 0);
-  if (crowdSignals) crowdSignals.onSignal = (s) => void hooks.deliver("radar.crowd", crowdPayload(s, solUsd())).catch(() => 0);
+  // Crowd signals are not delivered since 5 Dec (they lost forward, mostly a farm's relaunch series): still logged and graded.
   console.log(`[${config.id}] radar restored: ${radar.load()} signals, ${radar.restoreDay(join(config.dataDir, "radar-day.json"), join(config.dataDir, "chain-marks.jsonl"))} scored today`);
   // Confirmations given on a graduation alone, before the pool check, are taken back.
   console.log(`[${config.id}] radar restaged: ${radar.restage()} graduated-before-20 confirmations back to candidates`);

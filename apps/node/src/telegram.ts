@@ -1120,7 +1120,8 @@ export function startTelegram(opts: TelegramOptions): () => void {
     }
   };
 
-  // Crowd signals from north go to the same chats as confirmed runners: the one rule our Lab replay keeps in profit.
+  // Crowd signals are no longer pushed (5 Dec): forward on 3-4 Dec they lost (-21.8% on 30 trades) and most firings
+  // were one farm's wallets buying relaunch series. They stay a label on the radar page; crowdTick is kept unscheduled.
   let crowdAt = 0;
   const crowdTick = async () => {
     if (stopped || !opts.northUrl || Date.now() - crowdAt < 30_000) return;
@@ -1149,7 +1150,7 @@ export function startTelegram(opts: TelegramOptions): () => void {
   };
 
   void poll();
-  const timer = setInterval(() => void restored.then(alerts).then(flush).then(radarTick).then(runnerTick).then(crowdTick), 10_000);
+  const timer = setInterval(() => void restored.then(alerts).then(flush).then(radarTick).then(runnerTick), 10_000);
   timer.unref?.();
   return () => {
     stopped = true;
