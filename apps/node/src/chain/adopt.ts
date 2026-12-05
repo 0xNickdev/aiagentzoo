@@ -397,6 +397,35 @@ export class Adopter {
     for (const c of this.tape.unreadAdopted()) await this.readBack(c.mint, { kind: c.kind, ...(c.venue ? { venue: c.venue } : {}), ...(c.poolVenue ? { poolVenue: c.poolVenue } : {}), pool: c.pool, listedAt: null }, null, null, 0).catch(() => {});
   }
 
+  /** Launch reads asked for, by mint: when, and whether one is still waiting or running. One per coin per `missMs`. */
+  private readonly launchAsked = new Map<string, { at: number; pending: boolean }>();
+
+  /**
+   * A coin adopted before launch reads existed (or whose read failed) is still on the tape without its launch: when
+   * someone x-rays it, its launch is read once in the slow lane, within the same budget, and merged into what the tape
+   * holds. True while that read is waiting or running.
+   */
+  readLaunchOf(mint: string, now = Date.now()): boolean {
+    const asked = this.launchAsked.get(mint);
+    if (asked?.pending) return true;
+    if (!this.history || this.current?.mint === mint) return false;
+    const w = this.tape.launchWanted(mint);
+    if (!w || (asked && now - asked.at < this.missMs)) return false;
+    if (this.launchAsked.size > 5_000) this.launchAsked.clear();
+    const entry = { at: now, pending: true };
+    this.launchAsked.set(mint, entry);
+    this.later(async () => {
+      try {
+        const launch = await readLaunch(mint, w, this.history!, { txs: this.launchTxs, page: this.launchPage, ms: this.launchMs, backoffMs: this.backoffMs, log: this.log }).catch(() => null);
+        const merged = launch ? this.tape.mergeLaunch(mint, launch) : null;
+        this.log(`adopt ${mint}: late launch read, ${merged ? `${merged.trades} trades merged${merged.whole ? ", whole" : ""}` : "not read"}`);
+      } finally {
+        entry.pending = false;
+      }
+    });
+    return true;
+  }
+
   /** Where this coin stands, without starting anything. */
   state(mint: string, now = Date.now()): AdoptState | null {
     if (this.tape.has(mint) && this.current?.mint !== mint) return { state: "tracked" };
@@ -494,6 +523,8 @@ export class Adopter {
       this.history ? readLaunch(mint, w, this.history, { txs: this.launchTxs, page: this.launchPage, ms: this.launchMs, backoffMs: this.backoffMs, log: this.log }).catch(() => null) : Promise.resolve(null),
     ]);
     const createdAt = (w.listedAt ?? (Array.isArray(page) && page.length ? (page[page.length - 1]!.blockTime ?? 0) * 1000 : 0)) || Date.now();
+    // Asked once here: a read that failed is not asked again for `missMs`.
+    if (this.history) this.launchAsked.set(mint, { at: Date.now(), pending: false });
     // The card goes up now and the stream follows it from here; who opened it is looked up after, unless the launch read found it.
     const k = this.known.get(mint);
     this.known.delete(mint);

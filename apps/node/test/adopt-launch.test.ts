@@ -223,3 +223,57 @@ test("readLaunch reads the create first, skips what came before it, and the laun
   await assert.rejects(historyRpc("u", answer(200, { error: { code: -32601, message: "Method not found" } }))("m", []), /Method not found/);
   assert.deepEqual(await historyRpc("u", answer(200, { result: { data: [] } }))("m", []), { data: [] });
 });
+
+test("a coin adopted before launch reads gets its launch read late on an x-ray, merged under its live trades, and it survives a restart", async () => {
+  // Adopted the old way: no launch read, the latest trades and a live one on the tape.
+  const before = chain();
+  const old = new PumpTape();
+  const a0 = new Adopter(old, { rpc: before.rpc, fetchFn: noDex, gapMs: 0, backoffMs: 0 });
+  assert.equal((await a0.ensure(MINT, 5_000)).state, "tracked");
+  await a0.idle();
+  const now = Date.now();
+  old.apply({ kind: "trade", mint: MINT, user: wallet(30), isBuy: true, sol: 0.5, tokens: 1e6, ts: now, curveSol: 10 }, now);
+  assert.equal(old.token(MINT)!.facts.launch, null);
+  assert.equal(a0.readLaunchOf(MINT), false);
+
+  // After a deploy: the tape comes back from its snapshot, and the adopter has a launch reader now.
+  for (const budget of [undefined, 4] as const) {
+    const tape = new PumpTape();
+    tape.load(old.snapshot());
+    const { rpc, history, calls } = chain(budget ? { size: 4 } : {});
+    const a = new Adopter(tape, { rpc, history, fetchFn: noDex, gapMs: 0, backoffMs: 0, ...(budget ? { launchTxs: budget, launchPage: budget } : {}) });
+    assert.equal(a.readLaunchOf(MINT), true);
+    // Asked again while it runs: still one read.
+    assert.equal(a.readLaunchOf(MINT), true);
+    await a.idle();
+    assert.equal(calls.history, 1);
+    assert.equal(a.readLaunchOf(MINT), false);
+    const f = tape.token(MINT)!.facts;
+    if (!budget) {
+      // The launch up to the oldest trade the tape had, then its own: nothing twice, the live buy kept.
+      assert.deepEqual(f.launch, { trades: 10, minutes: 120, whole: true });
+      assert.equal(f.buys, 10);
+      assert.equal(f.sells, 3);
+      assert.equal(f.earlyWallets, 4);
+      // The sniper who sold out hours later is netted: the tape had that sell.
+      assert.equal(f.earlyHeld, 0.09);
+      assert.equal(f.bundleWallets, 4);
+      assert.equal(f.bundlers, 4);
+      assert.equal(f.bundlersHeld, 0.09);
+      assert.equal(f.bundlersPeak, 0.12);
+      assert.equal(f.creatorSold, 0);
+    } else {
+      // Only the launch's first block read: what the snipers held then, and the window labelled.
+      assert.equal(f.launch?.whole, false);
+      assert.equal(f.earlyWallets, 3);
+      assert.equal(f.earlyHeld, 0.09);
+      assert.equal(f.buys, 6);
+    }
+    assert.equal(tape.token(MINT)!.creator, CREATOR);
+    // A restart keeps the launch read, the window's numbers with it.
+    const again = new PumpTape();
+    again.load(tape.snapshot());
+    assert.deepEqual(again.token(MINT)!.facts, tape.token(MINT)!.facts);
+    assert.equal(again.launchWanted(MINT), null);
+  }
+});

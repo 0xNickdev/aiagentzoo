@@ -770,6 +770,163 @@ export class PumpTape {
     return out;
   }
 
+  /**
+   * An adopted coin whose launch was never read (adopted before launch reads, or the read failed): where it trades,
+   * for a launch read now. Even when its trades read back reach its launch, the launch block is not known without it.
+   */
+  launchWanted(mint: string): { pool: string; kind: "raydium" | "pumpswap" | "curve"; venue?: Venue; poolVenue?: Venue } | null {
+    const t = this.tokens.get(mint);
+    if (!t || !t.adopted || t.launchRead) return null;
+    const from = t.adoptFrom ?? (t.rayPool ? { kind: "raydium" as const, pool: t.rayPool } : null);
+    return from ? { pool: from.pool, kind: from.kind, ...(t.venue ? { venue: t.venue } : {}), ...(t.gradVenue && from.pool === t.gradPool ? { poolVenue: t.gradVenue } : {}) } : null;
+  }
+
+  /**
+   * A launch read late for an adopted coin already on the tape, merged under what the tape holds: the launch's trades
+   * up to the oldest trade the tape already had (so none is counted twice) are replayed on a scratch tape the way a
+   * launch is, then the tape's own record (the trades read back and every live trade since) is added on top. The first
+   * buyers, the launch block, the bundlers and the dev's launch buy then come from the launch. Whole when the read
+   * reached that oldest trade; otherwise the window's holdings and churn are kept as of its end, as on a fresh adoption.
+   */
+  mergeLaunch(mint: string, l: { creator: string; createdAt: number; createSlot: number | null; mintCreatedAt?: number | null; name?: string; symbol?: string; trades: Array<{ ev: PumpEvent; tx?: string; slot?: number }>; to: number; done: boolean }, now = Date.now()): { trades: number; whole: boolean } | null {
+    const t = this.tokens.get(mint);
+    if (!t || !t.adopted || t.launchRead) return null;
+    const until = t.readFrom ?? t.adoptedAt ?? now;
+    const tsOf = (e: PumpEvent) => (e.kind === "trade" || e.kind === "swap" ? e.ts : 0);
+    const trades = l.trades.filter((x) => tsOf(x.ev) < until);
+    const whole = l.done || l.to >= until;
+    const from = t.adoptFrom ?? { kind: "raydium" as const, pool: t.rayPool ?? "" };
+    const scratch = new PumpTape(this.unit);
+    scratch.adoptToken({ mint, kind: from.kind, ...(t.venue ? { venue: t.venue } : {}), ...(t.gradVenue && from.pool === t.gradPool ? { poolVenue: t.gradVenue } : {}), ...(t.quote ? { quote: t.quote } : {}), ...(t.mayhem ? { mayhem: true } : {}), ...(t.supply ? { supply: t.supply } : {}), pool: from.pool, creator: l.creator, createdAt: l.createdAt, createSlot: l.createSlot }, t.adoptedAt ?? now);
+    const n = scratch.backfill(mint, trades, now);
+    scratch.noteLaunch(mint, { trades: n, to: Math.min(l.to, until), whole });
+    const s = scratch.tokens.get(mint)!;
+
+    // Who launched it and when, from the launch itself.
+    if (l.creator && t.creator !== l.creator) {
+      t.creator = l.creator;
+      const mine = this.byCreator.get(l.creator) ?? [];
+      if (!mine.includes(mint)) mine.push(mint);
+      this.byCreator.set(l.creator, mine);
+    }
+    t.creatorPending = undefined;
+    t.createdAt = l.createdAt;
+    t.createSlot = l.createSlot;
+    if (l.mintCreatedAt && l.mintCreatedAt < t.createdAt - 60_000) t.mintCreatedAt = l.mintCreatedAt;
+    if (l.name && !t.name) t.name = l.name;
+    if (l.symbol && !t.symbol) t.symbol = l.symbol;
+
+    // The launch's buyers first, then the tape's own on top: a wallet in both has its trades added up.
+    const buyers = new Map<string, Buyer>([...s.buyers].map(([w, b]) => [w, { ...b }]));
+    const more = new Set([...(s.moreBuyers ?? []), ...(t.moreBuyers ?? [])]);
+    for (const [w, b] of t.buyers) {
+      const a = buyers.get(w);
+      if (a) {
+        const trades = (a.trades ?? a.buys) + (b.trades ?? b.buys);
+        a.sol += b.sol;
+        a.buys += b.buys;
+        a.tok = (a.tok ?? 0) + (b.tok ?? 0);
+        a.sold = (a.sold ?? 0) + (b.sold ?? 0);
+        a.out = (a.out ?? 0) + (b.out ?? 0);
+        a.trades = trades;
+        a.peak = Math.max(a.peak ?? 0, b.peak ?? 0);
+        if (a.exitAt === undefined && b.exitAt !== undefined && a.tok > 0 && a.sold >= a.tok * 0.9) a.exitAt = b.exitAt;
+      } else if (buyers.size < BUYERS_FULL) buyers.set(w, { ...b });
+      else if (more.size < BUYERS_MAX - BUYERS_FULL) more.add(hash32(w));
+    }
+    // A launch buyer's later trades the tape counted but could not put on them (they were not among its own first
+    // buyers, so a sell landed on nobody): taken from the launch read where it reaches them, holdings only.
+    for (const { ev } of l.trades) {
+      if (tsOf(ev) < until || (ev.kind !== "trade" && ev.kind !== "swap")) continue;
+      // The same for a launch bundler the tape did not know as one.
+      const bag = !t.bundlers?.has(ev.user) ? s.bundlers?.get(ev.user) : undefined;
+      if (bag) {
+        const was = Math.max(0, bag.tok - bag.sold);
+        if (ev.isBuy) bag.tok += ev.tokens;
+        else bag.sold += ev.tokens;
+        s.bundleHeld = Math.max(0, (s.bundleHeld ?? 0) + Math.max(0, bag.tok - bag.sold) - was);
+      }
+      if (t.buyers.has(ev.user) || !s.buyers.has(ev.user)) continue;
+      const b = buyers.get(ev.user)!;
+      b.trades = (b.trades ?? b.buys) + 1;
+      if (ev.isBuy) {
+        b.sol += ev.sol;
+        b.buys += 1;
+        b.tok = (b.tok ?? 0) + ev.tokens;
+      } else {
+        b.sold = (b.sold ?? 0) + ev.tokens;
+        b.out = (b.out ?? 0) + ev.sol;
+        if (b.exitAt === undefined && (b.tok ?? 0) > 0 && b.sold >= (b.tok ?? 0) * 0.9) b.exitAt = ev.ts;
+      }
+    }
+    t.buyers = buyers;
+    t.moreBuyers = more.size ? more : undefined;
+    // The launch block from the whole read: the tape's own trades may already have started inside it.
+    const launchBuys = new Map<string, number>();
+    for (const { ev, slot } of l.trades) {
+      if (ev.kind !== "trade" || !ev.isBuy || ev.user === l.creator || slot === undefined || l.createSlot === null || slot - l.createSlot > BUNDLE_SLOTS) continue;
+      launchBuys.set(ev.user, (launchBuys.get(ev.user) ?? 0) + ev.tokens);
+    }
+    t.launchBuys = launchBuys;
+
+    // Counts add up: the launch's trades come before every one the tape had.
+    t.buys += s.buys;
+    t.sells += s.sells;
+    t.solIn += s.solIn;
+    t.solOut += s.solOut;
+    t.trades15m += s.trades15m;
+    t.ammBuys += s.ammBuys;
+    t.ammSells += s.ammSells;
+    t.ammSolIn += s.ammSolIn;
+    t.ammSolOut += s.ammSolOut;
+    if (s.bumps) t.bumps = (t.bumps ?? 0) + s.bumps;
+    if (s.cfCurve !== undefined) t.cfCurve = (t.cfCurve ?? 0) + s.cfCurve;
+    if (s.cfPool !== undefined) t.cfPool = (t.cfPool ?? 0) + s.cfPool;
+    if (s.cfEst) t.cfEst = true;
+    if (s.tinyBuys) t.tinyBuys = (t.tinyBuys ?? 0) + s.tinyBuys;
+    if ((s.maxBuy ?? 0) > (t.maxBuy ?? 0)) t.maxBuy = s.maxBuy;
+    t.devBought += s.devBought;
+    t.devSold += s.devSold;
+    t.devIn = (t.devIn ?? 0) + (s.devIn ?? 0);
+    t.devOut = (t.devOut ?? 0) + (s.devOut ?? 0);
+    t.devFirstSellAt = s.devFirstSellAt ?? t.devFirstSellAt;
+    if (s.devRebuy) t.devRebuy = true;
+    if (s.dumped) {
+      Object.assign(t, { dumped: true, dumpedAt: s.dumpedAt, capDump: s.capDump, capLow: s.capLow, capHigh: s.capHigh, heldAtDump: s.heldAtDump });
+    } else if (!t.dumped && t.devBought > 0 && t.devSold / t.devBought >= 0.5) {
+      t.dumped = true;
+      t.dumpedAt = t.devFirstSellAt ?? null;
+    }
+    if (s.graduated) t.graduated = true;
+    if (t.curveSol === null && s.curveSol !== null) [t.curveSol, t.curveAt] = [s.curveSol, s.curveAt];
+    if (s.at5) t.at5 = s.at5;
+    if (s.capFirst !== undefined) t.capFirst = s.capFirst;
+    if ((s.capPeak ?? 0) > (t.capPeak ?? 0)) [t.capPeak, t.capPeakAt] = [s.capPeak, s.capPeakAt];
+    // The launch's candles, then the tape's from the first minute after them.
+    if (s.bars?.length) {
+      const last = s.bars[s.bars.length - 6]!;
+      const later: number[] = [];
+      for (let i = 0; i + 5 < (t.bars?.length ?? 0); i += 6) if (t.bars![i]! > last) later.push(...t.bars!.slice(i, i + 6));
+      const bars = [...s.bars, ...later];
+      t.bars = bars.length > BARS_MAX * 6 ? bars.slice(bars.length - BARS_MAX * 6) : bars;
+    }
+    // Bundlers of the launch and of the trades the tape saw after it.
+    if (s.bundlers?.size) {
+      const bundlers = new Map(s.bundlers);
+      for (const [w, b] of t.bundlers ?? []) if (!bundlers.has(w) && bundlers.size < BUNDLERS_MAX) bundlers.set(w, b);
+      t.bundlers = bundlers;
+      t.bundleHeld = (s.bundleHeld ?? 0) + (t.bundleHeld ?? 0);
+      t.bundledSol = (s.bundledSol ?? 0) + (t.bundledSol ?? 0);
+      t.bundlePeak = Math.max(s.bundlePeak ?? 0, t.bundlePeak ?? 0, t.bundleHeld);
+    }
+    if (s.readFrom !== undefined) t.readFrom = Math.min(s.readFrom, t.readFrom ?? Infinity);
+    t.launchRead = s.launchRead;
+    t.crew = undefined;
+    // Its first-second wallets join the sniper lists, unless the launch is older than their two days.
+    if (now - t.createdAt <= 2 * DAY_MS) for (const w of this.earlyWalletsOf(t)) this.noteEarly(w, mint, now);
+    return { trades: n, whole };
+  }
+
   /** Called on every moment, launches included: the long-memory store listens here. Must stay cheap. */
   onMoment?: (e: PulseEvent) => void;
   /** Every SOL-paired trade (curve and PumpSwap), for the per-wallet SOL ledger. Kept cheap: it runs on every trade. */
