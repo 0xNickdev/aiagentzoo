@@ -135,18 +135,19 @@ export interface Odds {
 }
 
 /**
- * The volume layer (fitted 2 Dec 2026 on 9,305 pump.fun launches graded on CoinGecko candles by the Odds Lab,
- * scripts/model/odds_volume.py): each line's odds recalibrated with the SOL traded by minute five, the strongest
- * signal the regrade found that the models above did not use. P = sigmoid(a + b * logit(p) + c * log1p(vol5) * has +
- * d * has), `has` = the launch had 10+ buyers by minute five (the launches the lab has a minute-five mark for). Checked
- * on the newer 30%: AUC 0.81 / 0.91 / 0.93 / 0.92 (was 0.81 / 0.89 / 0.90 / 0.84), its bands close to what happened.
+ * The volume layer (refitted 5 Dec 2026 on 51,711 pump.fun launches graded on CoinGecko candles by the Odds Lab,
+ * scripts/model/odds_volume.py; first fitted 2 Dec on 9,305): each line's odds recalibrated with the SOL traded by
+ * minute five, the strongest signal the regrade found that the models above did not use. P = sigmoid(a + b * logit(p) +
+ * c * log1p(vol5) * has + d * has), `has` = the launch had 10+ buyers by minute five (the launches the lab has a
+ * minute-five mark for). Checked on the newest 30% (3-4 Dec): AUC 0.79 / 0.82 / 0.82 / 0.84 against 0.79 / 0.80 /
+ * 0.79 / 0.79 for the odds alone; log loss a little below the 2 Dec fit on every line.
  */
-export const LAYER_FIT = "2026-12-02";
+export const LAYER_FIT = "2026-12-05";
 const LAYER = [
-  { capSol: 85, a: -1.5152, b: 0.5181, c: 0.9173, d: -3.2725 },
-  { capSol: 300, a: -2.0568, b: 0.5774, c: 0.942, d: -3.103 },
-  { capSol: 700, a: -1.2651, b: 0.7573, c: 0.7822, d: -2.7253 },
-  { capSol: 1400, a: -2.1421, b: 0.6487, c: 0.7562, d: -2.1712 },
+  { capSol: 85, a: -1.3608, b: 0.4839, c: 0.7851, d: -2.6314 },
+  { capSol: 300, a: -2.033, b: 0.5079, c: 0.7105, d: -2.0052 },
+  { capSol: 700, a: -1.9545, b: 0.6026, c: 0.6509, d: -1.7336 },
+  { capSol: 1400, a: -1.5066, b: 0.7095, c: 0.7334, d: -2.1325 },
 ];
 const LAYER_MIN_BUYERS = 10;
 
