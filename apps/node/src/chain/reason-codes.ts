@@ -28,6 +28,7 @@ const TABLE: Array<[RegExp, string]> = [
   [/wallets that bought in the first 5 seconds still hold/, "early_wallets_hold"],
   [/first-second wallets have sniped launches together before/, "sniper_ring"],
   [/serial snipers? got in first/, "serial_snipers"],
+  [/^one operator: the .* this token links to .* tied to this dev on chain/, "socials_operator"],
   [/this token links to .* is also on \d+ other launch/, "socials_reused"],
   // Holders
   [/^one wallet holds \d/, "top_wallet"],

@@ -66,8 +66,8 @@ A real answer (October 23, 2026, check version 5, with `?holders=1`), for a wall
 | `creator_sold`, `creator_selling` | the creator sold half their bag or more; sold part of it |
 | `creator_dumps_launches`, `launch_spam`, `creator_many_launches` | the creator's record: dumps most launches; 30+ launches in 24h; 3+ |
 | `creator_crew`, `creator_buyback_crew`, `creator_bag_moved` | first-second wallets that are the creator's own; the dev came back through them; the bag moved to other wallets |
-| `funder_ring`, `operator`, `operator_graph`, `tool_print`, `funded_buyers` | who is behind it: the funder's other launchers, co-signing wallets, the operator group, the launch tool's print, big buyers paid from one wallet |
-| `launch_bundle`, `bundlers`, `early_wallets_hold`, `sniper_ring`, `serial_snipers`, `socials_reused` | bundles and snipers, and an X or Telegram account reused on fast-dumped launches |
+| `funder_ring`, `operator`, `operator_graph`, `socials_operator`, `tool_print`, `funded_buyers` | who is behind it: the funder's other launchers, co-signing wallets, the operator group, an X or Telegram account shared with fast-dumped launches whose devs are tied to this one on chain (one operator; the account alone is never more than caution), the launch tool's print, big buyers paid from one wallet |
+| `launch_bundle`, `bundlers`, `early_wallets_hold`, `sniper_ring`, `serial_snipers`, `socials_reused` | bundles and snipers, and an X or Telegram account reused on fast-dumped launches (caution at most: no on-chain tie) |
 | `top_wallet`, `top10_wallets`, `top5_buying` | concentration of holders or buying |
 | `no_buyers`, `few_buyers`, `sells_outnumber`, `wash_trading`, `bump_bot`, `curve_dead`, `pool_dead`, `liquidity_pulled`, `pools_emptied` | the trading |
 | `freeze_authority`, `permanent_delegate`, `pause_authority`, `default_frozen`, `non_transferable`, `mint_authority`, `transfer_hook`, `transfer_fee` | what the mint still allows |

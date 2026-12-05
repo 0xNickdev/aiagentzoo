@@ -69,6 +69,11 @@ export interface AccountRecord {
   launches: number;
   /** Launches whose creator sold half their bag or more within five minutes. */
   fastDumps: number;
+  /**
+   * The launch wallets behind those fast dumps (at most 50): what the check ties to this dev on chain before it calls
+   * them one operator. The account alone never does (anyone can paste anyone's link).
+   */
+  dumpDevs?: string[];
   creators: number;
   /** Different devs across every launch that linked it, this one included. */
   devs: number;
@@ -316,6 +321,7 @@ export class SocialsRegistry {
       borrowed: !tiesBack && devs > BORROWED_DEVS,
       launches: outlines.length,
       fastDumps: outlines.filter((o) => o.fastDump).length,
+      dumpDevs: [...new Set(outlines.filter((o) => o.fastDump).map((o) => o.creator))].slice(0, 50),
       creators: new Set(outlines.map((o) => o.creator)).size,
       windowDays: this.windowDays,
       recent: outlines

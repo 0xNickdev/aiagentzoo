@@ -116,7 +116,7 @@ export function LangSwitch({ className = "", compact = false }: { className?: st
 }
 
 /** The operator graph's tie words (apps/node/src/chain/opgraph.ts TIE_TEXT). */
-const TIE_ZH: Record<string, string> = { "same funder": "同一个资助者", "SOL from another launch wallet": "来自其他发币钱包的 SOL", "the same early snipers": "同一批早期狙击手", "the same private launch tool": "同一个私有发币工具", "the same account": "同一个账号" };
+const TIE_ZH: Record<string, string> = { "the same dev wallet": "同一个开发者钱包", "same funder": "同一个资助者", "SOL from another launch wallet": "来自其他发币钱包的 SOL", "the same early snipers": "同一批早期狙击手", "the same private launch tool": "同一个私有发币工具", "the same account": "同一个账号" };
 
 /**
  * The chain's own phrases, written by the nodes in English: "creator sold 92% after 3 min", "pool drained to 0.9 SOL
@@ -231,7 +231,8 @@ const CHAIN: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^launched (\d{4}-\d\d-\d\d), before the stream's window: .*$/, (m) => `${m[1]} 发币，早于数据流的记录范围：没有发币时的记录，只能看到现在谁持有以及开发者的历史`],
   [/^its dev dumped (\d+) of (\d+) launches the zoo has kept$/, (m) => `在我们保存的记录里，它的开发者 ${m[2]} 个币砸了 ${m[1]} 个`],
   // Operator graph, early callers, borrowed accounts and the channel's posts against the chain (nodes, Nov 2026).
-  [/^this dev shares (.+?) as (\d+) other launch wallets? whose (\d+) launches dumped (\d+) times(?:; same (.+))?$/, (m) => `这个开发者与另外 ${m[2]} 个发币钱包有${m[1]!.split(" and ").map((k) => TIE_ZH[k] ?? k).join("和")}，这些钱包的 ${m[3]} 次发币砸了 ${m[4]} 次${m[5] ? `；同一个 ${m[5]}` : ""}`],
+  [/^this dev shares (.+?) as (\d+) other launch wallets?(?: whose|; the group's) (\d+) launches dumped (\d+) times(?:; same (.+))?$/, (m) => `这个开发者与另外 ${m[2]} 个发币钱包有${m[1]!.split(" and ").map((k) => TIE_ZH[k] ?? k).join("和")}，这些钱包的 ${m[3]} 次发币砸了 ${m[4]} 次${m[5] ? `；同一个 ${m[5]}` : ""}`],
+  [/^one operator: the (X account|X community|Telegram group) this token links to \((.+)\) is also on (\d+) other launch(?:es)? from the last (48 hours|\d+ days); their dev sold within 5 minutes on (\d+), and (\d+) of those devs (?:is|are) tied to this dev on chain \((.+)\)$/, (m) => `同一个操盘手：这个币关联的${m[1] === "Telegram group" ? " Telegram 群" : m[1] === "X community" ? " X 社区" : " X 账号"}（${m[2]}）在过去 ${m[4] === "48 hours" ? "48 小时" : m[4]!.replace(" days", " 天")}还出现在另外 ${m[3]} 个币上，其中 ${m[5]} 个的开发者 5 分钟内就卖了；其中 ${m[6]} 个开发者与这个开发者在链上有关联（${m[7]!.split(" and ").map((k) => TIE_ZH[k] ?? k).join("和")}）`],
   [/^called early by (\S+)(?: and (\d+) more good callers?)?, (?:in the first minute|(\d+) min after launch) \(record: (\d+) of (\d+) calls ended up, (\d+) dead(?:, median ([\d.]+)x)?\)$/, (m) => `${m[1]} ${m[2] ? `和另外 ${m[2]} 个靠谱叫单者` : ""}${m[3] ? `在发币 ${m[3]} 分钟后` : "在第一分钟"}就喊了（战绩：${m[5]} 次喊单 ${m[4]} 次上涨，${m[6]} 次归零${m[7] ? `，中位 ${m[7]}x` : ""}）`],
   [/^this (X account|X community|Telegram group) \((.+)\) appears on (\d+) launches by (\d+) different devs; it is likely borrowed$/, (m) => `这个${m[1] === "Telegram group" ? " Telegram 群" : m[1] === "X community" ? " X 社区" : " X 账号"}（${m[2]}）出现在 ${m[4]} 个不同开发者的 ${m[3]} 次发币上：多半是借用的`],
   [/^the (X account|X community|Telegram group) this token links to \((.+)\) is also on (\d+) other launch(?:es)? from the last (\d+) days; their dev sold within 5 minutes on (\d+)$/, (m) => `这个币关联的${m[1] === "Telegram group" ? " Telegram 群" : m[1] === "X community" ? " X 社区" : " X 账号"}（${m[2]}）在过去 ${m[4]} 天还出现在另外 ${m[3]} 个币上，其中 ${m[5]} 个的开发者 5 分钟内就卖了`],

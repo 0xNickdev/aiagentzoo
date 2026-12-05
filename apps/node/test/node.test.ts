@@ -1864,9 +1864,32 @@ test("an X account reused across launches whose devs sold within minutes is name
   assert.equal(linked!.social.label, "@RugCrew_");
   assert.equal(linked!.launches, 3, "the other launches, not this one");
   assert.equal(linked!.fastDumps, 3);
+  // The account alone ties nothing on chain: never more than caution (anyone can paste anyone's link).
   const c = checkToken(fresh, { symbol: "R3", facts: tape.facts(fresh)!, creatorRecord: tape.creator(pad("Dev3x")) }, { socials: reg.forMint(fresh) });
-  assert.equal(c.verdict, "avoid");
-  assert.match(c.reasons.join(" "), /X account this token links to \(@RugCrew_\) is also on 3 other launches from the last 48 hours; their dev sold within 5 minutes on 3/);
+  assert.notEqual(c.verdict, "avoid");
+  assert.ok(c.reasons.includes("the X account this token links to (@RugCrew_) is also on 3 other launches from the last 48 hours; their dev sold within 5 minutes on 3"), c.reasons.join(" | "));
+  assert.ok(c.codes.includes("socials_reused"));
+  assert.deepEqual([...linked!.dumpDevs!].sort(), [pad("Dev1x"), pad("Dev2x")].sort());
+  // The same account plus a funder that paid this dev and one of the dumping devs: one operator, avoid, said why.
+  const lineage = { creator: pad("Dev3x"), funder: pad("Fund3x"), funderIsHot: false, funderLabel: null, funderService: null, siblings: [{ wallet: pad("Dev1x"), launches48h: 2, dumped: 2 }], siblingLaunches48h: 2, siblingDumped48h: 2, tracedAt: now };
+  const tied = checkToken(fresh, { symbol: "R3", facts: tape.facts(fresh)!, creatorRecord: tape.creator(pad("Dev3x")) }, { socials: reg.forMint(fresh), lineage });
+  assert.equal(tied.verdict, "avoid");
+  const op = tied.reasons.find((r) => r.startsWith("one operator:"));
+  assert.match(op ?? "", /\(@RugCrew_\) is also on 3 other launches .* and 1 of those devs is tied to this dev on chain \(same funder\)$/);
+  assert.equal(tied.codes[tied.reasons.indexOf(op!)], "socials_operator");
+  // An exchange that paid both ties no one: back to caution.
+  const viaExchange = checkToken(fresh, { symbol: "R3", facts: tape.facts(fresh)!, creatorRecord: tape.creator(pad("Dev3x")) }, { socials: reg.forMint(fresh), lineage: { ...lineage, funderIsHot: true } });
+  assert.notEqual(viaExchange.verdict, "avoid");
+  // The operator graph (on-chain ties only) holding a dumping dev: one operator too; a group at the member cap is too broad.
+  const graph = { id: pad("Dev2x"), creators: 2, members: [pad("Dev2x"), pad("Dev3x")], launches: 2, dumped: 1, accounts: [], ties: { print: 1 }, near: [], firstSeen: now };
+  const byGraph = checkToken(fresh, { symbol: "R3", facts: tape.facts(fresh)!, creatorRecord: tape.creator(pad("Dev3x")) }, { socials: reg.forMint(fresh), graph });
+  assert.equal(byGraph.verdict, "avoid");
+  assert.match(byGraph.reasons.join(" "), /tied to this dev on chain \(the same private launch tool\)/);
+  const broad = checkToken(fresh, { symbol: "R3", facts: tape.facts(fresh)!, creatorRecord: tape.creator(pad("Dev3x")) }, { socials: reg.forMint(fresh), graph: { ...graph, tooBroad: true } });
+  assert.notEqual(broad.verdict, "avoid");
+  // A group held only by an account edge is no group: accounts never join (opgraph), and an account tie is not on chain.
+  const accountOnly = checkToken(fresh, { symbol: "R3", facts: tape.facts(fresh)!, creatorRecord: tape.creator(pad("Dev3x")) }, { socials: reg.forMint(fresh), graph: { ...graph, ties: { account: 2 } } });
+  assert.notEqual(accountOnly.verdict, "avoid");
   assert.equal(reg.reused()[0]!.fastDumps, 3);
   // A coin named after the account it links to is about that account: @chatgpt on ChatGPT coins is never listed.
   for (let i = 0; i < 3; i++) {

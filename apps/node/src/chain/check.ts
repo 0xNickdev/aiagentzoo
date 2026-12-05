@@ -2,7 +2,7 @@ import type { Odds } from "./odds.ts";
 import { reasonCodes } from "./reason-codes.ts";
 import { printWarning, type PrintRecord } from "./fingerprint.ts";
 import { operatorWarning, type OperatorRecord } from "./operators.ts";
-import { operatorGraphWarning, type OperatorSummary } from "./opgraph.ts";
+import { ONCHAIN_TIES, operatorGraphWarning, type OperatorSummary, TIE_TEXT, type TieType } from "./opgraph.ts";
 import { curveCapOf, CURVE_DEAD_SOL, POOL_DEAD_SOL } from "../agents/judgement.ts";
 import type { HolderReport, TokenRights } from "./holders.ts";
 import { handNote, handWarning, type HandReport } from "./hand.ts";
@@ -335,6 +335,39 @@ export function devSellRead(f: Pick<ChainFacts, "creatorSold" | "devSell">): { l
   return { level: main && held < DEV_SELL.holdKeep ? "avoid" : "caution", line };
 }
 
+/**
+ * The on-chain tie between this dev and the devs behind an account's dumped launches: the same launch wallet, a
+ * funder that paid both (not an exchange, a hot wallet or a launchpad), or the operator graph's group (on-chain ties
+ * only; a group at the member cap is too broad to be one hand). Null when the account is all that links them.
+ */
+export function accountTie(dumpDevs: string[], creator: string | null, graph: OperatorSummary | null, lineage: LineageView | null): { devs: number; how: string } | null {
+  if (!dumpDevs.length) return null;
+  const tied = new Set<string>();
+  const how = new Set<string>();
+  if (creator && dumpDevs.includes(creator)) {
+    tied.add(creator);
+    how.add("the same dev wallet");
+  }
+  if (graph && !graph.tooBroad && graph.creators >= 2) {
+    const kinds = (Object.keys(graph.ties) as TieType[]).filter((k) => ONCHAIN_TIES.has(k) && (graph.ties[k] ?? 0) > 0);
+    const members = new Set(graph.members);
+    const hit = dumpDevs.filter((d) => d !== creator && members.has(d));
+    if (hit.length && kinds.length) {
+      for (const d of hit) tied.add(d);
+      for (const k of kinds.slice(0, 2)) how.add(TIE_TEXT[k]);
+    }
+  }
+  if (lineage && lineage.funder && !lineage.funderIsHot && !lineage.funderService && !lineage.funderLabel) {
+    const sib = new Set(lineage.siblings.map((s) => s.wallet));
+    const hit = dumpDevs.filter((d) => d !== creator && sib.has(d));
+    if (hit.length) {
+      for (const d of hit) tied.add(d);
+      how.add("same funder");
+    }
+  }
+  return tied.size ? { devs: tied.size, how: [...how].join(" and ") } : null;
+}
+
 export const PARTIAL_NOTE = "trades before we watched could not be read yet";
 
 export function checkToken(
@@ -440,8 +473,14 @@ export function checkToken(
     }
     if (a.fastDumps < 2) continue;
     const said = `the ${kind} this token links to (${a.social.label}) is also on ${a.launches} other launch${a.launches === 1 ? "" : "es"} from the last ${(a.windowDays ?? 2) <= 2 ? "48 hours" : `${a.windowDays} days`}; their dev sold within 5 minutes on ${a.fastDumps}`;
-    if (a.fastDumps >= 3) flag(avoid, said, WEIGHT.socialsAvoid);
-    else flag(caution, said, WEIGHT.socialsCaution);
+    // One account plus an on-chain tie to the devs who dumped (same wallet, same funder, the operator graph) is one
+    // operator. The account alone is never more than caution: anyone can paste anyone's link into the metadata.
+    const tie = accountTie(a.dumpDevs ?? [], c?.wallet ?? null, opts.graph ?? null, opts.lineage ?? null);
+    if (tie) {
+      const text = `one operator: ${said}, and ${tie.devs} of those devs ${tie.devs === 1 ? "is" : "are"} tied to this dev on chain (${tie.how})`;
+      if (a.fastDumps >= 3) flag(avoid, text, WEIGHT.socialsAvoid);
+      else flag(caution, text, WEIGHT.socialsCaution);
+    } else flag(caution, said, WEIGHT.socialsCaution);
   }
 
   // Wallets in before anyone could see the token, still sitting on a big share: they decide when it dies.

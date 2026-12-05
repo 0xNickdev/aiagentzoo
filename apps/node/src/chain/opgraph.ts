@@ -405,7 +405,7 @@ export class OperatorGraph {
   }
 }
 
-const TIE_TEXT: Record<TieType, string> = {
+export const TIE_TEXT: Record<TieType, string> = {
   funder: "same funder",
   transfer: "SOL from another launch wallet",
   snipers: "the same early snipers",
