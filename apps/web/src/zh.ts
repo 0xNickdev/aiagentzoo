@@ -3062,4 +3062,6 @@ export const ZH: Record<string, string> = {
   "The wallet did not connect, so nothing was bought.": "钱包没有连接，所以没有买入。",
   "Day by day, by launch day (UTC)": "按发行日（UTC）逐日结果",
   "Replayed in the Lab on CoinGecko candles, bought the minute it fires with the Lab's exits and stops filled where the candle actually went: +14% a trade after costs on 33 trades (30 Nov-2 Dec), 61% won, every launch day at or above zero, against -12% for every launch traded the same way. A small sample: the record grows every day.": "在 Lab 里用 CoinGecko K 线回放，信号出现的那一分钟买入，用 Lab 的退出规则，止损按 K 线实际走到的价格成交：扣除成本后每笔 +14%，共 33 笔（11 月 30 日至 12 月 2 日），61% 盈利，每个发行日都不低于零；同样方式交易所有发行为 -12%。样本还小：记录每天都在增长。",
+  "From here, minute {m}:": "从现在看（第 {m} 分钟）：",
+  "Where the curve stands now, not a signal to buy.": "按曲线现在的位置估算，不是买入信号。",
 };

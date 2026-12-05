@@ -38,6 +38,8 @@ export interface Odds {
   solUsd?: number;
   /** The same minute-five read for higher caps (SOL): the chance the cap passes each after minute five. */
   ladder?: Array<{ capSol: number; p: number; base: number }>;
+  /** Minutes 10 to 30: the chance to pass each line from where the curve stands now (a line passed reads passed). */
+  fromHere?: { minute: number; lines: Array<{ capSol: number; p: number; passed: boolean }>; fit: string };
 }
 
 export interface ToolStat {

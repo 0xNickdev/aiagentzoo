@@ -11,7 +11,7 @@ import { checkToken, oddsRunNote, outsideCheck, poolCheck } from "../chain/check
 import { pools } from "./pools.ts";
 import { tagAll } from "../chain/tags.ts";
 import { originOf } from "../chain/origin.ts";
-import { oddsOf } from "../chain/odds.ts";
+import { fromHere, oddsOf } from "../chain/odds.ts";
 import { solUsd } from "../chain/price.ts";
 import { FREE_DEEP_PER_MIN, FREE_PER_MIN, HOLDER_DEEP_PER_MIN, HOLDER_PER_MIN, issueKey, keyFrom, walletOfKey } from "../chain/keys.ts";
 import { HOLDER_MIN, isHolder, TOKEN_MINT } from "../holders.ts";
@@ -184,6 +184,10 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
       const read = tape.oddsInputs(mint, oddsOutsideOf(mint, found.creator, funder));
       if (read) {
         const odds = oddsOf(read.inputs, read.at, read);
+        // From minute 10 to 30: the odds from where the curve stands now, beside what minute five said.
+        const curve = tape.curveNow(mint);
+        const here = curve ? fromHere([odds.run, ...odds.ladder.map((l) => l.p)], curve) : null;
+        if (here) odds.fromHere = here;
         // What the dev did since: the odds stay, as the record of what minute five said.
         const dumped = (found.facts.creatorSold ?? 0) >= 0.5;
         // Today's SOL price beside the odds, so the site says caps in dollars as the bot does.

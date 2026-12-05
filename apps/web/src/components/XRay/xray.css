@@ -501,6 +501,9 @@
 .x-orec { color: var(--fg-4); font-size: 12px; line-height: 1.45; text-decoration: none; }
 .x-orec:hover { color: var(--fg); }
 .x-osettled { margin: 0; color: var(--fg-4); font-size: 12px; }
+.x-ohere { margin: 0; color: var(--fg-3); font: 12px/1.5 var(--mono); }
+.x-ohere > span:first-child { color: var(--fg-4); }
+.x-ohere small { display: block; color: var(--fg-4); font-size: 11px; }
 .x-tinfo { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
 .x-tinfo + .x-oline { margin-top: 16px; }
 .x-tinfo dl { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }

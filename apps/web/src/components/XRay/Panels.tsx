@@ -196,6 +196,25 @@ function Ladder({ o }: { o: NonNullable<XRayReport["check"]["odds"]> }) {
 }
 
 /**
+ * From minute 10 to 30: the chance to pass each line from where the curve stands now, beside what minute five said.
+ * Better calibrated than the minute-five odds on coins still trading, and not a buy signal (odds.ts CURVE_FIT).
+ */
+function FromHere({ h, solUsd }: { h: NonNullable<NonNullable<XRayReport["check"]["odds"]>["fromHere"]>; solUsd?: number }) {
+  return (
+    <p className="x-ohere">
+      <span>{t("From here, minute {m}:", { m: h.minute })}</span>{" "}
+      {h.lines.map((l, i) => (
+        <span key={l.capSol}>
+          {i > 0 ? " · " : ""}
+          {capOf(l.capSol, solUsd)} {l.passed ? t("passed") : `${oddsPct(l.p)}%`}
+        </span>
+      ))}
+      <small>{t("Where the curve stands now, not a signal to buy.")}</small>
+    </p>
+  );
+}
+
+/**
  * The odds' record, graded on CoinGecko's candles by the Odds Lab: how often launches given odds like these passed the
  * line. Read once per page; shown only when the band holds enough coins to mean something.
  */
@@ -251,6 +270,7 @@ function OddsLine({ r }: { r: XRayReport }) {
         </a>
       )}
       {o.ladder && o.ladder.length > 0 && <Ladder o={o} />}
+      {o.fromHere && !o.settled && <FromHere h={o.fromHere} solUsd={o.solUsd} />}
       {o.settled && <p className="x-osettled">{o.settled.ran ? t("Since then: ran to {s}", { s: capOf(o.settled.peakSol, o.solUsd) }) : t("Since then: no run in {h}", { h: hoursOf(o.settled.ageMin) })}</p>}
     </div>
   );

@@ -132,6 +132,76 @@ export interface Odds {
   raw?: { run: number; ladder: number[] };
   /** Set when the volume layer applied. */
   layer?: string;
+  /**
+   * The odds from where the coin stands now (minutes 10 to 30), on each line it has not passed yet: the minute-five
+   * odds above stay as the record of what minute five said. A probability, not a buy signal (see CURVE_FIT).
+   */
+  fromHere?: FromHere;
+}
+
+/** What the curve layer reads: the coin's own minute candles (cap in SOL) up to now. */
+export interface CurveNow {
+  /** Minutes since launch. */
+  minute: number;
+  /** The last closed minute's close, its cap at minute five, and the highest high so far. */
+  capSol: number;
+  cap5Sol: number;
+  highSol: number;
+  /** Minutes since the last minute with a trade closed; minutes with a trade so far; of the last five. */
+  quietMin: number;
+  minutesTraded: number;
+  recent5: number;
+}
+
+export interface FromHere {
+  minute: number;
+  lines: Array<{ capSol: number; p: number; passed: boolean }>;
+  fit: string;
+}
+
+/**
+ * The curve layer (fitted 5 Dec 2026, scripts/model/odds_curve.py, on 51,711 pump.fun launches the Odds Lab graded on
+ * CoinGecko minute candles, 30 Nov - 4 Dec; checkpoints at minutes 10, 15, 20 and 30): the chance a coin still trading
+ * passes each line from where it stands, given the minute-five odds as shown and its curve since: the cap now (the
+ * curve level, arXiv 2602.14860), its rise from minute five, how far it is off its high, and how it trades.
+ * P = sigmoid(b0 + lp5 * logit(p5) + logCap * ln(cap) + logRise5 * ln(cap / cap5) + logOffHigh * ln(high / cap)
+ * + quietMin * quiet + logMinTraded * ln(1 + minutes traded) + recent5 * recent + logT * ln(minute)).
+ * Out of time (fit on launches before 2 Dec 12:00, checked after, and the reverse), on coins still trading: AUC 0.72 ->
+ * 0.86, 0.77 -> 0.88, 0.85 -> 0.94, 0.86 -> 0.95 (85 / 300 / 700 / 1,400 SOL) against the minute-five odds, Brier lower
+ * on every line, calibration slope 0.5-0.8 -> 0.85-1.2. The minute-five odds said 39% on the 300 SOL line for coins
+ * that passed it 8-9% of the time by minute 10-30; this says 43% where 37-40% did.
+ * Not a trade signal: buying the top tenth by it at the checkpoint lost as much as buying by the minute-five odds
+ * (-10% to -15% a trade after costs, both halves). It says where a coin is likely to go, not that the move pays.
+ */
+export const CURVE_FIT = "2026-12-05";
+const CURVE_MIN = 10;
+const CURVE_MAX = 30;
+const CURVE: Array<{ capSol: number; b0: number; lp5: number; logCap: number; logRise5: number; logOffHigh: number; quietMin: number; logMinTraded: number; recent5: number; logT: number }> = [
+  { capSol: 85, b0: -6.9538, lp5: 0.5092, logCap: 1.4326, logRise5: 1.4018, logOffHigh: -2.4454, quietMin: -0.0091, logMinTraded: 0.8489, recent5: 0.052, logT: -0.2503 },
+  { capSol: 300, b0: -5.9464, lp5: 0.4338, logCap: 1.0414, logRise5: 0.0605, logOffHigh: -2.1286, quietMin: -0.1129, logMinTraded: 0.2232, recent5: -0.0466, logT: 0.2529 },
+  { capSol: 700, b0: -7.5794, lp5: 0.4274, logCap: 1.3993, logRise5: 0.1172, logOffHigh: -2.087, quietMin: -0.1855, logMinTraded: -0.4504, recent5: -0.0091, logT: 0.6446 },
+  { capSol: 1400, b0: -8.0714, lp5: 0.3561, logCap: 1.3825, logRise5: 0.0088, logOffHigh: -1.6194, quietMin: -0.2531, logMinTraded: -0.0593, recent5: -0.138, logT: 0.2921 },
+];
+
+/**
+ * The odds from here, or null outside what the layer was fitted on: minutes 10 to 30, the coin still trading (a minute
+ * with a trade closed in the last 10) at 30 SOL or more. `shown` is the minute-five odds per line as shown (the run,
+ * then the ladder). A line already passed reads passed; a higher line is never above a lower one.
+ */
+export function fromHere(shown: number[], c: CurveNow): FromHere | null {
+  if (c.minute < CURVE_MIN || c.minute > CURVE_MAX || c.quietMin > 10 || c.capSol < 30 || c.cap5Sol <= 0 || shown.length < CURVE.length) return null;
+  const lg = (p: number) => {
+    const q = Math.min(Math.max(p, 1e-4), 1 - 1e-4);
+    return Math.log(q / (1 - q));
+  };
+  let cap = 1;
+  const lines = CURVE.map((m, k) => {
+    if (c.highSol >= m.capSol) return { capSol: m.capSol, p: 1, passed: true };
+    const z = m.b0 + m.lp5 * lg(shown[k]!) + m.logCap * Math.log(c.capSol) + m.logRise5 * Math.log(Math.max(c.capSol, 1) / Math.max(c.cap5Sol, 1)) + m.logOffHigh * Math.log(Math.max(c.highSol, c.capSol) / c.capSol) + m.quietMin * c.quietMin + m.logMinTraded * Math.log1p(c.minutesTraded) + m.recent5 * c.recent5 + m.logT * Math.log(c.minute);
+    cap = Math.min(cap, 1 / (1 + Math.exp(-z)));
+    return { capSol: m.capSol, p: Math.round(cap * 1000) / 1000, passed: false };
+  });
+  return { minute: Math.round(c.minute), lines, fit: CURVE_FIT };
 }
 
 /**

@@ -8,7 +8,7 @@
  * Without a stream configured, nothing here runs and the agents fall back to the pump.fun HTTP API.
  */
 import { curvePrice, TradeRing, type TradeRow } from "./radar-trades.ts";
-import type { OddsInputs } from "./odds.ts";
+import type { CurveNow, OddsInputs } from "./odds.ts";
 import type { Unit } from "./price.ts";
 import { type OperatorRecord, Operators } from "./operators.ts";
 import { COMMON_WALLETS, type PrintRecord, type ToolPrint } from "./fingerprint.ts";
@@ -1734,6 +1734,37 @@ export class PumpTape {
         ...outside,
       },
     };
+  }
+
+  /**
+   * Where a pump.fun launch stands now, from its own minute candles, for the odds' curve layer (odds.ts fromHere):
+   * read as the Lab's CoinGecko candles were in the fit, from minutes closed by now only. Null without candles.
+   */
+  curveNow(mint: string, now = Date.now()): CurveNow | null {
+    const t = this.tokens.get(mint);
+    if (!t || t.quote || t.venue || t.adopted || !t.bars?.length) return null;
+    const b = t.bars;
+    const nowS = now / 1000;
+    const bornS = t.createdAt / 1000;
+    let close = 0;
+    let high = 0;
+    let lastEnd = 0;
+    let traded = 0;
+    let recent = 0;
+    let cap5: number | null = null;
+    for (let i = 0; i < b.length; i += 6) {
+      const m = b[i]!;
+      if (m + 60 > nowS) break;
+      close = b[i + 4]!;
+      high = Math.max(high, b[i + 2]!);
+      lastEnd = m + 60;
+      traded++;
+      if (m + 60 > nowS - 300) recent++;
+      if (m + 60 <= bornS + 5 * 60) cap5 = close;
+    }
+    if (!traded) return null;
+    const a5 = t.at5?.curve;
+    return { minute: (now - t.createdAt) / 60_000, capSol: close, cap5Sol: a5 != null ? (30 + a5) ** 2 / 32.19 : (cap5 ?? close), highSol: high, quietMin: (nowS - lastEnd) / 60, minutesTraded: traded, recent5: recent };
   }
 
   /** Every first-second wallet of a token: what it took, what it still holds, how often it snipes and whose launches. */
