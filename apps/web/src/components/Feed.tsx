@@ -19,8 +19,13 @@ interface Coin {
   createdAt: number;
   image?: string;
   verdict: "pass" | "caution";
-  /** Survival odds from the odds model, when the node sends them: the chance, as of minute five, that it runs past 85 SOL. */
-  odds?: { run: number } | null;
+  /**
+   * The odds model's read: `run`, as of minute five, the chance it passes 85 SOL; `next`, the first line above its cap
+   * now with the freshest read there is (from the curve between minutes 10 and 30, else minute five's).
+   */
+  odds?: { run: number; next?: { capSol: number; capUsd: number | null; p: number; read: "now" | "minute5" } | null } | null;
+  /** Coinbase-style label from the check: the volume is wallets selling back what they bought, or bump bots. */
+  artificialVolume?: { pct: number | null; bumps: number } | null;
   reason: string | null;
   buyers: number;
   buys: number;
@@ -193,8 +198,20 @@ function Row({ c, solUsd, amount, onState }: { c: Coin; solUsd: number | null; a
         <span className={`inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border px-1.5 text-[11.5px] font-medium ${pass ? "border-lit-edge text-lit" : "border-[#4a3a22] text-warn"}`}>
           <span className={`h-1.5 w-1.5 rounded-full ${pass ? "bg-lit" : "bg-warn"}`} />
           {pass ? t("no red flags") : t("caution")}
-          {c.odds && Number.isFinite(c.odds.run) ? <span className="font-normal text-fg-2">· {t("{p}% to pass 85 SOL", { p: oddsPct(c.odds.run) })}</span> : null}
+          {c.odds?.next ? (
+            <span className="font-normal text-fg-2">· {t("{p}% to pass {c}", { p: oddsPct(c.odds.next.p), c: c.odds.next.capUsd !== null ? usd(c.odds.next.capUsd) : `${c.odds.next.capSol} SOL` })}</span>
+          ) : c.odds && Number.isFinite(c.odds.run) && c.odds.next === undefined ? (
+            <span className="font-normal text-fg-2">· {t("{p}% to pass 85 SOL", { p: oddsPct(c.odds.run) })}</span>
+          ) : null}
         </span>
+        {c.artificialVolume && (
+          <span
+            className="inline-flex h-5 shrink-0 items-center rounded-[4px] border border-[#4a3a22] px-1.5 text-[11.5px] text-warn"
+            title={c.artificialVolume.pct !== null ? t("at least {p}% of the trading is wallets selling back what they just bought: volume, not holders", { p: c.artificialVolume.pct }) : t("a bot bought and sold it in the same transaction {n} times to keep it on the front page", { n: c.artificialVolume.bumps })}
+          >
+            {t("Artificial volume")}
+          </span>
+        )}
         {!c.graduated && (
           <span className="h-[3px] flex-1 overflow-hidden rounded-sm bg-night-raised" title={t("bonding curve")}>
             <span className="block h-full bg-[#59605c]" style={{ width: `${Math.round(c.progress * 100)}%` }} />

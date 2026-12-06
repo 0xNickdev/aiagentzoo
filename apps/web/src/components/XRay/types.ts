@@ -107,6 +107,8 @@ export interface Check {
     earlyHeldPct: number | null;
     crewHeldPct?: number | null;
     churnPct: number | null;
+    /** Set when the volume is not holders: churn from 30% (a floor) or three bump-bot trades; the check's own cautions. */
+    artificialVolume?: { pct: number | null; bumps: number } | null;
     bumps: number | null;
     creatorCrew: number | null;
     ringWallets: number | null;

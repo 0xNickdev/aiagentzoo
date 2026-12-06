@@ -312,6 +312,8 @@ export default function XRay() {
         <div className="x-grp">ZOO</div>
         <nav className="x-navl" aria-label={t("Site")}>
           <a href="/feed">{ICONS.feed}{t("Live feed")}</a>
+          <a href="/radar">{ICONS.radar}{t("Radar")}</a>
+          <a href="/lab">{ICONS.lab}{t("Odds Lab")}</a>
           <a href="/contests">{ICONS.contests}{t("Contests")}</a>
           <a href="/x402">{ICONS.api}{t("API & x402")}</a>
         </nav>
@@ -399,6 +401,12 @@ export default function XRay() {
             {busy ? <span className="x-kbd">{t("reading")}</span> : input && mintIn(input) && mintIn(input) !== report?.mint ? <button type="submit" className="x-go">{t("X-ray")}</button> : <span className="x-kbd">⌘K</span>}
           </form>
           <span className="x-barsp" />
+          {/* The terminal covers the site's nav: the other boards stay one click away from any coin. */}
+          <nav className="x-apps" aria-label={t("Site")}>
+            <a href="/feed">{t("Feed")}</a>
+            <a href="/radar">{t("Radar")}</a>
+            <a href="/lab">{t("Lab")}</a>
+          </nav>
           {r && stream && (
             <span className="x-upd">
               <span className={`x-pulse ${stream.live ? "" : "off"}`} />

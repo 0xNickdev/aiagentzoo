@@ -79,6 +79,7 @@ export function VerdictPanel({ r, market, span = "x-s5", compact = false }: Ctx 
         <span className="x-chip">{venue} · {ageOf(r)}</span>
         {f?.graduated && <span className="x-chip">{f.poolSol != null ? t("graduated · pool {s} {u}", { s: f.poolSol < 1 ? f.poolSol.toFixed(2) : Math.round(f.poolSol), u: unitOf(r.mint) }) : t("graduated")}</span>}
         {f?.mayhem && <span className="x-chip x-w">{t("Mayhem mode")}</span>}
+        <ArtificialChip f={f} />
         {market?.mcapUsd != null && !r.pool?.taken && (
           <span className="x-chip">
             {t("mcap {m}", { m: usdShort(market.mcapUsd) })}
@@ -87,6 +88,7 @@ export function VerdictPanel({ r, market, span = "x-s5", compact = false }: Ctx 
         )}
       </div>}
       <BirthNote r={r} />
+      {compact && f?.artificialVolume && <div className="x-vtop"><ArtificialChip f={f} /></div>}
       <div className="x-vword">
         <h1 data-x="vword" className={vw.long ? "x-long" : ""} style={{ color: tone.color }}>
           {t(vw.w)}
@@ -122,6 +124,19 @@ export function VerdictPanel({ r, market, span = "x-s5", compact = false }: Ctx 
       {compact && <TokenInfo r={r} />}
       {compact && <OddsLine r={r} />}
     </Pn>
+  );
+}
+
+/** The artificial-volume label, Coinbase style: the volume is wallets selling back what they bought, or bump bots. */
+function ArtificialChip({ f }: { f: XRayReport["check"]["facts"] }) {
+  const a = f?.artificialVolume;
+  if (!a) return null;
+  const what = a.pct !== null ? t("{p}%+ churn", { p: a.pct }) : t("{n} bump bot trades", { n: a.bumps });
+  const tip = [a.pct !== null ? t("at least {p}% of the trading is wallets selling back what they just bought: volume, not holders", { p: a.pct }) : null, a.bumps >= 3 ? t("a bot bought and sold it in the same transaction {n} times to keep it on the front page", { n: a.bumps }) : null].filter(Boolean).join(". ");
+  return (
+    <span className="x-chip x-w" title={tip}>
+      {t("Artificial volume")} · {what}
+    </span>
   );
 }
 

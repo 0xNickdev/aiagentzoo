@@ -106,7 +106,7 @@ const I = ({ children }: { children: ReactNode }) => (
     {children}
   </svg>
 );
-export const ICONS: Record<Sec | "feed" | "api" | "home" | "contests", ReactNode> = {
+export const ICONS: Record<Sec | "feed" | "radar" | "lab" | "api" | "home" | "contests", ReactNode> = {
   overview: <I><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></I>,
   dev: <I><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></I>,
   first: <I><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2M9 2h6" /></I>,
@@ -119,6 +119,8 @@ export const ICONS: Record<Sec | "feed" | "api" | "home" | "contests", ReactNode
   wallets: <I><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M8 14h8" /></I>,
   contests: <I><path d="M8 4h8v5a4 4 0 0 1-8 0zM5 5H3v2a3 3 0 0 0 3 3M19 5h2v2a3 3 0 0 1-3 3M12 13v4M8 21h8" /></I>,
   feed: <I><path d="M4 6h16M4 12h16M4 18h10" /></I>,
+  radar: <I><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><path d="M12 12l5.5-5.5" /></I>,
+  lab: <I><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 15h9" /></I>,
   api: <I><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12" /></I>,
   home: <I><path d="M4 11l8-7 8 7v9H4z" /></I>,
 };

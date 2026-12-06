@@ -44,5 +44,7 @@ Every page is plain markdown; the same pages render for people at https://zooaia
 - [Usage](https://north.zooaiagency.com/v1/usage)
 - [Chain stream](https://north.zooaiagency.com/v1/chain)
 - [Feed](https://north.zooaiagency.com/v1/chain/feed)
+- [Feed, live](https://north.zooaiagency.com/v1/chain/feed/live?sections=new,soon,migrated): server-sent events, one event per board (new, soon, migrated) when it changes; every row carries its section, verdict, odds (`next`: the first line above its cap) and the artificial-volume label
+- Odds now: https://north.zooaiagency.com/v1/chain/odds/<mint>: a pump.fun launch's minute-five odds, the odds from where its curve stands (minutes 10 to 30), and `above`, each line over its cap now with the freshest read
 - [Guests](https://canyon.zooaiagency.com/v1/guests)
 - [Leaderboard](https://canyon.zooaiagency.com/v1/leaderboard)

@@ -127,6 +127,8 @@ export default function RadarWebhooks({ north, guardian }: { north: string; guar
         </div>
         <div className="min-w-0 text-[12.5px] leading-[1.6] text-fg-2">
           <p>{t("Events: radar.candidate at minute five and radar.confirmed at minute twenty. The body carries the mint, ticker, cap in SOL and dollars, the reasons, the label and an X-Ray link.")}</p>
+          <p className="mt-2">{t("Beside them, the X-Ray's lines at that moment: section (new, soon or migrated), verdict, score and its reasons, odds with each line above the cap (above), and facts: buyers, dev sold, bundlers, first-second wallets, top 5, churn and artificialVolume.")}</p>
+          <p className="mt-2">{t("Without a webhook: GET /v1/chain/odds/<mint> for a coin's odds now, and /v1/chain/feed/live?sections=new,soon,migrated for the feed's boards as server-sent events, every row labelled with its section. Both on north.zooaiagency.com, free.")}</p>
           <p className="mt-2">{t("Each delivery has x-zoo-signature: t=<seconds>,v1=HMAC-SHA256(secret, t + \".\" + body). Reject it when the signature does not match or t is older than five minutes. A webhook that fails 20 times in a row is switched off; a test turns it back on.")}</p>
           <pre className="mt-3 overflow-x-auto rounded-[8px] border border-line bg-night p-3 font-mono text-[11.5px] leading-[1.55] text-fg-3">{VERIFY}</pre>
         </div>

@@ -101,6 +101,10 @@
 .xr2 .x-go { flex: none; height: 26px; padding: 0 10px; border-radius: 6px; background: var(--raised); border: 1px solid var(--line-2); font-size: 12px; color: var(--fg-2); }
 .xr2 .x-go:disabled { color: var(--fg-4); }
 .x-barsp { flex: 1; }
+.x-apps { display: flex; align-items: center; gap: 2px; flex: none; }
+.x-apps a { height: 30px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 7px; color: var(--fg-3); font-size: 12.5px; white-space: nowrap; transition: color .15s, background .15s; }
+.x-apps a:hover { color: var(--fg); background: var(--surface); }
+.x-apps a:focus-visible { outline: 1px solid var(--line-2); outline-offset: 1px; }
 .x-upd { display: flex; align-items: center; gap: 7px; color: var(--fg-4); font-size: 12px; white-space: nowrap; }
 .x-pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--lit); position: relative; flex: none; }
 .x-pulse::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid var(--lit); opacity: 0; animation: x-ping 2.4s ease-out infinite; }
@@ -398,7 +402,7 @@
   /* on a phone the search takes the whole bar: the spacer would hand half of it to nothing and cut the address short */
   .x-barsp { display: none; }
   .x-search { max-width: none; }
-  .x-crumb, .x-upd span:last-child, .x-kbd { display: none; }
+  .x-crumb, .x-upd span:last-child, .x-kbd, .x-apps { display: none; }
   .x-grid { padding: 12px max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px)); }
   .x-s3, .x-s4, .x-s5, .x-s6, .x-s7, .x-s8 { grid-column: span 12; }
   .x-mtok { display: flex; }
