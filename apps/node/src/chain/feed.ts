@@ -48,7 +48,7 @@ export function feedBody(now = Date.now()) {
       poolSol: f.poolSol,
       graduated: f.graduated,
       // The next odds line above its cap, with the freshest read (live-odds.ts): what a trader on this board asks.
-      odds: oddsRow(mint, capSol),
+      odds: oddsRow(mint, capSol, t, now),
       // Coinbase-style label: the volume is wallets selling back what they bought, or bump bots (check.ts).
       artificialVolume: check.facts?.artificialVolume ?? null,
     };
@@ -58,8 +58,8 @@ export function feedBody(now = Date.now()) {
 }
 
 /** A feed row's odds: the run odds as minute five read them and the first line above the cap now. */
-function oddsRow(mint: string, capSol: number | null) {
-  const o = liveOdds(mint);
+function oddsRow(mint: string, capSol: number | null, t: NonNullable<ReturnType<typeof tape.token>>, now: number) {
+  const o = liveOdds(mint, now, t);
   if (!o) return null;
   return { run: o.run, next: oddsAbove(o, capSol, o.solUsd ?? null)[0] ?? null };
 }

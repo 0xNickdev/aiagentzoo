@@ -23,7 +23,7 @@ interface Coin {
    * The odds model's read: `run`, as of minute five, the chance it passes 85 SOL; `next`, the first line above its cap
    * now with the freshest read there is (from the curve between minutes 10 and 30, else minute five's).
    */
-  odds?: { run: number; next?: { capSol: number; capUsd: number | null; p: number; read: "now" | "minute5" } | null } | null;
+  odds?: { run: number; next?: { capSol: number; capUsd: number | null; p: number; read: "now" | "5min" | "early" } | null } | null;
   /** Coinbase-style label from the check: the volume is wallets selling back what they bought, or bump bots. */
   artificialVolume?: { pct: number | null; bumps: number } | null;
   reason: string | null;

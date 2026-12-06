@@ -178,7 +178,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     if (unclaimed && check.facts) check.facts.creatorFees = { ...(check.facts.creatorFees ?? { total: 0, curve: 0, pool: 0 }), unclaimed: { ...unclaimed, perCreator: true } };
     // The odds the first five minutes give, for pump.fun launches the tape still holds, and from where it stands now.
     if (found) {
-      const odds = liveOdds(mint);
+      const odds = liveOdds(mint, Date.now(), found);
       if (odds) {
         check.odds = odds;
         const runs = oddsRunNote(check.verdict, odds.vsAverage);

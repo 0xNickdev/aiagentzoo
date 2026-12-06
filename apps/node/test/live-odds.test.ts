@@ -13,7 +13,7 @@ test("odds above the cap: lines it passed are left out, the curve's read replace
   // At 50 SOL every line is above it, each from minute five.
   const all = oddsAbove(odds, 50, 100);
   assert.deepEqual(all.map((l) => l.capSol), [85, 300, 700, 1400]);
-  assert.ok(all.every((l) => l.read === "minute5"));
+  assert.ok(all.every((l) => l.read === "5min"));
   assert.equal(all[0]!.p, odds.run);
   assert.equal(all[1]!.capUsd, 30_000);
   // At 320 SOL the 85 and 300 lines are behind it.
