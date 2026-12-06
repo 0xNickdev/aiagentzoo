@@ -40,6 +40,7 @@ import { bumpsOf, capAtMs, type Staircase, staircaseOf } from "./chain/radar-tra
 import { holderReport, holdersEnabled } from "./chain/holders.ts";
 import { solUsd } from "./chain/price.ts";
 import { crowdPayload, signalPayload, Webhooks } from "./webhooks.ts";
+import { signalCard } from "./chain/live-odds.ts";
 import { CrowdBook, crowdFires, crowdOf, CrowdSignals } from "./chain/crowd.ts";
 import { isHolder } from "./holders.ts";
 import { setCrowd, setWebhooks } from "./routes/radar.ts";
@@ -438,11 +439,20 @@ if (crowdSignals) {
   }, 30 * 60_000).unref();
 }
 const radar = config.role === "north" && history ? new Radar(join(config.dataDir, "radar.jsonl"), history.db, undefined, (mint) => ({ cap: tape.capNow(mint), poolSol: tape.facts(mint, Date.now(), true)?.poolSol ?? null })) : null;
+/** The x-ray lines a webhook carries: a read that throws sends the signal without them rather than not at all. */
+const safeCard = (mint: string) => {
+  try {
+    return signalCard(mint);
+  } catch (error) {
+    console.log(`[${config.id}] webhook card not read for ${mint}: ${(error as Error).message}`);
+    return null;
+  }
+};
 if (radar) {
   // Radar webhooks for holders: each signal POSTed, signed, to the URLs they registered (src/webhooks.ts).
   const hooks = new Webhooks(join(config.dataDir, "webhooks.json"), (w) => isHolder(w));
   setWebhooks(hooks);
-  radar.onSignal = (s, kind) => void hooks.deliver(kind === "confirmed" ? "radar.confirmed" : "radar.candidate", signalPayload(s, solUsd())).catch(() => 0);
+  radar.onSignal = (s, kind) => void hooks.deliver(kind === "confirmed" ? "radar.confirmed" : "radar.candidate", signalPayload(s, solUsd(), safeCard(s.mint))).catch(() => 0);
   // Crowd signals are not delivered since 5 Dec (they lost forward, mostly a farm's relaunch series): still logged and graded.
   console.log(`[${config.id}] radar restored: ${radar.load()} signals, ${radar.restoreDay(join(config.dataDir, "radar-day.json"), join(config.dataDir, "chain-marks.jsonl"))} scored today`);
   // Confirmations given on a graduation alone, before the pool check, are taken back.

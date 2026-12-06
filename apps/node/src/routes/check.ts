@@ -11,7 +11,7 @@ import { checkToken, oddsRunNote, outsideCheck, poolCheck } from "../chain/check
 import { pools } from "./pools.ts";
 import { tagAll } from "../chain/tags.ts";
 import { originOf } from "../chain/origin.ts";
-import { fromHere, oddsOf } from "../chain/odds.ts";
+import { liveOdds } from "../chain/live-odds.ts";
 import { solUsd } from "../chain/price.ts";
 import { FREE_DEEP_PER_MIN, FREE_PER_MIN, HOLDER_DEEP_PER_MIN, HOLDER_PER_MIN, issueKey, keyFrom, walletOfKey } from "../chain/keys.ts";
 import { HOLDER_MIN, isHolder, TOKEN_MINT } from "../holders.ts";
@@ -23,10 +23,8 @@ import type { RouteContext } from "./context.ts";
 /** A deep read (holders=1, x-ray) of a coin the stream never saw: origin, holders and rights together, at most. */
 export const DEEP_OUTSIDE_MS = 8_500;
 
-/** The odds' outside inputs, one reading for the check and the bot's chain.facts alike (sources.ts setOddsOutside). */
-export function oddsOutsideOf(mint: string, _creator: string, funder: string | null) {
-  return { social: socials.linksSocial(mint), funderExchange: exchangeOf(funder) != null, funderMany: funder ? lineage.devsOf(funder).size >= 3 : false };
-}
+/** The odds' outside inputs: chain/live-odds.ts, kept importable from here for main.ts. */
+export { oddsOutsideOf } from "../chain/live-odds.ts";
 
 /** The pre-trade check and the X-Ray, its track record and holder keys. */
 /** A kept record stops where the record stops: a green on it says nothing about what came after. */
@@ -178,21 +176,11 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     mark("check", tCheck);
     const tOdds = Date.now();
     if (unclaimed && check.facts) check.facts.creatorFees = { ...(check.facts.creatorFees ?? { total: 0, curve: 0, pool: 0 }), unclaimed: { ...unclaimed, perCreator: true } };
-    // The odds the first five minutes give, for pump.fun launches the tape still holds.
+    // The odds the first five minutes give, for pump.fun launches the tape still holds, and from where it stands now.
     if (found) {
-      const funder = lineage.funderOf(found.creator) ?? null;
-      const read = tape.oddsInputs(mint, oddsOutsideOf(mint, found.creator, funder));
-      if (read) {
-        const odds = oddsOf(read.inputs, read.at, read);
-        // From minute 10 to 30: the odds from where the curve stands now, beside what minute five said.
-        const curve = tape.curveNow(mint);
-        const here = curve ? fromHere([odds.run, ...odds.ladder.map((l) => l.p)], curve) : null;
-        if (here) odds.fromHere = here;
-        // What the dev did since: the odds stay, as the record of what minute five said.
-        const dumped = (found.facts.creatorSold ?? 0) >= 0.5;
-        // Today's SOL price beside the odds, so the site says caps in dollars as the bot does.
-        const usd = solUsd();
-        check.odds = { ...(odds.devDumps !== null && (dumped || read.ageMin >= 60) ? { ...odds, devSettled: { dumped, ageMin: read.ageMin } } : odds), ...(usd !== null ? { solUsd: Math.round(usd * 100) / 100 } : {}) };
+      const odds = liveOdds(mint);
+      if (odds) {
+        check.odds = odds;
         const runs = oddsRunNote(check.verdict, odds.vsAverage);
         if (runs) check.notes.unshift(runs);
       }

@@ -48,6 +48,15 @@ export const burnedOf = (mint: string, f: { mayhem?: boolean; venue?: string } |
  */
 export const ESTABLISHED = { ageDays: 3, poolSol: GRAD_POOL_SOL } as const;
 const establishedOf = (f: ChainFacts) => f.graduated && !f.drained && !f.quote && f.ageMin >= ESTABLISHED.ageDays * 1_440 && (f.poolSol ?? 0) >= ESTABLISHED.poolSol;
+/** The artificial-volume label (TokenCheck facts.artificialVolume): the wash and bump cautions' own lines, as one label. */
+export function artificialVolumeOf(f: ChainFacts): { pct: number | null; bumps: number } | null {
+  if (f.mayhem) return null;
+  const wash = f.washShare !== undefined && f.washShare >= ARTIFICIAL.wash && !establishedOf(f);
+  const bumps = f.bumps !== undefined && f.bumps >= ARTIFICIAL.bumps;
+  if (!wash && !bumps) return null;
+  return { pct: f.washShare !== undefined && f.washShare >= ARTIFICIAL.wash ? pct(f.washShare) : null, bumps: f.bumps ?? 0 };
+}
+const ARTIFICIAL = { wash: 0.3, bumps: 3 };
 /** Bundlers holding less than this share of the supply together have sold down: their bundle is a note, not a reason. */
 export const BUNDLE_SOLD_DOWN = 0.1;
 export const CROWD = { buyers: 30 } as const;
@@ -154,6 +163,12 @@ export interface TokenCheck {
     churnPct: number | null;
     /** Buy-and-sell in one transaction: bump bots. */
     bumps: number | null;
+    /**
+     * The label, Coinbase style: set when the volume is not holders. `pct` is the share of trading from wallets selling
+     * back what they just bought (a floor), `bumps` the bump-bot transactions; the same lines that make a caution
+     * (WEIGHT.wash, WEIGHT.bumps). Not set on mayhem coins or on a coin old enough that churn is how its market trades.
+     */
+    artificialVolume: { pct: number | null; bumps: number } | null;
     /** First-second wallets that keep sniping this creator's launches, that snipe together, that snipe everything. */
     creatorCrew: number | null;
     ringWallets: number | null;
@@ -522,9 +537,9 @@ export function checkToken(
     if (f.buyers === 0 && !f.adopted) flag(caution, "nobody has bought it", WEIGHT.noBuyers);
     else if (!inPool && f.buyers < 10) flag(caution, f.buyers === 1 ? "only 1 wallet has bought it" : `only ${f.buyers} wallets have bought it`, WEIGHT.fewBuyers);
     if (f.sells > f.buys * 2 && f.sells >= 10) flag(caution, `sells outnumber buys ${f.sells} to ${f.buys}`, WEIGHT.sellsOutnumber);
-    if (f.washShare !== undefined && f.washShare >= 0.3 && !f.mayhem && establishedOf(f)) notes.push(`about ${pct(f.washShare)}% of its trading over its life is wallets selling back what they just bought: on a coin this old that is how its market trades, not a launch being faked`);
-    else if (f.washShare !== undefined && f.washShare >= 0.3 && !f.mayhem) flag(caution, `at least ${pct(f.washShare)}% of the trading is wallets selling back what they just bought: volume, not holders`, WEIGHT.wash);
-    if (f.bumps !== undefined && f.bumps >= 3 && !f.mayhem) flag(caution, `a bot bought and sold it in the same transaction ${f.bumps} times to keep it on the front page`, WEIGHT.bumps);
+    if (f.washShare !== undefined && f.washShare >= ARTIFICIAL.wash && !f.mayhem && establishedOf(f)) notes.push(`about ${pct(f.washShare)}% of its trading over its life is wallets selling back what they just bought: on a coin this old that is how its market trades, not a launch being faked`);
+    else if (f.washShare !== undefined && f.washShare >= ARTIFICIAL.wash && !f.mayhem) flag(caution, `at least ${pct(f.washShare)}% of the trading is wallets selling back what they just bought: volume, not holders`, WEIGHT.wash);
+    if (f.bumps !== undefined && f.bumps >= ARTIFICIAL.bumps && !f.mayhem) flag(caution, `a bot bought and sold it in the same transaction ${f.bumps} times to keep it on the front page`, WEIGHT.bumps);
   }
 
   // Who holds it now catches what trades cannot: a creator who moved the bag to other wallets instead of selling.
@@ -664,6 +679,8 @@ export function checkToken(
       earlyHeldPct: pct(f.earlyHeld),
       churnPct: pct(f.washShare),
       bumps: f.bumps ?? null,
+      // Judged when the wash and bump cautions are: not in the first minutes, not on a partly read coin.
+      artificialVolume: f.ageMin < EARLY_MIN || f.partial ? null : artificialVolumeOf(f),
       creatorCrew: f.creatorCrew ?? null,
       ringWallets: f.ringWallets ?? null,
       serialSnipers: f.serialSnipers ?? null,

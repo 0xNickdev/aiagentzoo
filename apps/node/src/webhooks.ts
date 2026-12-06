@@ -207,8 +207,11 @@ export class Webhooks {
   }
 }
 
-/** What a receiver gets for a radar signal. */
-export function signalPayload(s: { mint: string; symbol: string; stage?: string; capAtSignal: number; tier?: string | null; reasons?: string[]; organic?: { tag: string; lines: string[] } }, solUsd: number | null) {
+/**
+ * What a receiver gets for a radar signal: the signal, and (since 6 Dec) the x-ray's main lines at that moment, the
+ * feed board it sits on, the verdict, the odds above its cap and the facts a bot filters on (live-odds.ts signalCard).
+ */
+export function signalPayload(s: { mint: string; symbol: string; stage?: string; capAtSignal: number; tier?: string | null; reasons?: string[]; organic?: { tag: string; lines: string[] } }, solUsd: number | null, card: Record<string, unknown> | null = null) {
   return {
     mint: s.mint,
     symbol: s.symbol,
@@ -218,6 +221,7 @@ export function signalPayload(s: { mint: string; symbol: string; stage?: string;
     tier: s.tier ?? null,
     reasons: s.reasons ?? [],
     label: s.organic ? { tag: s.organic.tag, lines: s.organic.lines.slice(0, 4) } : null,
+    ...(card ?? {}),
     xray: `https://zooaiagency.com/xray?mint=${s.mint}`,
     note: "A signal is a watchlist entry, not advice to buy: most launches fall.",
   };

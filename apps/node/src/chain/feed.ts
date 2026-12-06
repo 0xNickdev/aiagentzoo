@@ -1,4 +1,5 @@
 import { checkToken } from "./check.ts";
+import { liveOdds, oddsAbove } from "./live-odds.ts";
 import { solUsd } from "./price.ts";
 import { tape } from "./pump.ts";
 import { socials } from "./socials.ts";
@@ -46,8 +47,19 @@ export function feedBody(now = Date.now()) {
       shownAt: shown?.at ?? null,
       poolSol: f.poolSol,
       graduated: f.graduated,
+      // The next odds line above its cap, with the freshest read (live-odds.ts): what a trader on this board asks.
+      odds: oddsRow(mint, capSol),
+      // Coinbase-style label: the volume is wallets selling back what they bought, or bump bots (check.ts).
+      artificialVolume: check.facts?.artificialVolume ?? null,
     };
   };
   const pick = (list: string[]) => list.map(row).filter(Boolean).slice(0, 40);
   return { stream, solUsd: solUsd(), new: pick(c.fresh), soon: pick(c.soon), migrated: pick(c.migrated) };
+}
+
+/** A feed row's odds: the run odds as minute five read them and the first line above the cap now. */
+function oddsRow(mint: string, capSol: number | null) {
+  const o = liveOdds(mint);
+  if (!o) return null;
+  return { run: o.run, next: oddsAbove(o, capSol, o.solUsd ?? null)[0] ?? null };
 }

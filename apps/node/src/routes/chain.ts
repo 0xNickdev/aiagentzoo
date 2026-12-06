@@ -3,6 +3,7 @@ import { lineage } from "../chain/lineage.ts";
 import { socials } from "../chain/socials.ts";
 import { holderReport, holdersEnabled } from "../chain/holders.ts";
 import { feedBody } from "../chain/feed.ts";
+import { capNowSol, liveOdds, oddsAbove, sectionOf } from "../chain/live-odds.ts";
 import { loopOf, loopEnabled } from "../chain/loop.ts";
 import { outflowsEnabled, cachedOutflows } from "../chain/outflows.ts";
 import { tape } from "../chain/pump.ts";
@@ -14,6 +15,10 @@ import type { RouteContext } from "./context.ts";
 
 /** Open live charts across all coins: past this a new one waits (each is one socket and a 200 ms timer). */
 const LIVE_MAX = 3_000;
+/** Live feed streams open at once, and the boards one can ask for. */
+const FEED_LIVE_MAX = 500;
+const FEED_SECTIONS = ["new", "soon", "migrated"] as const;
+let feedWatchers = 0;
 
 const gtCache = new Map<string, { at: number; status: number; body: string }>();
 function sendGt(res: ServerResponse, status: number, body: string): true {
@@ -341,6 +346,77 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     if (!cache.feedCache || now - cache.feedCache.at > 3_000) cache.feedCache = { at: now, body: feedBody(now) };
     res.setHeader("cache-control", "public, max-age=3");
     return json(res, 200, cache.feedCache.body);
+  }
+  // The same boards, live (server-sent events): `?sections=new,soon,migrated` (any of them, default all). Every row
+  // carries its `section`; a board is sent when it changed, at most every 3 s, from the one cached build all readers share.
+  if (req.method === "GET" && path === "/v1/chain/feed/live") {
+    const asked = (url.searchParams.get("sections") ?? url.searchParams.get("section") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+    const bad = asked.filter((x) => !FEED_SECTIONS.includes(x as (typeof FEED_SECTIONS)[number]));
+    if (bad.length) return json(res, 400, { error: `unknown section ${bad.join(", ")}: use new, soon or migrated` });
+    const want = (asked.length ? asked : [...FEED_SECTIONS]) as Array<(typeof FEED_SECTIONS)[number]>;
+    if (feedWatchers >= FEED_LIVE_MAX) return json(res, 503, { error: "too many live feeds open, retry shortly" });
+    if (!claimStream(req)) return json(res, 429, { error: "too many live streams open from one address" });
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" });
+    feedWatchers++;
+    const last = new Map<string, string>();
+    const push = () => {
+      const now = Date.now();
+      if (!cache.feedCache || now - cache.feedCache.at > 3_000) cache.feedCache = { at: now, body: feedBody(now) };
+      const body = cache.feedCache.body as ReturnType<typeof feedBody>;
+      for (const sec of want) {
+        const rows = body[sec].map((r) => ({ section: sec, ...r }));
+        const said = JSON.stringify(rows);
+        if (last.get(sec) === said) continue;
+        last.set(sec, said);
+        res.write(`event: ${sec}\ndata: ${JSON.stringify({ section: sec, at: cache.feedCache.at, solUsd: body.solUsd, stream: body.stream, rows })}\n\n`);
+      }
+    };
+    res.write("retry: 3000\n\n");
+    push();
+    const tick = setInterval(() => {
+      try {
+        push();
+      } catch {
+        // A build that throws once is tried again on the next tick; the stream stays open.
+      }
+    }, 3_000);
+    const beat = setInterval(() => res.write(`: ${Date.now()}\n\n`), 15_000);
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      feedWatchers--;
+      clearInterval(tick);
+      clearInterval(beat);
+    };
+    req.on("close", close);
+    res.on("error", close);
+    return true;
+  }
+  // A launch's odds now, for a bot that wants them without the whole check: the minute-five odds, the odds from where
+  // the curve stands (minutes 10 to 30) and, in `above`, each line over its cap now with the freshest read. Tape only.
+  const oddsAt = /^\/v1\/chain\/odds\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(path);
+  if (req.method === "GET" && oddsAt) {
+    const mint = oddsAt[1]!;
+    const t = tape.token(mint);
+    res.setHeader("cache-control", "public, max-age=5");
+    if (!t) return json(res, 404, { error: "the stream does not hold this coin: odds are read for pump.fun launches it saw" });
+    const odds = liveOdds(mint);
+    const capSol = capNowSol(mint, t.facts);
+    const usd = solUsd();
+    const ageMin = Math.round(((Date.now() - t.createdAt) / 60_000) * 10) / 10;
+    if (!odds) return json(res, 404, { error: "no odds for this coin: too young to read, or not a pump.fun curve launch", mint, ageMin });
+    return json(res, 200, {
+      mint,
+      symbol: t.symbol,
+      section: sectionOf(t.facts),
+      ageMin,
+      capSol,
+      capUsd: capSol !== null && usd ? Math.round(capSol * usd) : null,
+      above: oddsAbove(odds, capSol, usd),
+      odds,
+      note: "Probabilities fitted on past launches, graded in public at zooaiagency.com/lab: not advice to buy.",
+    });
   }
   if (req.method === "GET" && path === "/v1/chain/clean") {
     const wide = url.searchParams.get("wide") === "1";
