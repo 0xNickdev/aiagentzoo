@@ -55,6 +55,8 @@ const BOARDS: Array<{ id: Board; title: string; note: string }> = [
   { id: "migrated", title: "Migrated", note: "20+ buyers on the curve, 20+ SOL in the pool" },
 ];
 
+/** Minute five's odds are a forecast for the first hour; after it they are the record (odds.ts SETTLED_AFTER_MIN). */
+const ODDS_KEPT_MS = 60 * 60_000;
 const usd = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
 const age = (ms: number) => {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -198,8 +200,10 @@ function Row({ c, solUsd, amount, onState }: { c: Coin; solUsd: number | null; a
         <span className={`inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border px-1.5 text-[11.5px] font-medium ${pass ? "border-lit-edge text-lit" : "border-[#4a3a22] text-warn"}`}>
           <span className={`h-1.5 w-1.5 rounded-full ${pass ? "bg-lit" : "bg-warn"}`} />
           {pass ? t("no red flags") : t("caution")}
-          {c.odds?.next ? (
-            <span className="font-normal text-fg-2">· {t("{p}% to pass {c}", { p: oddsPct(c.odds.next.p), c: c.odds.next.capUsd !== null ? usd(c.odds.next.capUsd) : `${c.odds.next.capSol} SOL` })}</span>
+          {c.odds?.next && (c.odds.next.read === "now" || Date.now() - c.createdAt < ODDS_KEPT_MS) ? (
+            <span className="font-normal text-fg-2" title={c.odds.next.read === "now" ? t("from where the curve stands now") : c.odds.next.read === "early" ? t("an early read, before minute five") : t("as read at minute five")}>
+              · {t("{p}% to pass {c}", { p: oddsPct(c.odds.next.p), c: c.odds.next.capUsd !== null ? usd(c.odds.next.capUsd) : `${c.odds.next.capSol} SOL` })}
+            </span>
           ) : c.odds && Number.isFinite(c.odds.run) && c.odds.next === undefined ? (
             <span className="font-normal text-fg-2">· {t("{p}% to pass 85 SOL", { p: oddsPct(c.odds.run) })}</span>
           ) : null}
