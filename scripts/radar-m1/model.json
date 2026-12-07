@@ -1,0 +1,40 @@
+{
+  "model_file": "model.joblib",
+  "model_sha256": "292385045f9569ab06cb46b9770d2a0d185185dc7ca41c0d8f70cfd57871fb34",
+  "trained_at_utc": "2026-12-07T13:53:35Z",
+  "recipe": "7 Dec 2026 study, checkpoint 1 (research.py ITEM4 m=1, features base+new+candles)",
+  "estimator": "sklearn.ensemble.HistGradientBoostingClassifier",
+  "params": {
+    "max_iter": 300,
+    "learning_rate": 0.05,
+    "max_leaf_nodes": 15,
+    "min_samples_leaf": 80,
+    "l2_regularization": 1.0,
+    "random_state": 0
+  },
+  "label": "minute-1 Lab trade net return after costs > 0",
+  "threshold": 0.5843710880116596,
+  "threshold_rule": "np.quantile(train scores, 0.99) - top 1% of training launches",
+  "train_window_requested": {
+    "from": null,
+    "until_exclusive": "2026-12-07T00:00:00Z"
+  },
+  "train_window_actual": {
+    "first_launch": "2026-11-30T14:14:31Z",
+    "last_launch": "2026-12-06T13:04:24Z"
+  },
+  "lab_db_last_read_launch": "2026-12-06T13:04:24Z",
+  "n_rows": 19109,
+  "n_positive": 2764,
+  "train_in_sample_top1pct": {
+    "n": 192,
+    "mean": 0.3063909544561589,
+    "win": 0.78125
+  },
+  "versions": {
+    "python": "3.13.12",
+    "sklearn": "1.9.1",
+    "numpy": "2.5.5",
+    "joblib": "1.6.0"
+  }
+}
