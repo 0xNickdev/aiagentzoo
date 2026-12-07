@@ -326,7 +326,8 @@ if (config.role === "north") {
         let caps: { cap10: number | null; cap15: number | null } | null = null;
         let bumps: { pairs: number; wallets: number } | null = null;
         let fund: FundCluster | null = null;
-        const due20 = row.min === 20 && radar.has(row.mint);
+        // A candidate, or a coin the model passed over that the minute-20 rule alone would confirm: both read the hard stops.
+        const due20 = row.min === 20 && (radar.has(row.mint) || radar.ruleDue(row));
         if (due20) {
           try {
             // The per-trade record from minute 5: staircase features here, the rows to history.db in the worker.

@@ -86,7 +86,7 @@ export interface RadarSignal {
   symbol: string;
   at: number;
   capAtSignal: number;
-  tier: "strong" | "watch";
+  tier: "strong" | "watch" | "rule";
   reasons: string[];
   /** Confirmed at minute twenty, or still a minute-five candidate (no stage: a candidate). */
   stage?: "candidate" | "confirmed" | "rejected";
@@ -131,7 +131,7 @@ export function runnerAlert(s: RadarSignal): string {
   const head = confirmed ? T("Runner radar · confirmed at minute 20") : T("Runner radar · early, not confirmed");
   const up = confirmed && s.upX != null ? T("up {x}x since minute 5", { x: s.upX.toFixed(1) }) : null;
   return [
-    `<b>${head}</b> · <b>$${esc(s.symbol)}</b> · ${T(s.tier)}`,
+    `<b>${head}</b> · <b>$${esc(s.symbol)}</b> · ${T(s.tier === "rule" ? "rule only" : s.tier)}`,
     up ? `${capLine(s.capAtSignal, true)} · ${up}` : capLine(s.capAtSignal, confirmed),
     ...s.reasons.slice(0, 3).map((r) => `• ${esc(TC(dollarReason(r)))}`),
     ...(s.organic ? [`<b>${T(ORGANIC_TAG[s.organic.tag])}</b>`, ...organicShown(s.organic.lines).map((r) => `• ${esc(TC(r))}`)] : []),
@@ -735,7 +735,7 @@ export function startTelegram(opts: TelegramOptions): () => void {
     const list = body.signals.filter((s) => holder || now - (s.confirmedAt ?? s.at) >= 60 * 60_000).slice(0, 6);
     const lines = [T("<b>Runner radar</b>"), T(holder ? "<i>live, holders</i>" : "<i>an hour late; holders see it live: /link, then /radar on</i>"), T("<i>Confirmed at minute 20: up at least 20% since minute five, and the dev has not sold half.</i>"), ""];
     if (!list.length) lines.push(T("No signal in this window. Most hours have a few; some have none."));
-    for (const s of list) lines.push(`• <b>$${esc(s.symbol)}</b> · ${T(s.tier)} · ${T("{a} min ago at {c} SOL", { a: Math.round((now - (s.confirmedAt ?? s.at)) / 60_000), c: s.capAtSignal })}${s.outcome ? ` · ${T("peak {x}x", { x: s.outcome.peakX })}` : ""}`);
+    for (const s of list) lines.push(`• <b>$${esc(s.symbol)}</b> · ${T(s.tier === "rule" ? "rule only" : s.tier)} · ${T("{a} min ago at {c} SOL", { a: Math.round((now - (s.confirmedAt ?? s.at)) / 60_000), c: s.capAtSignal })}${s.outcome ? ` · ${T("peak {x}x", { x: s.outcome.peakX })}` : ""}`);
     const a = body.stats.all;
     if (a.n) lines.push("", T("<i>Settled confirmed signals, last {d} days: {n}; {x2} reached 2x their cap at confirmation, {x5} reached 5x, {g} graduated. A peak is not an exit.</i>", { d: body.stats.days, n: a.n, x2: a.x2, x5: a.x5, g: a.graduated }));
     lines.push("", T("<i>A signal is not a call to buy.</i>"));

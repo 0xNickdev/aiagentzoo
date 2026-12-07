@@ -231,6 +231,7 @@ export const BOT_ZH: Record<string, string> = {
   "No signal in this window. Most hours have a few; some have none.": "这段时间没有信号。大多数小时有几个，有些小时一个都没有。",
   "strong": "强",
   "watch": "观察",
+  "rule only": "仅规则",
   "{a} min ago at {c} SOL": "{a} 分钟前，市值 {c} SOL",
   "peak {x}x": "最高 {x} 倍",
   "<i>Settled signals, last {d} days: {n}; {x2} reached 2x their cap at the signal, {x5} reached 5x, {g} graduated. A peak is not an exit.</i>": "<i>近 {d} 天已结算信号 {n} 个：{x2} 个涨到信号时市值的 2 倍，{x5} 个到 5 倍，{g} 个毕业。最高点不等于能卖在那里。</i>",

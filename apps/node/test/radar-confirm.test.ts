@@ -227,3 +227,39 @@ test("the bot says confirmed at minute 20 and how far it rose; a candidate says 
   assert.match(e, /Runner radar · early, not confirmed/);
   assert.doesNotMatch(e, /since minute 5/);
 });
+
+test("a coin the model passed over is a signal on the minute-20 rule alone, tier rule, only if it rises and no hard stop fires", () => {
+  const passed = rows.find((r) => !judge(featuresOf(r.x, { prior: r.prior.n, priorG: r.prior.g, early: r.early })).tier && !r.x.graduated)!;
+  const dir = mkdtempSync(join(tmpdir(), "radar-rule-"));
+  const file = join(dir, "radar.jsonl");
+  const radar = new Radar(file, memory(passed));
+  assert.equal(radar.consider(passed.x, { symbol: "RULE" }, passed.x.at), null, "not a candidate at minute five");
+  assert.equal(radar.signals(passed.x.at + M, 0, "early").length, 0);
+  const c5 = curveCap(passed.x.curveSol);
+  const at20 = passed.x.at + 15 * M;
+  const flat = { ...passed.x, min: 20, at: at20, curveSol: solFor(c5 * 1.1), creatorSoldPct: 0 };
+  assert.equal(radar.ruleDue(flat), false, "up 10% is not the rule");
+  const up = { ...passed.x, min: 20, at: at20, curveSol: solFor(c5 * 1.6), creatorSoldPct: 10 };
+  assert.equal(radar.ruleDue(up), true);
+  // A hard stop (the dev still holds half the supply) keeps it out, and leaves no line in the file.
+  const stopped = new Radar(join(dir, "stopped.jsonl"), memory(passed));
+  stopped.consider(passed.x, { symbol: "RULE" }, passed.x.at);
+  assert.equal(stopped.consider(up, { symbol: "RULE", hard: { devShare: 0.5 } }, at20), null);
+  assert.equal(stopped.signals(at20 + M).length, 0);
+  assert.equal(stopped.has(passed.x.mint), false);
+  // Clean: confirmed, tier rule, entry at its minute-20 cap, a reason that says the model did not pick it.
+  const s = radar.consider(up, { symbol: "RULE", hard: {} }, at20)!;
+  assert.ok(s);
+  assert.equal(s.tier, "rule");
+  assert.equal(s.stage, "confirmed");
+  assert.deepEqual(s.models, []);
+  assert.ok(s.reasons[0]!.startsWith("not picked by the model"));
+  assert.ok(s.reasons.some((x) => x.includes("funders were not traced")), "the farm stop could not be read");
+  assert.equal(radar.signals(at20 + M).length, 1);
+  assert.equal(radar.ruleDue(up), false, "once only");
+  // Survives a restart from the file.
+  const back = new Radar(file, memory(passed));
+  back.load(at20 + M);
+  assert.equal(back.signals(at20 + M)[0]?.tier, "rule");
+  assert.equal(back.signals(at20 + M)[0]?.stage, "confirmed");
+});

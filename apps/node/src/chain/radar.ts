@@ -168,6 +168,14 @@ export function reasonsOf(m: RadarModel, f: Features, k = 3): string[] {
 }
 
 export type Tier = "strong" | "watch";
+/**
+ * A signal's tier: the model's, or "rule" for a coin the minute-five model did not pick that passed the minute-20 rule
+ * and the hard stops on its own (7 Dec, ~/Desktop/research-rule20-2026-12-07.md: on the Lab's candles the rule alone
+ * doubled as often as with the model, 2x 29% vs 27%, 5x 11.6% vs 6.1%, in both halves, five times as many coins).
+ */
+export type SignalTier = Tier | "rule";
+/** How long a minute-five reading the model passed over is kept for the minute-20 rule. */
+const RULE_KEEP_MS = 30 * 60_000;
 export interface Scored {
   scores: { RB: number; G: number };
   tier: Tier | null;
@@ -395,8 +403,8 @@ export interface Signal {
   upX?: number;
   /** Confirmed under the first rule on a graduation alone, with no pool reading: to be restaged. Not served. */
   unverifiedGrad?: boolean;
-  /** The original tier, a label only once confirmed. */
-  tier: Tier;
+  /** The original tier, a label only once confirmed; "rule" when the model did not pick it at minute five. */
+  tier: SignalTier;
   models: Array<"RB" | "G">;
   scores: { RB: number; G: number };
   reasons: string[];
@@ -495,6 +503,8 @@ export class Radar {
   /** Readings scored today (UTC), signal or not: the page says how many coins the radar looked at. */
   scored = { day: "", n: 0 };
   private byMint = new Map<string, Signal>();
+  /** Minute-five readings the model passed over, for the minute-20 rule on its own: kept 30 minutes. */
+  private passed = new Map<string, { capAt5: number; at: number; createdAt: number; symbol: string; buys: number | null; sells: number | null; scores: { RB: number; G: number } }>();
   private q: { token?: StatementSync; prior?: StatementSync; early?: StatementSync; peak?: StatementSync } = {};
 
   private readonly file: string | null;
@@ -632,7 +642,10 @@ export class Radar {
     if (this.scored.day !== day) this.scored = { day, n: 0 };
     this.scored.n++;
     this.saveDay(now);
-    if (!j.tier) return null;
+    if (!j.tier) {
+      this.pass(x, f.c5, info.symbol, j.scores, now);
+      return null;
+    }
     // Reasons come from the model that fired hardest over its own cut-off.
     const lead = [...j.models].sort((a, b) => j.scores[b] - this.frozen.models[b].top1 - (j.scores[a] - this.frozen.models[a].top1))[0]!;
     const s: Signal = {
@@ -673,9 +686,41 @@ export class Radar {
     return this.byMint.has(mint);
   }
 
+  private pass(x: MarkRow, c5: number, symbol: string, scores: { RB: number; G: number }, now: number) {
+    if (this.passed.size > 2_000) for (const [m, p] of this.passed) if (now - p.at > RULE_KEEP_MS) this.passed.delete(m);
+    this.passed.set(x.mint, { capAt5: c5, at: x.at ?? now, createdAt: x.createdAt, symbol, buys: x.buys, sells: x.sells, scores: { RB: r3(scores.RB), G: r3(scores.G) } });
+  }
+
+  /**
+   * A coin the model passed over at minute five whose minute-20 reading passes the rise rule: it gets the same hard
+   * stops as a candidate (the caller reads holders and rights for it), and a signal only if none fires.
+   */
+  ruleDue(x: Mark20): boolean {
+    const p = this.passed.get(x.mint);
+    if (!p || this.byMint.has(x.mint)) return false;
+    if (x.graduated) {
+      let m: ReturnType<Market> = null;
+      try {
+        m = this.capNow?.(x.mint) ?? null;
+      } catch {
+        /* no market read */
+      }
+      return confirms(p.capAt5, { cap: m?.cap ?? null, graduated: true, devSold: x.creatorSoldPct, poolSol: m?.poolSol ?? null });
+    }
+    return confirms(p.capAt5, { cap: curveCap(x.curveSol), graduated: false, devSold: x.creatorSoldPct });
+  }
+
   private confirm(x: Mark20, live: boolean, extra: At20Extra = {}): Signal | null {
-    const s = this.byMint.get(x.mint);
+    // A coin the model passed over: only live, only once, and kept only if it is confirmed.
+    const p = live && !this.byMint.has(x.mint) ? this.passed.get(x.mint) : undefined;
+    if (p) this.passed.delete(x.mint);
+    const s: Signal | undefined =
+      this.byMint.get(x.mint) ??
+      (p
+        ? { mint: x.mint, symbol: p.symbol, at: p.at, createdAt: p.createdAt, capAtSignal: r1(p.capAt5), capAt5: r1(p.capAt5), stage: "candidate", tier: "rule", models: [], scores: p.scores, reasons: ["not picked by the model at minute five: on the minute-20 rule alone"], at5: { buys: p.buys, sells: p.sells } }
+        : undefined);
     if (!s || (s.stage ?? "candidate") !== "candidate") return null;
+    const ruleOnly = Boolean(p);
     const graduated = Boolean(x.graduated);
     let cap: number | null = curveCap(x.curveSol);
     let poolSol: number | null = null;
@@ -729,6 +774,15 @@ export class Radar {
       organic = { ...organic, lines: [DRAIN_TEMPLATE_LINE, ...organic.lines] };
     }
     const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}), ...(extra.stairs ? { stairs: extra.stairs } : {}), ...(extra.fund ? { fund: extra.fund } : {}), ...(stops.length ? { stops } : {}), ...(flags.length ? { flags } : {}), ...(live && rose ? { stopsRead: Boolean(extra.hard) } : {}), ...(exit ? { exit } : {}) };
+    if (ruleOnly) {
+      // Its first buyers were not queued for the funder trace at minute five: the farm stop could not be read.
+      if (!(extra.fund && extra.fund.traced >= 10)) s.reasons = [...s.reasons, "its first buyers' funders were not traced in time, so a funder farm is not ruled out"];
+      // Rejected rule-only coins leave no line: the file and the page hold the model's candidates and the confirmed.
+      if (!ok) return null;
+      this.list.unshift(s);
+      this.byMint.set(s.mint, s);
+      this.append({ ...s });
+    }
     applyStage(s, line);
     this.append(line);
     // Only a live confirmation goes out: a backfill after a restart re-reads old stages and must not resend them.
@@ -837,7 +891,7 @@ export class Radar {
   /** The record of settled confirmed signals (a day old or more): how many ran 2x and 5x past their cap at confirmation, graduated, and the median peak. */
   stats(now = Date.now()) {
     const done = this.list.filter((s) => s.stage === "confirmed" && now - s.confirmedAt! >= SETTLED_MS && s.outcome);
-    const by = (tier?: Tier) => {
+    const by = (tier?: SignalTier) => {
       const xs = done.filter((s) => !tier || s.tier === tier);
       const peaks = xs.map((s) => s.outcome!.peakX).sort((a, b) => a - b);
       return {
@@ -848,7 +902,7 @@ export class Radar {
         medianPeakX: peaks.length ? peaks[Math.floor(peaks.length / 2)]! : null,
       };
     };
-    return { settledAfterHours: SETTLED_MS / 3_600_000, days: KEEP_MS / DAY, all: by(), strong: by("strong"), watch: by("watch") };
+    return { settledAfterHours: SETTLED_MS / 3_600_000, days: KEEP_MS / DAY, all: by(), strong: by("strong"), watch: by("watch"), rule: by("rule") };
   }
 }
 
