@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   CandlestickSeries,
   ColorType,
@@ -296,7 +297,11 @@ function eventsOf(r: XRayReport, devSells: Loaded["devSells"]): Ev[] {
   return out.sort((a, b) => a.time - b.time);
 }
 
-export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: Market | null; span?: string }) {
+/**
+ * The coin's chart with its numbers. `head`, when given, is where the coin's name and numbers go: a strip the page puts
+ * above both of its columns. They stay rendered here, where the live cap and the candles are.
+ */
+export function Terminal({ r, market, span = "x-s8", head = null }: { r: XRayReport; market: Market | null; span?: string; head?: HTMLElement | null }) {
   const [tf, setTf] = useState<Tf | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const tip = useRef<HTMLDivElement>(null);
@@ -598,62 +603,67 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
   };
   const moves: Array<[string, number | null | undefined]> = [["5m", market?.m5 ?? moveOver(300)], ["1h", market?.h1 ?? moveOver(3600)], ["24h", market?.h24]];
   const reserve = f?.graduated ? (f.poolSol != null ? `${f.poolSol < 1 ? f.poolSol.toFixed(2) : Math.round(f.poolSol)} ${unitOf(r.mint)}` : null) : f?.curveSol != null ? `${Math.round(f.curveSol)} ${unitOf(r.mint)}` : null;
-  return (
-    <section className={`x-pn x-term ${span}`} aria-label={t("Chart")}>
-      <header className="x-th">
-        <div className="x-tid">
-          <TokenPic src={pic} symbol={symbol} mint={r.mint} />
-          <div className="x-tnm">
-            <div className="x-tl1">
-              <h1>{symbol}</h1>
-              <span className="x-tname">{r.name || symbol}</span>
-            </div>
-            <div className="x-tl2">
-              <Ca mint={r.mint} />
-              <span className="x-tdot" />
-              <span>{venue}</span>
-              <span className="x-tdot" />
-              <span>{ageOf(r)}</span>
-              {f?.graduated && (
-                <>
-                  <span className="x-tdot" />
-                  <span>{t("graduated")}</span>
-                </>
-              )}
-            </div>
+  const strip = (
+    <header className="x-th">
+      <div className="x-tid">
+        <TokenPic src={pic} symbol={symbol} mint={r.mint} />
+        <div className="x-tnm">
+          <div className="x-tl1">
+            <h1>{symbol}</h1>
+            <span className="x-tname">{r.name || symbol}</span>
+          </div>
+          <div className="x-tl2">
+            <Ca mint={r.mint} />
+            <span className="x-tdot" />
+            <span>{venue}</span>
+            <span className="x-tdot" />
+            <span>{ageOf(r)}</span>
+            {f?.graduated && (
+              <>
+                <span className="x-tdot" />
+                <span>{t("graduated")}</span>
+              </>
+            )}
           </div>
         </div>
-        <dl className="x-tst">
-          <div className="x-tcap">
-            <dt>{t("Market cap")}</dt>
-            <dd>{cap != null ? usd(cap) : "-"}</dd>
+      </div>
+      <dl className="x-tst">
+        <div className="x-tcap">
+          <dt>{t("Market cap")}</dt>
+          <dd>{cap != null ? usd(cap) : "-"}</dd>
+        </div>
+        {moves.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd className={v == null ? "" : v >= 0 ? "x-up" : "x-d"}>{v == null ? "-" : pctMove(v)}</dd>
           </div>
-          {moves.map(([k, v]) => (
-            <div key={k}>
-              <dt>{k}</dt>
-              <dd className={v == null ? "" : v >= 0 ? "x-up" : "x-d"}>{v == null ? "-" : pctMove(v)}</dd>
-            </div>
-          ))}
+        ))}
+        <div>
+          <dt>{f?.graduated ? t("Pool") : t("Curve")}</dt>
+          <dd>{reserve ?? "-"}</dd>
+        </div>
+        <div>
+          <dt>{t("Vol 24h")}</dt>
+          <dd>{market?.volH24 != null ? usd(market.volH24) : "-"}</dd>
+        </div>
+        {f && (
           <div>
-            <dt>{f?.graduated ? t("Pool") : t("Curve")}</dt>
-            <dd>{reserve ?? "-"}</dd>
+            <dt>{t("Buys / sells")}</dt>
+            <dd>
+              <span className="x-up">{f.buys.toLocaleString("en-US")}</span>
+              <span className="x-tsl"> / </span>
+              <span className="x-d">{f.sells.toLocaleString("en-US")}</span>
+            </dd>
           </div>
-          <div>
-            <dt>{t("Vol 24h")}</dt>
-            <dd>{market?.volH24 != null ? usd(market.volH24) : "-"}</dd>
-          </div>
-          {f && (
-            <div>
-              <dt>{t("Buys / sells")}</dt>
-              <dd>
-                <span className="x-up">{f.buys.toLocaleString("en-US")}</span>
-                <span className="x-tsl"> / </span>
-                <span className="x-d">{f.sells.toLocaleString("en-US")}</span>
-              </dd>
-            </div>
-          )}
-        </dl>
-      </header>
+        )}
+      </dl>
+    </header>
+  );
+  return (
+    <>
+    {head && createPortal(<section className="x-pn x-thpn" aria-label={t("Coin")}>{strip}</section>, head)}
+    <section className={`x-pn x-term ${span}`} aria-label={t("Chart")}>
+      {!head && strip}
       <div className="x-tbar">
         <div className="x-tfs" role="tablist" aria-label={t("Interval")}>
           {(Object.keys(TF_SEC) as Tf[]).map((k) => (
@@ -698,6 +708,7 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
         )}
       </div>
     </section>
+    </>
   );
 }
 

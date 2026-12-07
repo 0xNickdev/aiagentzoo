@@ -38,6 +38,7 @@ export default function XRay() {
   const [readAt, setReadAt] = useState(0);
   const [wallet, setWallet] = useState<string | null>(null);
   const [sec, setSec] = useState<Sec>(secInUrl);
+  const [headSlot, setHeadSlot] = useState<HTMLDivElement | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const root = useRef<HTMLDivElement>(null);
@@ -412,10 +413,12 @@ export default function XRay() {
           {!busy && !report && !wallet && <Start onPick={pick} />}
           {ctx && (
             <div className="x-lay x-s12">
-              {/* Left: the coin, its numbers and its chart; right: the verdict and how to trade it; the report in tabs below. */}
+              {/* Top: the coin and its numbers across both columns; left: the chart; right: the verdict and how to trade it;
+                  the report in tabs below. The strip is the chart's, rendered into this slot. */}
+              <div className="x-lhead" ref={setHeadSlot} />
               <div className="x-lchart">
                 <Suspense fallback={<div className="x-pn x-term x-term-wait" />}>
-                  <Terminal r={ctx.r} market={ctx.market} span="" />
+                  <Terminal r={ctx.r} market={ctx.market} span="" head={headSlot} />
                 </Suspense>
               </div>
               <aside className="x-rcol" aria-label={t("Verdict")}>

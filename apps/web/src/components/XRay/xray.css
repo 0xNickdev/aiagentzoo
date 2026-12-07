@@ -430,6 +430,8 @@
 .x-tsince { font: 11.5px/1 var(--mono); color: var(--fg-4); }
 .x-tsince .x-up { color: var(--fg-2); } .x-tsince .x-d { color: var(--danger); }
 .x-term .x-chart-key { margin-left: auto; border: 0; padding: 0; gap: 14px; }
+.x-term .x-tbar { flex-wrap: wrap; row-gap: 8px; }
+.x-term .x-chart-key span { white-space: nowrap; }
 .x-term .x-chart-box { flex: 1; min-height: 470px; height: auto; }
 .x-vcompact .x-vword h1 { font-size: clamp(44px, 4.2vw, 64px); }
 @media (max-width: 1280px) { .x-tst > div:nth-child(n+6) { display: none; } }
@@ -522,7 +524,11 @@
 }
 
 /* The report page: chart left, verdict column right (sticky on desktop), the report's sections in tabs under the chart. */
-.x-lay { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: "chart side" "tabs side"; gap: 12px; align-items: start; min-width: 0; }
+.x-lay { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: "head head" "chart side" "tabs side"; gap: 12px; align-items: start; min-width: 0; }
+.x-lhead { grid-area: head; min-width: 0; }
+.x-lhead:empty { display: none; }
+.x-thpn .x-th { border-bottom: 0; flex-wrap: nowrap; }
+.x-thpn .x-tst { margin-left: auto; }
 .x-lchart { grid-area: chart; min-width: 0; }
 .x-rcol { grid-area: side; position: sticky; top: 72px; display: flex; flex-direction: column; gap: 12px; min-width: 0; max-height: calc(100vh - 84px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .x-rblk { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; min-width: 0; }
@@ -548,13 +554,14 @@
 .x-tabs .x-ct.x-d { color: var(--danger); }
 .x-tabs .x-lk { margin-left: 0; }
 .x-grid.x-tabp { padding: 0; grid-auto-flow: dense; }
-@media (min-width: 980px) {
-  /* The tab area is narrower than the old full page: panels take the widths they had on a laptop. */
+@media (min-width: 1280px) {
+  /* The tab area is narrower than the old full page: panels take the widths they had on a laptop; under 1280px one a row. */
   .x-tabp .x-s3, .x-tabp .x-s4, .x-tabp .x-s5 { grid-column: span 6; }
   .x-tabp .x-s7, .x-tabp .x-s8 { grid-column: span 12; }
 }
 @media (max-width: 979.98px) {
-  .x-lay { grid-template-columns: minmax(0, 1fr); grid-template-areas: "chart" "side" "tabs"; }
+  .x-lay { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "chart" "side" "tabs"; }
+  .x-thpn .x-th { flex-wrap: wrap; }
   .x-rcol { position: static; max-height: none; overflow: visible; }
 }
 /* More tabs than fit: the right edge fades so the cut reads as "scroll for more", and the last tab clears the fade. */
