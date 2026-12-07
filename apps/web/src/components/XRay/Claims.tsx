@@ -317,7 +317,7 @@ export function ClaimsPanel({ r, span = "x-s4" }: Pick<Ctx, "r"> & { span?: stri
         </section>
       </div>
       {g.repo && (g.status === "mutual" || g.status === "related" || g.status === "oneway") && <BuildCheck mint={r.mint} />}
-      <p className="x-fine" style={{ marginTop: 14 }}>{t("Anyone can link any account: it counts as the token's only when it names the contract back. A paid profile is an ad, not a check.")}</p>
+      <p className="x-fine" style={{ marginTop: 14 }}>{t("Anyone can link any account: it counts as the token's only when it names the contract back. A paid profile is an ad, not a check.")}{d.paid ? ` ${t("On 30 Nov - 6 Dec, bought 45 s after the payment, paid coins lost 2% a trade after costs against 9% for unpaid coins of the same age and cap: a little better than their neighbours, still a loss.")}` : ""}</p>
     </Pn>
   );
 }
