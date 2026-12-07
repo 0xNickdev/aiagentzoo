@@ -322,7 +322,7 @@ export function RadarLive() {
       {signError && <p className="mb-3 text-[12.5px] text-danger">{signError}</p>}
 
       <div className="grid gap-3 lg:grid-cols-12">
-        <Panel title={t("Live signals")} meta={showEarly ? t("the minute-five candidates, before confirmation") : holder ? t("the last 2 hours · refreshes every 5 seconds") : t("the last 2 hours, an hour late")} className="lg:col-span-8" bodyClass="p-0">
+        <Panel title={t("Live signals")} meta={showEarly ? t("the minute-five candidates, before confirmation") : holder ? t("the last 2 hours · refreshes every 5 seconds") : t("the last 2 hours, an hour late")} className="lg:col-span-12" bodyClass="p-0">
           <div ref={boxRef}>
             {holder && (
               <div className="flex items-center justify-end border-b border-line px-3.5 py-2">
@@ -368,27 +368,6 @@ export function RadarLive() {
           </div>
         </Panel>
 
-        <div className="flex min-w-0 flex-col gap-3 lg:col-span-4">
-          <Panel title={t("In Telegram")} meta={t("holders")}>
-            <p className="text-[13px] leading-[1.55] text-fg-2">{t("Link your wallet to the bot, then send /radar on for confirmed signals, or /radar all for the minute-five candidates too.")}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {!session ? (
-                <Btn onClick={() => void signIn()}>{t("Sign in with your wallet")}</Btn>
-              ) : tg ? (
-                <Btn href={`${BOT_URL}?start=link-${tg.code}`}>{t("Open the bot to link ↗")}</Btn>
-              ) : (
-                <Btn onClick={() => void linkTelegram()}>{t("Link Telegram")}</Btn>
-              )}
-              <WalletChip />
-            </div>
-            {tg && (
-              <p className="mt-2 text-[12px] text-dim">
-                {t("Or send")} <span className="font-mono text-fg-2">/link {tg.code}</span> {t("to the bot. The code lasts 15 minutes.")}
-              </p>
-            )}
-            {note && <p className="mt-2 text-[12px] text-danger">{note}</p>}
-          </Panel>
-        </div>
 
         <Panel title={t("Results of confirmed signals")} meta={t(showEarly ? "how each coin moved after its signal" : "how each coin moved after confirmation")} className="lg:col-span-12" bodyClass="p-0">
           {!showEarly && <ConfirmedRecord rec={record} />}
@@ -442,6 +421,31 @@ export function RadarLive() {
         <CrowdSignals north={NORTH} guardian={session ? { publicKey: session.publicKey, message: session.message, signature: session.signature } : null} />
         <TrackRecord rec={record} />
         {holder && session && <RadarWebhooks north={NORTH} guardian={{ publicKey: session.publicKey, message: session.message, signature: session.signature }} />}
+        {/* The bot, at the foot: one line, for holders who want the signals in Telegram. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[12px] border border-line bg-night-surface px-3.5 py-2.5 lg:col-span-12">
+          <p className="min-w-0 flex-1 text-[12.5px] leading-[1.5] text-fg-2">
+            <span className="text-white">{t("In Telegram")}</span>
+            <span className="text-faint"> · {t("holders")} · </span>
+            {t("Link your wallet to the bot, then send /radar on for confirmed signals, or /radar all for the minute-five candidates too.")}
+            {tg && (
+              <span className="text-dim">
+                {" "}
+                {t("Or send")} <span className="font-mono text-fg-2">/link {tg.code}</span> {t("to the bot. The code lasts 15 minutes.")}
+              </span>
+            )}
+            {note && <span className="text-danger"> {note}</span>}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {!session ? (
+              <Btn onClick={() => void signIn()}>{t("Sign in with your wallet")}</Btn>
+            ) : tg ? (
+              <Btn href={`${BOT_URL}?start=link-${tg.code}`}>{t("Open the bot to link ↗")}</Btn>
+            ) : (
+              <Btn onClick={() => void linkTelegram()}>{t("Link Telegram")}</Btn>
+            )}
+            <WalletChip />
+          </div>
+        </div>
       </div>
 
     </Page>

@@ -495,7 +495,8 @@ export function Terminal({ r, market, span = "x-s8", head = null }: { r: XRayRep
         horzLine: { color: C.line2, width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#0e1311" },
       },
       localization: { priceFormatter: usd },
-      handleScale: { axisPressedMouseMove: { time: true, price: false } },
+      // Dragging the price scale stretches the chart up and down (double-click it to fit again), like any terminal.
+      handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true } },
     });
     const s = c.addSeries(CandlestickSeries, {
       upColor: C.fg2,

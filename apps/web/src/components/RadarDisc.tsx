@@ -70,7 +70,9 @@ export default function RadarDisc({ blips, active, onActive, className = "aspect
       last = t;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const size = canvas.clientWidth;
-      if (canvas.width !== Math.round(size * dpr)) {
+      // Both sides: a canvas starts at 300 x 150, so at 150px on a 2x screen the width already matches and only the
+      // height is wrong (the disc lost its lower half).
+      if (canvas.width !== Math.round(size * dpr) || canvas.height !== Math.round(size * dpr)) {
         canvas.width = Math.round(size * dpr);
         canvas.height = Math.round(size * dpr);
       }
