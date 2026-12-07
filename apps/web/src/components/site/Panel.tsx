@@ -64,12 +64,13 @@ export function More({ href, children }: { href: string; children: ReactNode }) 
 export function Page({ title, lead, side, children }: { title: ReactNode; lead?: ReactNode; side?: ReactNode; children: ReactNode }) {
   return (
     <div className="mx-auto max-w-[1440px] px-4 pb-8 pt-5 sm:px-5">
-      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0">
+      {/* The title keeps its line: when the side does not fit next to it, the side drops under it. */}
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+        <div className="max-w-full flex-none">
           <h1 className="text-[28px] font-semibold leading-[1.05] tracking-[-0.045em] text-white sm:text-[32px]">{title}</h1>
           {lead && <p className="mt-2 max-w-[75ch] text-[13.5px] leading-[1.55] text-fg-2">{lead}</p>}
         </div>
-        {side && <div className="flex shrink-0 flex-wrap items-center gap-2">{side}</div>}
+        {side && <div className="flex max-w-full flex-wrap items-center gap-2">{side}</div>}
       </div>
       {children}
     </div>

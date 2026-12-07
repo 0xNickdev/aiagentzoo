@@ -3,8 +3,7 @@ import { chainOf, unitOf } from "../../chain";
 import { pick, t, tChain } from "../../i18n";
 import { pctFine, short } from "../../format";
 import { money } from "../../outcome";
-import { BOT_URL, ZOOAGENCY_CLAWPUMP_URL } from "../../links";
-import { CopyCa } from "./ZooCa";
+import { BOT_URL } from "../../links";
 import { FEE_BPS, swapEnabled } from "../../swap";
 import Swap from "../Swap";
 import { factorsOf } from "../Factors";
@@ -1297,26 +1296,6 @@ export function SharePanel({ r, span = "x-s4" }: { r: XRayReport; span?: string 
     </Pn>
   );
 }
-
-/* ------------------------------------------------------------------ $ZOOAGENCY */
-
-export function TokenPanel() {
-  return (
-    <section className="x-pn x-s12 x-mtok" aria-label="$ZOOAGENCY">
-      <div className="x-ph">
-        <h2>$ZOOAGENCY</h2>
-        <span className="x-m">{t("Hold 500k: the weekly contest")}</span>
-      </div>
-      <div className="x-pb">
-        <CopyCa id="x-ca2" />
-        <a className="x-buy" href={ZOOAGENCY_CLAWPUMP_URL} target="_blank" rel="noopener noreferrer">
-          {t("Buy on ClawPump")}
-        </a>
-      </div>
-    </section>
-  );
-}
-
 
 const whenOf = (at: number) => new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC";
 

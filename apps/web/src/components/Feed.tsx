@@ -224,12 +224,17 @@ function Row({ c, solUsd, amount, onState }: { c: Coin; solUsd: number | null; a
           </span>
         )}
         {!c.graduated && (
-          <span className="h-[3px] flex-1 overflow-hidden rounded-sm bg-night-raised" title={t("bonding curve")}>
+          <span className="h-[3px] min-w-6 flex-1 overflow-hidden rounded-sm bg-night-raised" title={t("bonding curve")}>
             <span className="block h-full bg-[#59605c]" style={{ width: `${Math.round(c.progress * 100)}%` }} />
           </span>
         )}
-        {c.graduated && <span className="flex-1 truncate text-[11.5px] text-dim">{t("graduated")}</span>}
-        {moved && <span className="shrink-0 text-[11.5px] text-faint">{t("first seen at {c}", { c: usd(shownUsd!) })}</span>}
+        {c.graduated && (
+          <>
+            <span className="shrink-0 text-[11.5px] text-dim">{t("graduated")}</span>
+            <span className="flex-1" />
+          </>
+        )}
+        {moved && <span className="min-w-0 truncate text-[11.5px] text-faint">{t("first seen at {c}", { c: usd(shownUsd!) })}</span>}
       </div>
       {!pass && c.reason && <p className="mt-2 line-clamp-2 text-[12px] leading-snug text-fg-2">{tChain(c.reason)}</p>}
     </motion.a>
@@ -309,7 +314,7 @@ export default function Feed() {
         </>
       }
     >
-      <div className="mb-3 flex gap-1 lg:hidden">
+      <div className="mb-3 flex gap-1 xl:hidden">
         {BOARDS.map((b) => (
           <button key={b.id} type="button" onClick={() => setTab(b.id)} className={`flex h-8 items-center gap-1.5 rounded-[7px] border px-3 text-[12.5px] transition ${tab === b.id ? "border-line-2 bg-night-raised text-white" : "border-line text-dim"}`}>
             {t(b.title)} <span className="text-faint">{data ? listOf(b.id).length : ""}</span>
@@ -319,11 +324,11 @@ export default function Feed() {
 
       {failed && !data && <p className="mb-3 text-[12.5px] text-warn">{t("The chain reader did not answer. Try again in a minute.")}</p>}
 
-      <div className="grid gap-3 lg:grid-cols-3">
+      <div className="grid gap-3 xl:grid-cols-3">
         {BOARDS.map((b) => {
           const list = listOf(b.id);
           return (
-            <section key={b.id} className={`${tab === b.id ? "flex" : "hidden"} min-w-0 flex-col rounded-[12px] border border-line bg-night-surface lg:flex`}>
+            <section key={b.id} className={`${tab === b.id ? "flex" : "hidden"} min-w-0 flex-col rounded-[12px] border border-line bg-night-surface xl:flex`}>
               <div className="flex h-10 shrink-0 items-center gap-2.5 border-b border-line px-3.5">
                 <h2 className="text-[13px] font-medium text-white">{t(b.title)}</h2>
                 <span className="text-[11.5px] text-faint">{data ? list.length : ""}</span>

@@ -1,7 +1,7 @@
 /*
  * The app shell every page but the home sits in: a fixed left sidebar on desktop, a slim top bar with a drawer under
  * 980px. Colours are the site's tokens (tailwind.config.js); the $ZOOAGENCY card and its address row are the x-ray's
- * own, and the x-ray's TokenPanel uses the same rules.
+ * own.
  */
 :root {
   --zs-side: 232px;

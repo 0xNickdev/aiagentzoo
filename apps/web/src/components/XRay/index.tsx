@@ -16,7 +16,7 @@ import { callsLine, useCalls } from "./Calls";
 import { useAccess, useFreeDeepCheck } from "./access";
 import { ClaimsPanel } from "./Claims";
 import { playIntro } from "./motion";
-import { DevPanel, FactorsPanel, FirstPanel, OddsPanel, ProPanel, SetupPanel, SharePanel, TokenPanel, TracePanel, TradeStrip, VerdictSide } from "./Panels";
+import { DevPanel, FactorsPanel, FirstPanel, OddsPanel, ProPanel, SetupPanel, SharePanel, TracePanel, TradeStrip, VerdictSide } from "./Panels";
 import { BundlesSection, CallsSection, DevSection, FirstSection, HoldersSection, SetupSection, SolSection, TraceSection, WalletsSection } from "./Sections";
 import { type Ctx, DEEP_SECS, oddsPct, type Sec, SECS, SEC_NAME, secOf } from "./ui";
 export { KIND, kindOf } from "../XRayRadar";
@@ -454,7 +454,6 @@ export default function XRay() {
               </div>
             </div>
           )}
-          <TokenPanel />
         </div>
         {r && <HowWeKnow r={r} />}
       </div>
