@@ -94,6 +94,7 @@ export const ZH: Record<string, string> = {
   "now: left the tape": "现在：已不在追踪中",
   "now: pool drained": "现在：池子已抽干",
   "now {c}": "现在 {c}",
+  "confirmed at minute 20": "第 20 分钟已确认",
   "from where the curve stands now": "按曲线当前位置",
   "an early read, before minute five": "第五分钟前的早期读数",
   "as read at minute five": "第五分钟时的读数",

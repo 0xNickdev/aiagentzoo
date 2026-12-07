@@ -508,7 +508,7 @@ const OrganicLines = ({ s }: { s: Signal }) =>
 /** The organic lines, then the stops or the exit guidance. */
 const SignalNotes = ({ s }: { s: Signal }) => (
   <>
-    <SignalNotes s={s} />
+    <OrganicLines s={s} />
     <StopsExit s={s} />
   </>
 );

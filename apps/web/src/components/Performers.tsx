@@ -81,6 +81,7 @@ export function Performers() {
                 {r.capNow == null ? t("now: left the tape") : r.drained ? t("now: pool drained") : t("now {c}", { c: cap(r.capNow) })}
                 {r.graduated ? ` · ${t("graduated")}` : ""}
               </div>
+              <div className="mt-auto text-[11px] text-faint">{r.stage === "confirmed" ? t("confirmed at minute 20") : r.stage === "rejected" ? t("rejected at minute 20") : t("early, not confirmed")}</div>
             </a>
           ))}
         </div>
