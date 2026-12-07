@@ -494,7 +494,8 @@ export function Terminal({ r, market, span = "x-s8", head = null }: { r: XRayRep
         vertLine: { color: C.line2, width: 1, style: LineStyle.Solid, labelBackgroundColor: "#0e1311" },
         horzLine: { color: C.line2, width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#0e1311" },
       },
-      localization: { priceFormatter: usd },
+      // Under $10K the scale needs whole dollars: rounded to $1.8K, a narrow range printed the same label four times.
+      localization: { priceFormatter: (v: number) => (Math.abs(v) < 10_000 ? "$" + Math.round(v).toLocaleString("en-US") : usd(v)) },
       // Dragging the price scale stretches the chart up and down (double-click it to fit again), like any terminal.
       handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true } },
     });
