@@ -171,6 +171,11 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     const tGraph = Date.now();
     const graph = opGraph && (found || past) ? opGraph.summary((found ?? past)!.creator) : undefined;
     mark("graph", tGraph);
+    // Adopted after its launch: the live read starts at adoption and never saw the dev sell. What the long memory
+    // recorded at launch (how much of their bag the dev sold, and how) stands until the live read sees more.
+    if (found && memo && found.facts.creatorSold === null && memo.facts.creatorSold != null) {
+      found = { ...found, facts: { ...found.facts, creatorSold: memo.facts.creatorSold, ...(memo.facts.devSell && !found.facts.devSell ? { devSell: memo.facts.devSell } : {}) } };
+    }
     const tCheck = Date.now();
     const check = checkToken(mint, found ?? past, { stream, chain, ...(deep && (found || past) ? { holders: holders ?? null } : {}), ...(rights ? { rights } : {}), hand: await handP, ...(funding !== undefined ? { lineage: funding } : {}), socials: linked, ...(graph !== undefined ? { graph } : {}), ...(found ? { tool: tape.printOf(mint), toolShape: tape.shapeOf(mint), operator: tape.operatorOf(found.creator) } : {}) });
     mark("check", tCheck);
