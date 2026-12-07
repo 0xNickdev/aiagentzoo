@@ -12,11 +12,19 @@ const { addresses, oddsPct } = ZOO; // Solana addresses only: the zoo no longer 
 
 const cache = new Map();
 /** One read per token per minute or so: the free tier is generous for checks, tight for full x-rays. */
+/**
+ * Clean so far while its launch is still read back (`pending: ["launch"]`): said as reading, never "no red flags",
+ * and kept 15 s instead of the full minute so the next look has the launch.
+ */
+const READING_TTL = 15_000;
+const reading = (c) => Boolean(c && c.verdict === "pass" && Array.isArray(c.pending) && c.pending.includes("launch"));
+const readingOf = (c) => (reading(c) ? { ...c, verdict: "reading" } : c);
+
 async function cached(key, ttl, fn) {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttl) return hit.v;
+  if (hit && Date.now() - hit.at < (hit.short ? Math.min(ttl, READING_TTL) : ttl)) return hit.v;
   const v = await fn();
-  cache.set(key, { at: Date.now(), v });
+  cache.set(key, { at: Date.now(), v, short: Boolean(v && (v.verdict === "reading" || v.report?.check?.verdict === "reading")) });
   if (cache.size > 400) cache.delete(cache.keys().next().value);
   return v;
 }
@@ -45,7 +53,7 @@ async function check(addr) {
   const read = (m) =>
     cached(`check:${m}`, 60_000, async () => {
       const { ok, body } = await getJson(`${NORTH}/v1/check/${m}?holders=1`);
-      return ok ? body : { verdict: "unknown" };
+      return ok ? readingOf(body) : { verdict: "unknown" };
     });
   let c = await read(addr);
   let mint = addr;
@@ -81,8 +89,9 @@ async function xray(addr) {
     if (status === 429) return { error: t("Ten full x-rays a minute on the free tier. Try again in a minute.") };
     if (status === 410) return { error: SOLANA_ONLY() };
     if (!ok) return { error: t("Not a Solana launch the stream saw in the last two days (pump.fun, LaunchLab, Meteora).") };
-    void remember(body);
-    return { report: body };
+    const report = body.check ? { ...body, check: readingOf(body.check) } : body;
+    void remember(report);
+    return { report };
   }).then((r) => {
     if (r.error) cache.delete(`xray:${mint}`);
     return r;

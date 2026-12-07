@@ -7,6 +7,8 @@ var ZOO = (() => {
     caution: { get label() { return t("CAUTION"); }, color: "#ffc27a", badge: "!", badgeBg: "#b8913f" },
     pass: { get label() { return t("NO RED FLAGS"); }, color: "#a6e3b4", badge: "ok", badgeBg: "#3f8f55" },
     unknown: { get label() { return t("NOT ON THE STREAM"); }, color: "#d9d8d3", badge: "", badgeBg: "#444" },
+    // Clean so far while its launch is still read back from the chain: the launch can still turn it red.
+    reading: { get label() { return t("READING ITS LAUNCH"); }, color: "#d9d8d3", badge: "…", badgeBg: "#444" },
   };
   const VENUE = { "pump.fun": "pump.fun", launchlab: "Raydium LaunchLab", dbc: "Meteora" };
   /** A Solana address (base58, 32 to 44 characters). The zoo reads Solana only. */
@@ -78,6 +80,7 @@ var ZH = {
   AVOID: "避开",
   CAUTION: "谨慎",
   "NO RED FLAGS": "目前没有红旗",
+  "READING ITS LAUNCH": "正在读取发币记录",
   "NOT ON THE STREAM": "不在数据流里",
   CLEAR: "无红旗",
   VERDICT: "判定",
