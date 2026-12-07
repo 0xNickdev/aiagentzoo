@@ -9,7 +9,7 @@ import { Tags } from "../WalletTags";
 import { money } from "../../outcome";
 import type { DevPattern } from "../DevHabits";
 import type { XRayReport } from "./types";
-import { KIND_TAGS, launchUnread, openingMin, openWallet } from "./shared";
+import { capOf, KIND_TAGS, launchUnread, openingMin, openWallet } from "./shared";
 import { usdShort } from "./Market";
 import { insideOf, timingOf } from "./Calls";
 import { Dossier } from "./Dossier";
@@ -64,6 +64,8 @@ export function DevSection(x: Ctx) {
             r.check.holders?.creatorHoldsPct != null && [t("Holds now"), `${r.check.holders.creatorHoldsPct}%`],
             f?.bundleWallets ? [t("Launch block"), t("{n} wallets · {p}%", { n: f.bundleWallets, p: f.bundleSharePct ?? 0 }), (f.bundleSharePct ?? 0) >= 15 ? "d" : ""] : null,
             r.ticker && [t("Ticker used before"), r.ticker.launches ? t("{n}× in {d} days, {x} dumped", { n: r.ticker.launches, d: r.ticker.days, x: r.ticker.dumped }) : t("first time in {d} days", { d: r.ticker.days }), r.ticker.launches >= 3 && r.ticker.dumped >= 2 ? "d" : ""],
+            // What the earlier launches of this ticker did: a relaunch series is where most early runs came from (Lab, 7 Dec).
+            r.ticker && r.ticker.launches > 0 && r.ticker.bestCapSol != null && [t("Those launches, best peak"), t("{c} · {n} of {l} passed {p}", { c: capOf(r.ticker.bestCapSol, r.check.odds?.solUsd), n: r.ticker.ran ?? 0, l: r.ticker.launches, p: capOf(85, r.check.odds?.solUsd) })],
           ]}
         />
         {!r.socials?.length && !r.mentions?.length && <p className="x-fine">{t("No X account, X community or Telegram group linked from the token, and no posts on X naming it seen yet.")}</p>}

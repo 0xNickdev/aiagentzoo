@@ -32,6 +32,9 @@ export interface RadarRecord {
   top: RecordRow[];
   picks: Rates & { strong: number; watch: number };
   base: Rates;
+  /** Every coin on its curve at minute twenty, and those of them that passed the minute-20 rule (absent on an older node). */
+  alive20?: Rates;
+  rule20?: Rates;
   /** Picks confirmed at minute twenty, from confirmation to peak (absent on an older node). */
   confirmed?: Rates & { perDay: number | null; top: RecordRow[] };
 }
@@ -167,6 +170,50 @@ export function TrackRecord({ rec }: { rec: RadarRecord | null }) {
 }
 
 /** The confirmed record: graded picks through the minute-20 rule, from the minute-20 cap, with the best few as small cards. */
+/**
+ * The confirmed picks against the coins they were picked from, each from its own minute-20 cap to its peak: every coin
+ * still on its curve at minute twenty, and every one of those that passed the same minute-20 rule without the model.
+ * What the radar adds is the gap between the columns, not the first column alone.
+ */
+function Against({ c, rule, alive }: { c: Rates; rule?: Rates; alive: Rates }) {
+  const cols: Array<[string, Rates]> = [[t("Confirmed picks"), c], ...(rule && rule.n ? [[t("Minute-20 rule alone"), rule] as [string, Rates]] : []), [t("Every coin alive at minute 20"), alive]];
+  const rows: Array<[string, (r: Rates) => number]> = [
+    [t("reached 2x"), (r) => r.x2],
+    [t("reached 5x"), (r) => r.x5],
+    [t("graduated"), (r) => r.graduated],
+  ];
+  return (
+    <div className="mb-3 max-w-[640px] overflow-x-auto">
+      <table className="w-full text-[12.5px] tabular-nums">
+        <thead>
+          <tr className="text-left text-[11.5px] text-dim">
+            <th className="py-1.5 pr-3 font-normal">{t("from the minute-20 cap to the peak")}</th>
+            {cols.map(([k, r]) => (
+              <th key={k} className="py-1.5 pl-3 text-right font-normal">
+                {k}
+                <span className="block text-faint">{t("{n} coins", { n: r.n.toLocaleString("en-US") })}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([k, f]) => (
+            <tr key={k} className="border-t border-line">
+              <td className="py-1.5 pr-3 text-fg-2">{k}</td>
+              {cols.map(([h, r], i) => (
+                <td key={h} className={`py-1.5 pl-3 text-right ${i === 0 ? "text-white" : "text-fg-2"}`}>
+                  {pct(f(r), r.n)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-1.5 text-[11.5px] text-faint">{t("A peak is not an exit: these say how often a coin got there, not what a trade made.")}</p>
+    </div>
+  );
+}
+
 export function ConfirmedRecord({ rec }: { rec: RadarRecord | null }) {
   const c = rec?.confirmed;
   if (!c) return null;
@@ -187,6 +234,7 @@ export function ConfirmedRecord({ rec }: { rec: RadarRecord | null }) {
       ) : (
         <p className="py-3 text-[12.5px] text-faint">{t("No confirmed pick graded yet.")}</p>
       )}
+      {c.n > 0 && rec?.alive20 && rec.alive20.n > 0 && <Against c={c} rule={rec.rule20} alive={rec.alive20} />}
       {big.length > 0 && (
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
           {big.map((r) => (

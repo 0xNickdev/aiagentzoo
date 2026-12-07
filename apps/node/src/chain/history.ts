@@ -27,6 +27,9 @@ export interface TickerRecord {
   dumped: number;
   graduated: number;
   firstAt: number | null;
+  /** The highest cap any of them reached, SOL, and how many passed 85 SOL (the line the odds are read against). */
+  bestCapSol: number | null;
+  ran: number;
 }
 const DAY_MS = 24 * 3_600_000;
 
@@ -184,7 +187,8 @@ export class HistoryStore {
       roles: p(`SELECT wt.role, wt.took, wt.at, t.mint, t.symbol, t.created_at, t.dev_dumped_at, t.graduated_at, t.pool_drained_at, c.wallet AS creator
         FROM wallet_tokens wt JOIN tokens t ON t.id = wt.token_id JOIN wallets c ON c.id = t.creator_id
         WHERE wt.wallet_id = ? ORDER BY wt.token_id DESC LIMIT ?`),
-      ticker: p(`SELECT count(*) AS n, count(DISTINCT creator_id) AS devs, sum(dev_dumped_at IS NOT NULL) AS dumped, sum(graduated_at IS NOT NULL) AS graduated, min(created_at) AS first
+      ticker: p(`SELECT count(*) AS n, count(DISTINCT creator_id) AS devs, sum(dev_dumped_at IS NOT NULL) AS dumped, sum(graduated_at IS NOT NULL) AS graduated, min(created_at) AS first,
+        max(cap_peak) AS best, sum(cap_peak >= 85) AS ran
         FROM tokens WHERE symbol = ? COLLATE NOCASE AND created_at > ? AND mint <> ?`),
       since: p("SELECT min(first_seen) AS at FROM tokens"),
       counts: p("SELECT (SELECT count(*) FROM tokens) AS tokens, (SELECT count(*) FROM wallets) AS wallets"),
@@ -409,8 +413,8 @@ export class HistoryStore {
   ticker(symbol: string, mint: string, now = Date.now()): TickerRecord | null {
     const sym = symbol.trim();
     if (!sym) return null;
-    const r = this.s.ticker!.get(sym, now - TICKER_DAYS * 86_400_000, mint) as { n: number; devs: number; dumped: number | null; graduated: number | null; first: number | null };
-    return { days: TICKER_DAYS, launches: Number(r.n), devs: Number(r.devs), dumped: Number(r.dumped ?? 0), graduated: Number(r.graduated ?? 0), firstAt: r.first };
+    const r = this.s.ticker!.get(sym, now - TICKER_DAYS * 86_400_000, mint) as { n: number; devs: number; dumped: number | null; graduated: number | null; first: number | null; best: number | null; ran: number | null };
+    return { days: TICKER_DAYS, launches: Number(r.n), devs: Number(r.devs), dumped: Number(r.dumped ?? 0), graduated: Number(r.graduated ?? 0), firstAt: r.first, bestCapSol: r.best == null ? null : Math.round(Number(r.best)), ran: Number(r.ran ?? 0) };
   }
 
   /** The wallet dossier: its counters and its last tokens, each with the roles it played there. */

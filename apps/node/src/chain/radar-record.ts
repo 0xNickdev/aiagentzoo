@@ -74,6 +74,10 @@ export interface RadarRecord {
   picks: Rates & { strong: number; watch: number };
   /** A random graded 5-minute reading, for comparison. */
   base: Rates;
+  /** Every coin on its curve at minute twenty, from its minute-20 cap: what the confirmed record is measured against. */
+  alive20: Rates;
+  /** Those of them that passed the minute-20 rule, picked by the minute-5 model or not. */
+  rule20: Rates;
   /** Picks confirmed at minute twenty, from confirmation to peak; perDay over the graded days since the freeze. */
   confirmed: Rates & { perDay: number | null; top: RecordRow[] };
 }
@@ -142,6 +146,13 @@ export class RecordBuilder {
   private open: Mark20[] = [];
   /** Multiples of every graded reading, rounded to 0.1, and graduations: the base rate. */
   private base = { xs: [] as number[], grads: 0 };
+  /**
+   * The same from minute twenty, for the confirmed record to stand against: every coin still on its curve at minute
+   * twenty (`alive20`), and every one of those that passed the minute-20 rule whether the minute-5 model picked it or not
+   * (`rule20`), each from its own minute-20 cap.
+   */
+  private alive20 = { xs: [] as number[], grads: 0 };
+  private rule20 = { xs: [] as number[], grads: 0 };
   private q: Record<"token" | "prior" | "early", StatementSync> | null = null;
 
   private readonly db: DatabaseSync;
@@ -241,6 +252,19 @@ export class RecordBuilder {
       const o = this.outcome(t, p.createdAt + 5 * 60_000, f.c5);
       this.base.xs.push(r1(o.peak / f.c5));
       if (o.graduated) this.base.grads++;
+      if (m20 && !m20[4] && !(m20[2] >= FULL_CURVE_SOL && m20[2] <= FULL_CURVE_SOL + 10)) {
+        const c20 = curveCap(orNull(m20[2]));
+        if (c20 > 0) {
+          const o20 = this.outcome(t, m20[0], c20);
+          const x = r1(o20.peak / c20);
+          this.alive20.xs.push(x);
+          if (o20.graduated) this.alive20.grads++;
+          if (this.confirmOf(m20, f.c5)) {
+            this.rule20.xs.push(x);
+            if (o20.graduated) this.rule20.grads++;
+          }
+        }
+      }
       const j = judge(f, this.frozen);
       if (j.tier && !this.picks.has(p.mint)) this.picks.set(p.mint, { mint: p.mint, at: p.at, c5: f.c5, peak: o.peak, graduated: o.graduated, tier: j.tier, conf: this.confirmOf(m20, f.c5) });
     }
@@ -388,6 +412,8 @@ export class RecordBuilder {
       top,
       picks: { ...rates(rows.map((r) => r.multiple), rows.filter((r) => r.graduated).length), strong: rows.filter((r) => r.tier === "strong").length, watch: rows.filter((r) => r.tier === "watch").length },
       base: rates(this.base.xs, this.base.grads),
+      alive20: rates(this.alive20.xs, this.alive20.grads),
+      rule20: rates(this.rule20.xs, this.rule20.grads),
       confirmed: {
         ...rates(conf.map((r) => r.multiple), conf.filter((r) => r.graduated).length),
         perDay: days >= 1 ? r1(conf.length / days) : null,
