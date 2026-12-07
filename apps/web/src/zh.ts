@@ -3099,4 +3099,11 @@ export const ZH: Record<string, string> = {
   "From here, minute {m}:": "从现在看（第 {m} 分钟）：",
   "Where the curve stands now, not a signal to buy.": "按曲线现在的位置估算，不是买入信号。",
   "At minute five, who is buying: it fires when most of a launch's seasoned early buyers usually lose. Its first days in the Lab looked good (30 Nov-2 Dec: +14% a trade after costs on 33 trades); since 3 Dec it has lost (-24% a trade on 29 trades, 4 Dec partly graded). The reason, found 5 Dec: in most firings 85-98% of those early buyers are the same few hundred wallets, buying run after run of relaunched famous-name tickers. That is a farm's volume, not retail demand. It stays on the record as a label, not a reason to buy.": "第五分钟，谁在买：当一个币的老练早期买家大多是常亏的钱包时触发。在 Lab 里的头几天看起来不错（11 月 30 日至 12 月 2 日：33 笔，扣除成本后每笔 +14%）；从 12 月 3 日起一直亏（29 笔，每笔 -24%，12 月 4 日只评了一部分）。12 月 5 日找到原因：大多数触发里，85-98% 的这些早期买家是同一批几百个钱包，一轮又一轮地买重新发行的名人代币。那是农场刷的量，不是散户需求。它作为标签留在记录里，不是买入理由。",
+  "sell": "卖出",
+  "age": "时间",
+  "cap": "市值",
+  "side": "方向",
+  "Trades show here for coins on our own chain stream. This one's chart comes from GeckoTerminal, so its trades are not ours to list.": "只有我们自己链上数据流里的币才在这里显示交易。这个币的图表来自 GeckoTerminal，所以它的交易我们列不出来。",
+  "last {n} · {b} buys, {s} sells · live": "最近 {n} 笔 · {b} 买 {s} 卖 · 实时",
+  "No trades in the last half hour. New ones show here as they land.": "过去半小时没有交易。新交易一到就会显示在这里。",
 };

@@ -332,6 +332,11 @@ interface Tracked {
   /** Crew and ring counts, worked out at most once a minute. Not saved. */
   crew?: { at: number; counts: Crew; members: CrewMembers };
   /**
+   * The last priced trades, [ts, sol, cap in SOL, wallet, 1 buy / 0 sell], oldest first: the x-ray's trades tab. Kept
+   * only while the coin trades: dropped after TRADES_IDLE_MS without one. Not saved.
+   */
+  tape?: LiveTrade[];
+  /**
    * Bundlers: wallets that bought it in a block where four or more wallets bought at once, at any point of its life,
    * on the curve or in the pool. What each bought and sold since, the SOL they put in, and the most they held together.
    */
@@ -437,6 +442,22 @@ const RECENT_KEEP = 20_000;
  * every launch ran a full prune over the whole tape that removed nothing: north fell minutes behind the chain.
  */
 const MAX_TRACKED = 250_000;
+/** A coin's last trades kept for the x-ray's trades tab, and how long a quiet coin keeps them. */
+export const TRADES_KEEP = 40;
+export const TRADES_IDLE_MS = 30 * 60_000;
+type LiveTrade = [ts: number, sol: number, cap: number, wallet: string, buy: 0 | 1];
+/** A trade as the x-ray shows it: who, which way, how much, at what cap, and what the tape knows of the wallet. */
+export interface TradeView {
+  ts: number;
+  buy: boolean;
+  sol: number;
+  /** Market cap after the trade, in SOL. */
+  cap: number;
+  wallet: string;
+  /** dev: the creator; bundle: bought in the launch block; serial: snipes launches to sell them; ring: buys with the same wallets launch after launch. */
+  tags: Array<"dev" | "bundle" | "serial" | "ring">;
+}
+export type LivePoint = { ts: number; cap: number; sol: number; trade: TradeView };
 /** The first buyers are kept whole (amounts, repeat buys); past that only a hash, to count them. */
 const BUYERS_FULL = 100;
 const BUYERS_MAX = 5_000;
@@ -530,10 +551,13 @@ export class PumpTape {
   private quiet = false;
 
   /** Pages watching a coin's price live (the x-ray chart): told of every priced trade as it is applied. */
-  private readonly liveWatch = new Map<string, Set<(p: { ts: number; cap: number; sol: number }) => void>>();
+  private readonly liveWatch = new Map<string, Set<(p: LivePoint) => void>>();
+  /** Coins holding a trades tape, so the quiet ones can let theirs go. */
+  private readonly taped = new Set<string>();
+  private tapeSweptAt = 0;
 
   /** Follows a coin's priced trades as they land; returns the unsubscribe. */
-  watchLive(mint: string, fn: (p: { ts: number; cap: number; sol: number }) => void): () => void {
+  watchLive(mint: string, fn: (p: LivePoint) => void): () => void {
     let set = this.liveWatch.get(mint);
     if (!set) this.liveWatch.set(mint, (set = new Set()));
     set.add(fn);
@@ -541,6 +565,45 @@ export class PumpTape {
       set!.delete(fn);
       if (!set!.size) this.liveWatch.delete(mint);
     };
+  }
+
+  /** Keeps a trade on the coin's tape; a read-back can land older trades late, so the tape is kept in time order. */
+  private noteTrade(t: Tracked, tr: LiveTrade): void {
+    const tape = (t.tape ??= []);
+    const last = tape[tape.length - 1];
+    tape.push(tr);
+    if (last && last[0] > tr[0]) tape.sort((a, b) => a[0] - b[0]);
+    if (tape.length > TRADES_KEEP) tape.splice(0, tape.length - TRADES_KEEP);
+    this.taped.add(t.mint);
+    const now = Date.now();
+    if (now - this.tapeSweptAt > 60_000) {
+      this.tapeSweptAt = now;
+      for (const m of this.taped) {
+        const x = this.tokens.get(m);
+        const end = x?.tape?.[x.tape.length - 1];
+        if (x && end && now - end[0] < TRADES_IDLE_MS) continue;
+        if (x) x.tape = undefined;
+        this.taped.delete(m);
+      }
+    }
+  }
+
+  private viewOf(t: Tracked, [ts, sol, cap, wallet, buy]: LiveTrade): TradeView {
+    const tags: TradeView["tags"] = [];
+    if (wallet === t.creator) tags.push("dev");
+    if (t.launchBuys.has(wallet)) tags.push("bundle");
+    // The crew read is the one worked out at most once a minute; not read again for a trade.
+    if (t.crew?.members.serial.has(wallet)) tags.push("serial");
+    if (t.crew?.members.ring.has(wallet)) tags.push("ring");
+    return { ts, buy: buy === 1, sol, cap, wallet, tags };
+  }
+
+  /** A coin's last trades, newest first, with what the tape knows of each wallet; null when the tape does not hold the coin. */
+  tradesOf(mint: string, now = Date.now()): TradeView[] | null {
+    const t = this.tokens.get(mint);
+    if (!t) return null;
+    const tape = t.tape && now - t.tape[t.tape.length - 1]![0] < TRADES_IDLE_MS ? t.tape : [];
+    return tape.map((x) => this.viewOf(t, x)).reverse();
   }
 
   /** How many pages watch prices live, for the status line. */
@@ -1161,7 +1224,7 @@ export class PumpTape {
     }
     this.noteBundle(t, ev.user, ev.tokens, ev.sol, ev.isBuy, slot);
     if (this.onFill && !t.quote && this.unit === "SOL") this.onFill(ev.user, t.mint, ev.sol, ev.isBuy, ev.ts || now);
-    if (!t.quote) this.noteCap(t, ev.sol, ev.tokens, ev.ts);
+    if (!t.quote) this.noteCap(t, ev.sol, ev.tokens, ev.ts, ev.user, ev.isBuy);
     if (ev.ts - t.createdAt <= 15 * 60_000) t.trades15m += 1;
     // Five minutes in, the early and churn numbers are written down once, for the check's record.
     // Only a trade between 5 and 10 minutes in can stand for "five minutes in": a token first traded later (or one
@@ -1226,15 +1289,19 @@ export class PumpTape {
   }
 
   /** The market cap this trade's price puts on the token, in SOL; dust trades say nothing about the price. */
-  private noteCap(t: Tracked, sol: number, tokens: number, ts: number): void {
+  private noteCap(t: Tracked, sol: number, tokens: number, ts: number, user: string, isBuy: boolean): void {
     if (t.capPeak === undefined || sol < 0.001 || tokens < 1) return;
     const cap = (sol / tokens) * supplyOf(t);
     if (!Number.isFinite(cap)) return;
     t.capNow = cap;
     barAdd(t, ts, cap, sol);
+    this.noteTrade(t, [ts, sol, cap, user, isBuy ? 1 : 0]);
     if (!this.quiet) {
       const w = this.liveWatch.get(t.mint);
-      if (w) for (const fn of w) fn({ ts, cap, sol });
+      if (w) {
+        const trade = this.viewOf(t, [ts, sol, cap, user, isBuy ? 1 : 0]);
+        for (const fn of w) fn({ ts, cap, sol, trade });
+      }
     }
     if (ts - t.createdAt <= 1_000) t.capFirst = Math.max(t.capFirst ?? 0, cap);
     if (cap > t.capPeak) {
@@ -1474,7 +1541,7 @@ export class PumpTape {
     t.cfPool = (t.cfPool ?? 0) + (ev.creatorFee ?? ev.sol * POOL_CREATOR_FEE);
     this.noteBundle(t, ev.user, ev.tokens, ev.sol, ev.isBuy, slot);
     if (this.onFill && !t.quote && this.unit === "SOL") this.onFill(ev.user, t.mint, ev.sol, ev.isBuy, ev.ts || now);
-    this.noteCap(t, ev.sol, ev.tokens, ev.ts);
+    this.noteCap(t, ev.sol, ev.tokens, ev.ts, ev.user, ev.isBuy);
     if (t.ring && ev.tokens > 0) t.ring.push(ev.ts - t.createdAt, ev.user, ev.isBuy, ev.sol, ev.tokens, ev.sol / ev.tokens);
     // Trades on a side pool still count, but only the main pool says how much SOL is left.
     if (ev.pool === t.pool) {
@@ -1540,7 +1607,7 @@ export class PumpTape {
     const list = [...this.tokens.values()];
     yield '{"v":1,"tokens":[';
     for (let i = 0; i < list.length; i += size) {
-      const part = list.slice(i, i + size).map((t) => ({ ...t, last: undefined, crew: undefined, buyers: [...t.buyers].map(([w, b]) => [w, slim(b)]), moreBuyers: t.moreBuyers ? [...t.moreBuyers] : undefined, launchBuys: [...t.launchBuys], bundlers: t.bundlers ? [...t.bundlers] : undefined, bpend: undefined, bslot: undefined, bars: t.bars?.map((v, j) => (j % 6 === 0 ? v : Number(v.toPrecision(5)))) }));
+      const part = list.slice(i, i + size).map((t) => ({ ...t, last: undefined, crew: undefined, tape: undefined, buyers: [...t.buyers].map(([w, b]) => [w, slim(b)]), moreBuyers: t.moreBuyers ? [...t.moreBuyers] : undefined, launchBuys: [...t.launchBuys], bundlers: t.bundlers ? [...t.bundlers] : undefined, bpend: undefined, bslot: undefined, bars: t.bars?.map((v, j) => (j % 6 === 0 ? v : Number(v.toPrecision(5)))) }));
       // The array's own brackets come off: the pieces are joined into one array in the file.
       yield (i ? "," : "") + JSON.stringify(part).slice(1, -1);
     }

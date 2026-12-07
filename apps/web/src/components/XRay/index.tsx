@@ -19,6 +19,8 @@ import { playIntro } from "./motion";
 import { DevPanel, FactorsPanel, FirstPanel, OddsPanel, ProPanel, SetupPanel, SharePanel, TracePanel, TradeStrip, VerdictSide } from "./Panels";
 import { BundlesSection, CallsSection, DevSection, FirstSection, HoldersSection, SetupSection, SolSection, TraceSection, WalletsSection } from "./Sections";
 import { type Ctx, DEEP_SECS, oddsPct, type Sec, SECS, SEC_NAME, secOf } from "./ui";
+import { TradesSection } from "./Trades";
+import { useTrades } from "./liveTrades";
 export { KIND, kindOf } from "../XRayRadar";
 export type { Early, Odds, Verdict, XRayReport } from "./types";
 export { TONE } from "./shared";
@@ -283,6 +285,8 @@ export default function XRay() {
 
   const r = busy ? null : report;
   const ctx: Ctx | null = r ? { r, access, market, calls, go, onPick: pick, unlock } : null;
+  // The trades tab shows when the node streams this coin; a link straight to it still opens it, with a note.
+  const tradesOn = useTrades(r?.mint ?? "").on;
   const rec = r?.creatorRecord;
   const f = r?.check.facts;
   const devBad = !!r && ((rec?.dumped ?? 0) >= 2 || (f?.creatorSoldPct ?? 0) >= 50);
@@ -428,7 +432,7 @@ export default function XRay() {
               </aside>
               <div className="x-ltabs">
                 <nav className="x-tabs" ref={tabs} aria-label={t("Report sections")}>
-                  {SECS.map(tab)}
+                  {SECS.filter((s) => s !== "trades" || tradesOn || sec === "trades").map(tab)}
                 </nav>
                 <div className="x-grid x-tabp">
                   {sec === "overview" && (
@@ -448,6 +452,7 @@ export default function XRay() {
                   {sec === "first" && <FirstSection {...ctx} />}
                   {sec === "setup" && <SetupSection {...ctx} />}
                   {sec === "bundles" && <BundlesSection {...ctx} />}
+                  {sec === "trades" && <TradesSection {...ctx} />}
                   {sec === "holders" && <HoldersSection {...ctx} />}
                   {sec === "calls" && <CallsSection {...ctx} />}
                   {sec === "trace" && <TraceSection {...ctx} />}

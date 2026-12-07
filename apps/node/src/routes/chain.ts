@@ -7,7 +7,7 @@ import { feedBody } from "../chain/feed.ts";
 import { capNowSol, liveOdds, oddsAbove, sectionOf } from "../chain/live-odds.ts";
 import { loopOf, loopEnabled } from "../chain/loop.ts";
 import { outflowsEnabled, cachedOutflows } from "../chain/outflows.ts";
-import { tape } from "../chain/pump.ts";
+import { tape, type TradeView } from "../chain/pump.ts";
 import { solUsd } from "../chain/price.ts";
 import { oddsRecord } from "../chain/odds-record.ts";
 import { backtest, calibration, field, sample, screen, DEFAULT_STRATEGY, labOf } from "../chain/lab-api.ts";
@@ -322,8 +322,18 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     if (!list) return json(res, 404, { error: "the stream does not hold this coin" });
     return json(res, 200, { mint: bars[1], unit: "SOL", solUsd: solUsd(), bars: list });
   }
-  // The same, live: the candles once, then every priced trade as the stream applies it (server-sent events). Trades
-  // are sent at most every 200 ms per page, the latest price and the SOL since, so a hot coin never floods a phone.
+  // A coin's last trades, newest first: who, which way, how much, the cap after, and what the tape knows of the wallet.
+  // Kept while the coin trades; a coin quiet for half an hour has none.
+  const trades = /^\/v1\/chain\/trades\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(path);
+  if (req.method === "GET" && trades) {
+    const list = tape.tradesOf(trades[1]!);
+    res.setHeader("cache-control", "public, max-age=2");
+    if (!list) return json(res, 404, { error: "the stream does not hold this coin" });
+    return json(res, 200, { mint: trades[1], unit: "SOL", solUsd: solUsd(), trades: list });
+  }
+  // The same, live: the candles and the last trades once, then every priced trade as the stream applies it
+  // (server-sent events). Sent at most every 200 ms per page: the latest price and the SOL since as `t`, the trades
+  // themselves as `trades` (the last 30 of them), so a hot coin never floods a phone.
   const live = /^\/v1\/chain\/live\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(path);
   if (req.method === "GET" && live) {
     const mint = live[1]!;
@@ -333,14 +343,20 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     if (!claimStream(req)) return json(res, 429, { error: "too many live charts open from one address" });
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" });
     res.write(`retry: 2000\nevent: bars\ndata: ${JSON.stringify({ unit: "SOL", solUsd: solUsd(), bars: list })}\n\n`);
+    res.write(`event: trades\ndata: ${JSON.stringify({ first: true, trades: tape.tradesOf(mint) ?? [] })}\n\n`);
     let pending: { ts: number; cap: number; sol: number } | null = null;
+    let fresh: TradeView[] = [];
     const off = tape.watchLive(mint, (p) => {
-      pending = pending ? { ts: p.ts, cap: p.cap, sol: pending.sol + p.sol } : p;
+      pending = pending ? { ts: p.ts, cap: p.cap, sol: pending.sol + p.sol } : { ts: p.ts, cap: p.cap, sol: p.sol };
+      fresh.push(p.trade);
+      if (fresh.length > 60) fresh = fresh.slice(-30);
     });
     const flush = setInterval(() => {
       if (!pending) return;
       res.write(`event: t\ndata: ${JSON.stringify({ ts: pending.ts, cap: pending.cap, sol: pending.sol })}\n\n`);
+      res.write(`event: trades\ndata: ${JSON.stringify({ trades: fresh.slice(-30).reverse() })}\n\n`);
       pending = null;
+      fresh = [];
     }, 200);
     // A comment every 15 s keeps proxies from closing a quiet coin's stream.
     const beat = setInterval(() => res.write(`: ${Date.now()}\n\n`), 15_000);

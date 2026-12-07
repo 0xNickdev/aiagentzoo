@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { type Trade, trades } from "./liveTrades";
 import {
   CandlestickSeries,
   ColorType,
@@ -317,6 +318,7 @@ export function Terminal({ r, market, span = "x-s8", head = null }: { r: XRayRep
     setData(undefined);
     setLiveCap(null);
     setIsLive(false);
+    trades.reset(r.mint);
     minutes.current = [];
     // Two sources: our node's own candles from every trade the stream sees, pushed live; GeckoTerminal only for the
     // minutes before the node held the coin (a restart, an older coin) and for coins off our launchpads.
@@ -377,6 +379,12 @@ export function Terminal({ r, market, span = "x-s8", head = null }: { r: XRayRep
         if ((!own.length || own[0]!.time > Math.floor(r.createdAt / 1000) + 120 || gap || Date.now() - r.createdAt > 15 * 3_600_000) && gtState === "no") readGt(needSells);
         publish();
       });
+      // The trades tab's rows ride on this same stream.
+      es.addEventListener("trades", (e) => {
+        const p = JSON.parse((e as MessageEvent).data) as { first?: boolean; trades: Trade[] };
+        if (p.first) trades.first(r.mint, p.trades, rate || null);
+        else trades.add(r.mint, p.trades);
+      });
       es.addEventListener("t", (e) => {
         const p = JSON.parse((e as MessageEvent).data) as { ts: number; cap: number; sol: number };
         if (!rate) return;
@@ -426,6 +434,7 @@ export function Terminal({ r, market, span = "x-s8", head = null }: { r: XRayRep
       ac.abort();
       es?.close();
       clearInterval(iv);
+      trades.reset(null);
     };
   }, [r.mint, chain, r.creator, r.createdAt]);
   // The runner radar's word on this coin, when it had one: where it fired goes on the chart.

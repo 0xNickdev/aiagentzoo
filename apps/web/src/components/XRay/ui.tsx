@@ -6,13 +6,14 @@ import type { AccessState } from "./access";
 import type { XRayReport } from "./types";
 
 /** The sections of a report: the tabs under the chart, the last three the Pro deep check. */
-export type Sec = "overview" | "dev" | "first" | "setup" | "bundles" | "holders" | "calls" | "trace" | "sol" | "wallets";
-export const SECS: Sec[] = ["overview", "dev", "first", "setup", "bundles", "holders", "calls", "trace", "sol", "wallets"];
+export type Sec = "overview" | "trades" | "dev" | "first" | "setup" | "bundles" | "holders" | "calls" | "trace" | "sol" | "wallets";
+export const SECS: Sec[] = ["overview", "trades", "dev", "first", "setup", "bundles", "holders", "calls", "trace", "sol", "wallets"];
 /** The old tab names still open the right section, so links shared before keep working. */
 export const OLD_TABS: Record<string, Sec> = { five: "first", network: "trace", map: "sol" };
 export const secOf = (q: string | null): Sec => (q ? (OLD_TABS[q] ?? (SECS.includes(q as Sec) ? (q as Sec) : "overview")) : "overview");
 export const SEC_NAME: Record<Sec, string> = {
   overview: "Overview",
+  trades: "Trades",
   dev: "The dev",
   first: "First seconds",
   setup: "Launch setup",
