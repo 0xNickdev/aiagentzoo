@@ -49,6 +49,8 @@ export function load(path) {
       at20: st.at,
       stage: st.stage,
       stops: (st.stops ?? []).map((s) => s.key ?? s),
+      // Soft stops said on the label since 7 Dec.
+      flags: (st.flags ?? []).map((s) => s.key ?? s),
       cap5: r.cand.capAt5 ?? r.cand.capAtSignal,
       cap20: st.capAt20,
       devSold: st.devSold,

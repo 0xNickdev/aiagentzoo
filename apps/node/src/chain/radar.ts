@@ -241,6 +241,14 @@ export function confirms(capAt5: number, m: At20): boolean {
  */
 export const STOPS = { top10: 0.6, devHeld: 0.1, bundlersPct: 30, transferShare: 0.1 } as const;
 export type StopKey = "rights" | "top10" | "dev" | "bundlers" | "transfer" | "held10" | "held15" | "botted" | "farm";
+/**
+ * Stops said on the label instead of rejecting (7 Dec regrade, 136 coins alive at minute 20 that held the rise, 29 Nov
+ * - 6 Dec, bought at minute 20 on the Lab's CoinGecko candles with its default exits, after costs): coins stopped only
+ * by these traded -9% vs -18% (29 Nov - 2 Dec) and -4% vs -14% (3 - 6 Dec) for the confirmed ones, and doubled as
+ * often or more. They kept two in three of the coins that held the rise out on readings that predicted nothing.
+ * Bundlers still holding stayed a stop: worse in both halves (2x 14% vs 33%, 38% vs 49%). Dev, rights and farm stay.
+ */
+export const SOFT_STOPS: ReadonlySet<StopKey> = new Set(["transfer", "top10", "held10", "held15"]);
 export interface Stop {
   key: StopKey;
   line: string;
@@ -687,7 +695,10 @@ export class Radar {
     const capAt5 = s.capAt5 ?? s.capAtSignal;
     const rose = confirms(capAt5, { cap, graduated, devSold: x.creatorSoldPct, poolSol });
     // Hard stops only on the live reading (the backfill has no holders): a coin that rose and trips one is rejected.
-    const stops = rose && live ? [...heldStops(capAt5, extra.caps), ...stopsOf({ ...(extra.hard ?? {}), bundlersHeldPct: extra.hard?.bundlersHeldPct ?? x.bundlersHeldPct ?? null })] : [];
+    const read = rose && live ? [...heldStops(capAt5, extra.caps), ...stopsOf({ ...(extra.hard ?? {}), bundlersHeldPct: extra.hard?.bundlersHeldPct ?? x.bundlersHeldPct ?? null })] : [];
+    // Since 7 Dec the soft ones are said on the label, not stopped on (scripts/regrade/regrade-lab.mjs, stops part).
+    const stops = read.filter((x) => !SOFT_STOPS.has(x.key));
+    const flags = read.filter((x) => SOFT_STOPS.has(x.key));
     let ok = rose && !stops.length;
     const reserve = graduated ? poolSol : 30 + (x.curveSol ?? 0);
     let exit = ok && live && reserve != null ? { sol: exitSolOf(reserve), usd: extra.solUsd ? Math.round(exitSolOf(reserve) * extra.solUsd) : null } : null;
@@ -713,10 +724,11 @@ export class Radar {
     // 44% vs 30%, and bought at minute 20 on CoinGecko candles -9% vs -23% a trade). The stop kept coins out on a
     // reading that predicted nothing. Old stage lines keep their "botted" stops; nothing new writes one.
     // The pool-drain template (1 Dec): a coin launched like a dozen before it is named first on its label, not stopped.
+    if (live && organic && flags.length) organic = { ...organic, lines: [...flags.map((f) => f.line), ...organic.lines] };
     if (live && organic && drainTemplate({ graduated, poolSol, buys5: s.at5?.buys ?? null, in5: in5Of(s.reasons) })) {
       organic = { ...organic, lines: [DRAIN_TEMPLATE_LINE, ...organic.lines] };
     }
-    const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}), ...(extra.stairs ? { stairs: extra.stairs } : {}), ...(extra.fund ? { fund: extra.fund } : {}), ...(stops.length ? { stops } : {}), ...(live && rose ? { stopsRead: Boolean(extra.hard) } : {}), ...(exit ? { exit } : {}) };
+    const line: StageLine = { kind: "stage", mint: s.mint, stage: ok ? "confirmed" : "rejected", at: x.at, capAt20: r1(cap ?? 0), devSold: x.creatorSoldPct, graduated, ...(graduated ? { poolSol: poolSol == null ? null : r1(poolSol) } : {}), ...(organic ? { organic } : {}), ...(s.wallets ? { wallets: s.wallets } : {}), ...(extra.stairs ? { stairs: extra.stairs } : {}), ...(extra.fund ? { fund: extra.fund } : {}), ...(stops.length ? { stops } : {}), ...(flags.length ? { flags } : {}), ...(live && rose ? { stopsRead: Boolean(extra.hard) } : {}), ...(exit ? { exit } : {}) };
     applyStage(s, line);
     this.append(line);
     // Only a live confirmation goes out: a backfill after a restart re-reads old stages and must not resend them.
@@ -862,6 +874,8 @@ export interface StageLine {
   fund?: FundCluster;
   /** The hard stops that rejected it (added 29 Nov). */
   stops?: Stop[];
+  /** Soft stops read at minute twenty and said on the label, not stopped on (added 7 Dec). */
+  flags?: Stop[];
   stopsRead?: boolean;
   exit?: Signal["exit"];
 }

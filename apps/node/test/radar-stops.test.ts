@@ -87,12 +87,15 @@ function run(extra: Parameters<Radar["consider"]>[1]) {
 }
 
 test("a coin that rose is rejected with the stop that fired, else confirmed with an exit size", () => {
-  const bad = run({ symbol: "RUN", hard: { top10Share: 0.7, rights: null }, solUsd: 200 }).s;
+  const bad = run({ symbol: "RUN", hard: { top10Share: 0.7, bundlersHeldPct: 40, rights: null }, solUsd: 200 }).s;
   assert.equal(bad.stage, "rejected");
-  assert.deepEqual(bad.stops!.map((x) => x.key), ["top10"]);
+  assert.deepEqual(bad.stops!.map((x) => x.key), ["bundlers"]);
+  // Soft stops (7 Dec): said on the label, the coin is still confirmed.
+  const soft = run({ symbol: "RUN", hard: { top10Share: 0.7, transferShare: 0.2, rights: null }, solUsd: 200 }).s;
+  assert.equal(soft.stage, "confirmed");
+  assert.equal(soft.stops, undefined);
   const { s: held, c5 } = run({ symbol: "RUN", caps: { cap10: 1, cap15: null } });
-  assert.equal(held.stage, "rejected");
-  assert.deepEqual(held.stops!.map((x) => x.key), ["held10"]);
+  assert.equal(held.stage, "confirmed");
   const ok = run({ symbol: "RUN", hard: { top10Share: 0.3, devShare: 0.02, transferShare: 0 }, caps: { cap10: c5 * 1.3, cap15: c5 * 1.4 }, solUsd: 200 }).s;
   assert.equal(ok.stage, "confirmed");
   assert.equal(ok.stopsRead, true);
