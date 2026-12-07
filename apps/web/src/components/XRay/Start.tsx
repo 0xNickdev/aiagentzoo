@@ -41,8 +41,20 @@ export function Start({ onPick }: { onPick: (mint: string) => void }) {
         .then((b: { moments: Moment[] } | null) => {
           if (!b) return;
           const seen = new Set<string>();
-          // Something worth looking at: a dev who just dumped, a serial launcher, a token that graduated.
-          setMoments(b.moments.filter((m) => ["dump", "serial", "graduated"].includes(m.kind) && !seen.has(m.mint) && seen.add(m.mint)).slice(0, 8));
+          let serial = 0;
+          // Something worth looking at: a dev who just dumped, a serial launcher, a token that graduated. One card per
+          // ticker (a serial launcher reuses its name) and at most three serial launchers, so the row is not one wallet.
+          setMoments(
+            b.moments
+              .filter((m) => {
+                const key = (m.symbol || m.mint).toUpperCase();
+                if (!["dump", "serial", "graduated"].includes(m.kind) || seen.has(m.mint) || seen.has(key)) return false;
+                if (m.kind === "serial" && ++serial > 3) return false;
+                seen.add(m.mint).add(key);
+                return true;
+              })
+              .slice(0, 8),
+          );
         })
         .catch(() => setMoments([]));
     void load();

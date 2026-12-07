@@ -27,6 +27,8 @@ interface Coin {
   /** Coinbase-style label from the check: the volume is wallets selling back what they bought, or bump bots. */
   artificialVolume?: { pct: number | null; bumps: number } | null;
   reason: string | null;
+  /** Other launches by the same wallet folded into this row on this board. */
+  more?: number;
   buyers: number;
   buys: number;
   sells: number;
@@ -208,6 +210,11 @@ function Row({ c, solUsd, amount, onState }: { c: Coin; solUsd: number | null; a
             <span className="font-normal text-fg-2">· {t("{p}% to pass 85 SOL", { p: oddsPct(c.odds.run) })}</span>
           ) : null}
         </span>
+        {c.more ? (
+          <span className="inline-flex h-5 shrink-0 items-center rounded-[4px] border border-line-2 px-1.5 text-[11.5px] text-fg-2 tabular-nums" title={t("This wallet has {n} more launches on this board, folded into its newest", { n: c.more })}>
+            {t("+{n} from this wallet", { n: c.more })}
+          </span>
+        ) : null}
         {c.artificialVolume && (
           <span
             className="inline-flex h-5 shrink-0 items-center rounded-[4px] border border-[#4a3a22] px-1.5 text-[11.5px] text-warn"

@@ -51,10 +51,12 @@ export function feedBody(now = Date.now()) {
       odds: oddsRow(mint, capSol, t, now),
       // Coinbase-style label: the volume is wallets selling back what they bought, or bump bots (check.ts).
       artificialVolume: check.facts?.artificialVolume ?? null,
+      // The creator's launches in the last 24 hours, this one included.
+      launches24h: f.creatorLaunches24h,
     };
   };
-  const pick = (list: string[]) => list.map(row).filter(Boolean).slice(0, 40);
-  return { stream, solUsd: solUsd(), new: pick(c.fresh), soon: pick(c.soon), migrated: pick(c.migrated) };
+  const b = boards(c, row, (m) => tape.token(m)?.creator);
+  return { stream, solUsd: solUsd(), new: b.new, soon: b.soon, migrated: b.migrated };
 }
 
 /** A feed row's odds: the run odds as minute five read them and the first line above the cap now. */
@@ -62,4 +64,35 @@ function oddsRow(mint: string, capSol: number | null, t: NonNullable<ReturnType<
   const o = liveOdds(mint, now, t);
   if (!o) return null;
   return { run: o.run, next: oddsAbove(o, capSol, o.solUsd ?? null)[0] ?? null };
+}
+
+/**
+ * The three boards from the tape's lists. A coin sits on one board only, the furthest along; a wallet launching run
+ * after run shows once per board, its newest coin, with `more` saying how many of its other launches that board lists
+ * (7 Dec: four $YO in a row from one wallet). At most 40 rows a board.
+ */
+export function boards<R extends object>(c: { fresh: string[]; soon: string[]; migrated: string[] }, row: (mint: string) => R | null, creatorOf: (mint: string) => string | undefined) {
+  const migrated = new Set(c.migrated);
+  const soon = c.soon.filter((m) => !migrated.has(m));
+  const soonSet = new Set(soon);
+  const pick = (list: string[]) => {
+    const out: Array<R & { more?: number }> = [];
+    const byCreator = new Map<string, R & { more?: number }>();
+    for (const m of list) {
+      const creator = creatorOf(m);
+      const first = creator ? byCreator.get(creator) : undefined;
+      if (first) {
+        // Counted without reading it: a folded coin is not shown, so it is not stamped as shown either.
+        first.more = (first.more ?? 0) + 1;
+        continue;
+      }
+      if (out.length >= 40) continue;
+      const r = row(m) as (R & { more?: number }) | null;
+      if (!r) continue;
+      if (creator) byCreator.set(creator, r);
+      out.push(r);
+    }
+    return out;
+  };
+  return { new: pick(c.fresh.filter((m) => !soonSet.has(m) && !migrated.has(m))), soon: pick(soon), migrated: pick(c.migrated) };
 }

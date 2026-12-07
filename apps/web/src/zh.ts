@@ -2244,6 +2244,8 @@ export const ZH: Record<string, string> = {
   "Main language": "主要语言",
   "DexScreener profile": "DexScreener 资料",
   "Community takeover": "社区接管",
+  "+{n} from this wallet": "该钱包另有 +{n}",
+  "This wallet has {n} more launches on this board, folded into its newest": "该钱包在此栏还有 {n} 个发行，已合并到最新一个",
   "New, soon and migrated coins, each checked as it trades.": "新币、即将毕业和已迁移的币，每一枚在交易时都会被检查。",
   "Real demand at minute five, confirmed at minute twenty. A watchlist, not a call to buy.": "第五分钟出现真实需求，第二十分钟确认。是观察名单，不是买入建议。",
   "Usage, the chain stream and how our verdicts held up, from public endpoints.": "使用量、链上数据流以及我们判断的表现，均来自公开接口。",
