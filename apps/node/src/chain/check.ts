@@ -104,6 +104,11 @@ export interface TokenCheck {
   /** A coin read from the chain whose earlier trades could not be read yet: its counts are not the whole story. */
   partial?: boolean;
   /**
+   * Reads still running that can change the verdict: "launch" while an adopted coin's launch is read back from the
+   * chain. A client says the verdict is still being read (not "no red flags") and asks again in a little while.
+   */
+  pending?: Array<"launch">;
+  /**
    * pump.fun launches only: the odds the first five minutes give, fitted on what launches like it went on to do. The
    * run odds rank launches far better than the verdict does; the verdict says who is behind it.
    */

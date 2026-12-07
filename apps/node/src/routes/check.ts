@@ -198,8 +198,13 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
       const l = check.facts?.launch;
       const before = l?.whole ? "every trade before that was read back from the chain" : l ? `its launch (the first ${l.minutes} min) and its last trades before that were read back from the chain` : "trades before that are the last ones read back from the chain";
       check.notes.unshift(`launched before we watched: read live since ${dayOf(birth.adoptedAt)}, ${before}`);
-      // Adopted before its launch could be read: an x-ray asks for it once, and the next look has it.
-      if (!l && deep && adoption.current?.readLaunchOf(mint)) check.notes.unshift("its launch is being read back from the chain: open it again in a minute for its first wallets and bundles");
+      // Adopted before its launch could be read: an x-ray asks for it once, and the next look has it. Until then the
+      // verdict is said as still reading: the launch block and the first wallets can turn a clean card red.
+      const reading = !l && adoption.current ? (deep ? adoption.current.readLaunchOf(mint) : adoption.current.launchPending(mint)) : false;
+      if (reading) {
+        check.notes.unshift("its launch is being read back from the chain: the verdict can change within a minute, when its first wallets and bundles are in");
+        check.pending = ["launch"];
+      }
     }
     res.setHeader("cache-control", "no-store");
     const memory = past ? { fromHistory: true, historySince: history!.since(), recordedAt: past.recordedAt } : {};

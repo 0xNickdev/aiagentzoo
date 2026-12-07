@@ -448,6 +448,11 @@ export class Adopter {
     return true;
   }
 
+  /** True while a launch read asked for by `readLaunchOf` is waiting or running; starts nothing. */
+  launchPending(mint: string): boolean {
+    return this.launchAsked.get(mint)?.pending === true;
+  }
+
   /** Where this coin stands, without starting anything. */
   state(mint: string, now = Date.now()): AdoptState | null {
     if (this.tape.has(mint) && this.current?.mint !== mint) return { state: "tracked" };
