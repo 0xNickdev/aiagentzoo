@@ -104,6 +104,7 @@ var ZH = {
   "at 5 min": "第 5 分钟读数",
   "early read": "早期读数",
   "Too many lookups this minute. Try again in a minute.": "这一分钟查询太多了，请一分钟后再试。",
+  "Our node did not answer. Try again in a minute.": "我们的节点没有响应，请一分钟后再试。",
   "This wallet did not launch, snipe or fund a launch the stream saw in the last two days.": "过去两天里，这个钱包没有发过、狙过或资助过数据流看到的币。",
   "X-Ray this token": "X 光查看这个币",
   "the dev sold": "开发者卖了",

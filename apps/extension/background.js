@@ -166,7 +166,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return { error: "unknown message" };
   })()
     .then(reply)
-    .catch((e) => reply({ error: String(e?.message || e) }));
+    // A network failure (a node restarting, a dropped connection) says "Failed to fetch": tell the reader what to do.
+    .catch((e) => reply({ error: e instanceof TypeError ? t("Our node did not answer. Try again in a minute.") : String(e?.message || e) }));
   return true;
 });
 
