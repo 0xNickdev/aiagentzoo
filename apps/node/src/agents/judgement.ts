@@ -207,9 +207,23 @@ export function ruleFlags(o: Observation): string[] {
   return reasons;
 }
 
-export function compact(o: Observation) {
+/**
+ * A token's price in dollars as the night read it: DexScreener's, or on pump.fun's curve its cap in SOL over the
+ * billion tokens at `sol` dollars a SOL. The next day's price over the exam's says whether it doubled.
+ */
+export function priceRefOf(o: Pick<Observation, "market" | "chain">, sol: number | null): number | null {
+  const m = o.market;
+  if (m?.priceUsd && m.priceUsd > 0) return m.priceUsd;
+  if (!sol) return null;
+  const capSol = m?.curveCapSol ?? (o.chain && !o.chain.graduated && !o.chain.quote && o.chain.curveSol !== null ? curveCapOf(o.chain.curveSol) : null);
+  return capSol ? (capSol * sol) / 1e9 : null;
+}
+
+export function compact(o: Observation, sol: number | null = null) {
   const m = o.market;
   return {
+    /** Its price when the exam was set, for the 2x answer. */
+    priceUsd: priceRefOf(o, sol),
     mint: o.mint,
     symbol: o.symbol,
     name: o.name,

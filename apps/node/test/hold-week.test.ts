@@ -45,7 +45,7 @@ test("a player who traded the bag under the minimum after the first answer is ou
   assert.ok((await submitAnswers(store as never, "HOLDER", [{ mint: "A", verdict: "suspicious" }], "07:00", now)).ok);
   assert.ok((await submitAnswers(store as never, "TRADER", [{ mint: "A", verdict: "suspicious" }], "07:00", now)).ok);
   const week = weekOf(night);
-  const r = await watchHolding(store as never, week, Date.parse(`${week}T00:00:00Z`) + 7 * 86_400_000, now + 3_600_000, async (w) => (w === "TRADER" ? 120_000 : 650_000));
+  const r = await watchHolding(store as never, week, Date.parse(`${week}T00:00:00Z`) + 7 * 86_400_000, now + 3_600_000, async (w) => (w === "TRADER" ? 650_000 : 1_200_000));
   assert.deepEqual(r, { checked: 2, out: 1 });
   const watch = state.get(HOLD_WATCH(week)) as Record<string, { outAt?: number; min: number }>;
   assert.ok(watch.TRADER!.outAt && !watch.HOLDER!.outAt);

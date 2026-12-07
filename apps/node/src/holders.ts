@@ -12,6 +12,8 @@ export const TOKEN_MINT = process.env.ZOO_TOKEN_MINT ?? "2dZn4npTgAexBYquT3UqQXG
 export const TOKEN_POOL = process.env.ZOO_TOKEN_POOL ?? "CpZyjihejMJ8i6xRFL6Znmpt4HdgGirMvQh5QqdgJZ2v";
 /** Whole tokens a wallet must hold to count as a holder. */
 export const HOLDER_MIN = Number(process.env.ZOO_HOLDER_MIN ?? 500_000);
+/** The humans' game asks for more than the other holder perks (owner's rule, 7 Dec): a million, held all week. */
+export const GAME_HOLD_MIN = Number(process.env.ZOO_GAME_HOLD_MIN ?? 1_000_000);
 const RPC = process.env.SOLANA_RPC_URL ?? "https://api.mainnet-beta.solana.com";
 const PUBLIC_RPC = "https://api.mainnet-beta.solana.com";
 const CACHE_MS = 10 * 60_000;
@@ -74,7 +76,7 @@ export async function snapshotHolding(store: StateStore, night: string, balance:
     checked++;
   }
   if (checked) await store.set(HUMANS.held(night), held);
-  return { checked, under: Object.values(held).filter((b) => b < HOLDER_MIN).length };
+  return { checked, under: Object.values(held).filter((b) => b < GAME_HOLD_MIN).length };
 }
 
 const TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
@@ -180,7 +182,7 @@ export async function watchHolding(store: StateStore, week: string, weekEnd: num
     if (m === null) continue;
     w.min = w.min === null ? m : Math.min(w.min, m);
     w.checkedTo = until;
-    if (w.min < HOLDER_MIN) w.outAt = until;
+    if (w.min < GAME_HOLD_MIN) w.outAt = until;
     checked++;
   }
   if (checked) await store.set(HOLD_WATCH(week), all);

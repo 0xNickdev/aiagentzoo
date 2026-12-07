@@ -36,6 +36,7 @@ export interface Score {
   name: string;
   score: number;
   graded: number;
+  points?: number;
 }
 
 /** Humans vs the odds model: tonight's exam, this week's humans and the model they play against. */
@@ -43,18 +44,18 @@ export interface HumansView {
   night: string;
   exam: ExamToken[];
   mine: Record<string, Verdict>;
-  rules: { minGraded: number; minSide: number; holdMin?: number; heldAllWeek?: boolean };
+  rules: { minGraded: number; minSide: number; holdMin?: number; heldAllWeek?: boolean; points?: { right: number; run: number; wrong: number }; runX?: number };
   /** The caller's hold this week: when the bag went under the minimum after the first answer, if it did. */
   hold?: { since: number; checkedTo: number; min: number | null; outAt: number | null } | null;
   week: { start: string; end: string; endsAt: string };
   /** The odds model's score this week, the bar people play against. bestJudge carries the same object for older clients. */
   baseline?: Score | null;
   standings: HumanRow[];
-  lastWeekTop: Array<{ wallet: string; score: number; graded: number }>;
+  lastWeekTop: Array<{ wallet: string; score: number; graded: number; points?: number }>;
 }
 export const opponentOf = (v: HumansView | null): Score | null => v?.baseline ?? null;
 
-export type Verdict = "suspicious" | "watch" | "promising";
+export type Verdict = "suspicious" | "watch" | "promising" | "run";
 export interface ExamToken {
   mint: string;
   symbol: string;
@@ -68,6 +69,7 @@ export interface HumanRow {
   id: string;
   graded: number;
   score: number;
+  points?: number;
   dead: number;
   alive: number;
   ranked: boolean;

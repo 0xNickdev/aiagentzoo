@@ -12,7 +12,10 @@ const CHOICES: Array<[Verdict, string, string]> = [
   ["suspicious", "Rug", "border-danger/60 bg-danger/10 text-danger"],
   ["watch", "Watch", "border-line-2 bg-night-raised text-white"],
   ["promising", "Alive", "border-lit/60 bg-lit/10 text-lit"],
+  ["run", "2x", "border-lit bg-lit/20 text-lit"],
 ];
+/** Points as the board shows them: +3, -1. */
+const pts = (n: number | undefined) => (n === undefined ? "-" : n > 0 ? `+${n}` : String(n));
 const BTN = "inline-flex h-8 items-center rounded-[7px] border border-line-2 bg-night-raised px-3 text-[12.5px] font-medium text-white hover:border-[#3a4640] disabled:opacity-50";
 
 /** Humans vs the odds model: holders call tonight's coins, and the next day's market grades them and the model alike. */
@@ -58,7 +61,8 @@ export default function Humans() {
   const model = opponentOf(view);
   const human = view?.standings[0];
   const answered = view ? view.exam.filter((x) => picks[x.mint]).length : 0;
-  const hold = (view?.rules.holdMin ?? 500_000).toLocaleString("en-US");
+  const hold = (view?.rules.holdMin ?? 1_000_000).toLocaleString("en-US");
+  const P = view?.rules.points ?? { right: 1, run: 3, wrong: -1 };
 
   return (
     <>
@@ -70,14 +74,14 @@ export default function Humans() {
         bodyClass="p-0"
       >
         <div className="grid grid-cols-2 border-b border-line sm:grid-cols-4">
-          <Tile k={t("odds model, this week")} v={model ? pct(model.score) : "-"} sub={model ? t("{n} graded", { n: model.graded }) : t("grades after the first night")} className="border-b border-r border-line sm:border-b-0" />
-          <Tile k={t("best human, this week")} v={human ? pct(human.score) : "-"} sub={human ? t("{name} · {n} graded", { name: human.id, n: human.graded }) : t("nobody yet, be first")} tone={human && model && human.score > model.score ? "lit" : "fg"} className="border-b border-line sm:border-b-0 sm:border-r" />
+          <Tile k={t("odds model, this week")} v={model ? pts(model.points) : "-"} sub={model ? t("{n} graded", { n: model.graded }) : t("grades after the first night")} className="border-b border-r border-line sm:border-b-0" />
+          <Tile k={t("best human, this week")} v={human ? pts(human.points) : "-"} sub={human ? t("{name} · {n} graded", { name: human.id, n: human.graded }) : t("nobody yet, be first")} tone={human && model && (human.points ?? 0) > (model.points ?? 0) ? "lit" : "fg"} className="border-b border-line sm:border-b-0 sm:border-r" />
           <Tile k={t("week ends in")} v={view ? timeLeft(view.week.endsAt) : "-"} sub={view ? `${view.week.start} → ${view.week.end} · UTC` : undefined} className="border-r border-line" />
           <Tile k={t("tonight's exam")} v={view ? view.exam.length : "-"} sub={view ? t("night of {n}", { n: view.night }) : undefined} />
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-3">
-          <p className="text-[13px] text-fg-2">{t("Rug, watch or alive? Call each coin before the night ends. \"Watch\" counts as a miss, like it does for the model.")}</p>
+          <p className="text-[13px] text-fg-2">{t("Rug, alive or 2x? Call each coin before the night ends. A wrong call costs a point, so skip what you cannot read.")}</p>
           {!session ? (
             <button type="button" onClick={() => void signIn()} disabled={signing} className="btn-primary inline-flex h-8 items-center rounded-[7px] px-3.5 text-[12.5px] font-medium">
               {signing ? t("Signing…") : t("Sign in with your wallet")}
@@ -104,6 +108,11 @@ export default function Humans() {
           </p>
         )}
         {signError && <p className="px-3.5 pb-3 text-[12.5px] text-danger">{signError}</p>}
+        {view?.hold?.outAt ? (
+          <div className="mx-3.5 mb-3 rounded-[8px] border border-danger/60 bg-danger/10 px-3.5 py-2.5 text-[13px] text-white">
+            {t("You broke the hold rule: your wallet went under {h} $ZOOAGENCY after your first answer this week, so this week does not count. Try again next week.", { h: hold })}
+          </div>
+        ) : null}
 
         <div className="border-t border-line p-3.5">
           {!view ? (
@@ -136,7 +145,7 @@ export default function Humans() {
                         {x.flags[1] ? <span className="text-dim"> · {tChain(x.flags[1])}</span> : null}
                       </p>
                     )}
-                    <div className="mt-auto grid grid-cols-3 gap-1.5 pt-3.5">
+                    <div className="mt-auto grid grid-cols-4 gap-1.5 pt-3.5">
                       {CHOICES.map(([v, label, on]) => (
                         <button
                           key={v}
@@ -164,7 +173,7 @@ export default function Humans() {
         </div>
       </Panel>
 
-      <Panel title={t("This week's humans")} meta={t("score · graded")} className="lg:col-span-8 lg:self-start" bodyClass="px-3.5 pb-2">
+      <Panel title={t("This week's humans")} meta={t("points · graded")} className="lg:col-span-8 lg:self-start" bodyClass="px-3.5 pb-2">
         {!view?.standings.length && <p className="py-3.5 text-[13px] text-dim">{t("No graded answers yet this week. Answer tonight, get graded tomorrow.")}</p>}
         <ol>
           {view?.standings.map((r, i) => (
@@ -175,7 +184,7 @@ export default function Humans() {
                 {r.you ? t(" · you") : ""}
               </span>
               <span className="shrink-0">
-                {pct(r.score)} <span className="text-faint">· {r.graded}</span>
+                {pts(r.points)} <span className="text-faint">· {r.graded}</span>
                 {!r.ranked && <span className="ml-2 text-dim">{t("qualifying")}</span>}
               </span>
             </li>
@@ -185,7 +194,7 @@ export default function Humans() {
           <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-line-2 py-2 text-[12.5px] text-dim">
             <span>{t("odds model, the bar to beat")}</span>
             <span>
-              {pct(model.score)} <span className="text-faint">· {model.graded}</span>
+              {pts(model.points)} <span className="text-faint">· {model.graded}</span>
             </span>
           </div>
         )}
@@ -194,9 +203,9 @@ export default function Humans() {
       <Panel title={t("The rules")} meta={t("humans")} className="lg:col-span-4 lg:self-start" bodyClass="p-3.5 text-[12.5px] leading-[1.5] text-fg-2">
         <ul className="grid gap-2">
           <li>{t("Hold {h}+ $ZOOAGENCY and sign in. Answer tonight's coins. Tomorrow the same re-check grades humans and the odds model.", { h: hold })}</li>
-          <li>{t("Buy and hold. From your first answer of the week to its end the balance must never go under {h}, checked on chain. Sell under it in between and you are out of the week.", { h: hold })}</li>
-          {view?.hold?.outAt ? <li className="text-white">{t("Your wallet went under {h} after your first answer this week, so this week does not count for it.", { h: hold })}</li> : null}
-          <li>{t("Balanced accuracy: half for the dead, half for the living, so calling everything a rug scores 50%.")}</li>
+          <li>{t("Buy and hold. From your first answer of the week to its end the balance must never go under {h}. We check wallets on chain at any time, without warning: sell under it even for a minute and you are out of the week.", { h: hold })}</li>
+          <li>{t("Points: a right rug or alive {r}, a right 2x {x}, any wrong call {w}, watch 0. 2x means alive the next day at {k} times the exam's price or more.", { r: pts(P.right), x: pts(P.run), w: String(P.wrong), k: view?.rules.runX ?? 2 })}</li>
+          <li>{t("The exam mixes sturdy coins, launches the odds model favours and the closest calls, where the model itself is unsure.")}</li>
           <li>{t("To place: {g}+ graded answers in the week, with {s}+ dead and {s}+ living tokens among them.", { g: view?.rules.minGraded ?? 15, s: view?.rules.minSide ?? 2 })}</li>
         </ul>
         <div className="mt-3.5 border-t border-line pt-3">
@@ -208,7 +217,7 @@ export default function Humans() {
                   <span className="truncate">
                     {i + 1}. {w.wallet}
                   </span>
-                  <span>{pct(w.score)}</span>
+                  <span>{w.points === undefined ? pct(w.score) : pts(w.points)}</span>
                 </li>
               ))}
             </ol>

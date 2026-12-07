@@ -2,8 +2,10 @@ import type { StateStore } from "@aiagentzoo/sdk";
 import { balance, type GuestTally, type OddsScore, outcomeOf, scoreCall, type Scorecard, scoreNight } from "../agents/judgement.ts";
 import type { GuestReport, Observation } from "../agents/nightWatch.ts";
 import { snapshotHolding, watchHolding } from "../holders.ts";
+import { priceRefOf } from "../agents/judgement.ts";
+import { solUsd } from "../chain/price.ts";
 import { weekOf } from "../stats.ts";
-import { CONTEST, FOLLOWUP, type Followup, type OddsCall } from "./exam.ts";
+import { CONTEST, type Exam, FOLLOWUP, type Followup, type OddsCall } from "./exam.ts";
 
 /**
  * The next-day regrade. The beaver hands yesterday's exam tokens and the guests' reported tokens to the hedgehog,
@@ -55,7 +57,17 @@ export async function regrade(store: StateStore, night: string, items: Observati
   const merged = [...new Map([...seen, ...items].map((o) => [o.mint, o])).values()];
   await store.set(`followupobs:${night}`, merged);
 
-  const followup: Followup = Object.fromEntries(merged.map((o) => [o.mint, { symbol: o.symbol, outcome: outcomeOf(o) }]));
+  // How far each exam token's price moved from the exam to the re-check: the 2x answer is graded on it.
+  const exam = await store.get<Exam>(CONTEST.exam(night));
+  const was = new Map((exam?.tokens ?? []).map((t) => [t.mint, t.priceUsd ?? null]));
+  const sol = solUsd();
+  const followup: Followup = Object.fromEntries(
+    merged.map((o) => {
+      const before = was.get(o.mint) ?? null;
+      const after = before ? priceRefOf(o, sol) : null;
+      return [o.mint, { symbol: o.symbol, outcome: outcomeOf(o), ...(before ? { x: after ? Math.round((after / before) * 1000) / 1000 : null } : {}) }];
+    }),
+  );
   await store.set(FOLLOWUP(night), followup);
 
   const reports = Object.values((await store.get<Record<string, GuestReport>>(`reports:${night}`)) ?? {});

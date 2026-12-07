@@ -952,7 +952,7 @@ test("humans vs the odds model: answers to tonight's exam, graded by the same re
   state.set(`followup:${y}`, { A: { symbol: "A", outcome: "dead" }, B: { symbol: "B", outcome: "dead" } });
   // The morning snapshot: W2 had sold its bag by the time the night was graded, so its perfect night does not count.
   const { snapshotHolding } = await import("../src/holders.ts");
-  const snap = await snapshotHolding(store as never, y, async (w) => (w === "W1" ? 600_000 : 0));
+  const snap = await snapshotHolding(store as never, y, async (w) => (w === "W1" ? 1_100_000 : 0));
   assert.deepEqual(snap, { checked: 2, under: 1 });
   assert.deepEqual(await snapshotHolding(store as never, y, async () => 1), { checked: 0, under: 1 }, "a wallet already read is not read again");
   const view = await humansView(store as never, "07:00", "W1", now);

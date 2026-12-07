@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { type GuardianSession, verifyGuardian } from "../guardian.ts";
 import { badgeSvg } from "../badge.ts";
 import { humansView, submitAnswers } from "../humans.ts";
-import { HOLDER_MIN, isHolder } from "../holders.ts";
+import { balanceOf, GAME_HOLD_MIN } from "../holders.ts";
 import type { BoardRow } from "../stats.ts";
 import { SOLANA_ADDRESS, readJson, json } from "./http.ts";
 import type { RouteContext } from "./context.ts";
@@ -30,7 +30,7 @@ export async function boardRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     const body = (await readJson(req).catch(() => null)) as { guardian?: GuardianSession; answers?: unknown } | null;
     const check = verifyGuardian(body?.guardian as GuardianSession);
     if (!check.ok) return json(res, 401, { error: "sign in with your wallet first" });
-    if (!(await isHolder(check.address))) return json(res, 403, { error: `hold ${HOLDER_MIN.toLocaleString("en-US")} $ZOOAGENCY to play` });
+    if (((await balanceOf(check.address)) ?? 0) < GAME_HOLD_MIN) return json(res, 403, { error: `hold ${GAME_HOLD_MIN.toLocaleString("en-US")} $ZOOAGENCY to play` });
     const result = await submitAnswers(enclosure.store, check.address, body?.answers, contest.briefAt);
     return result.ok ? json(res, 200, result) : json(res, result.status, { error: result.reason });
   }

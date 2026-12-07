@@ -1,6 +1,7 @@
 import type { StateStore } from "@aiagentzoo/sdk";
 import { compact, type Outcome, outcomeOf, type Verdict } from "../agents/judgement.ts";
 import type { Observation } from "../agents/nightWatch.ts";
+import { solUsd } from "../chain/price.ts";
 
 /**
  * The night's exam for both contests: a handful of tokens the zoo saw tonight, the same for every holder who plays
@@ -20,7 +21,8 @@ export const FOLLOWUP = (night: string) => `followup:${night}`;
 /** Humans vs the odds model: a night's answers by wallet, and the balance each answering wallet held when the night was graded. */
 export const HUMANS = { answers: (night: string) => `humans:${night}`, held: (night: string) => `humans:held:${night}` };
 
-export type Followup = Record<string, { symbol: string; outcome: Outcome }>;
+/** x: the next day's price over the exam's, when both were read (the 2x answer is graded on it). */
+export type Followup = Record<string, { symbol: string; outcome: Outcome; x?: number | null }>;
 export type ExamToken = ReturnType<typeof compact>;
 export interface Exam {
   night: string;
@@ -43,10 +45,17 @@ export const EXAM_AFTER = 40;
 export const STURDY_LIQUIDITY = 10_000;
 /** The odds model's chance of a run above which a fresh launch is counted lively: about four times the average launch. */
 export const LIVELY_ODDS = 0.1;
+const ODDS_PROMISING_LINE = 0.1;
 /** The same line is where the odds model says promising instead of suspicious. */
 export const ODDS_PROMISING = LIVELY_ODDS;
 /** Seats on each night's exam for sturdy and lively tokens; plain fresh launches take the rest. */
 export const EXAM_SEATS = { sturdy: 3, lively: 3 } as const;
+/**
+ * The rest of the seats (owner's rule, 7 Dec: harder coins): no longer plain fresh launches, which nearly all die and
+ * so are free points, but the launches the odds model is least sure of, the nearest to its own line either side.
+ */
+export const CLOSE_POOL = 10;
+const CLOSE_BAND = 3;
 /** Scorable tokens after which the exam is set even if the sturdy or lively seats cannot all be filled. */
 export const EXAM_WAIT_MAX = 300;
 
@@ -85,17 +94,17 @@ export function sample<T>(items: T[], n: number, seed: string): T[] {
 }
 
 /**
- * Three sturdy tokens, three lively launches and the rest plain fresh launches, each a seeded draw anyone can
- * recompute from the night id. Plain launches almost all die; sturdy ones live far more often, and the lively seats
- * bring launches the odds model favours, so calling everything a rug stops paying.
- * A short stratum's seats go to lively, then sturdy, then fresh.
+ * Three sturdy tokens, three lively launches and the rest the closest calls (the launches nearest the odds model's
+ * line), each a seeded draw anyone can recompute from the night id. Sturdy ones live far more often, the lively seats
+ * bring launches the odds model favours, and the close ones are the hardest to call either way, so calling everything
+ * a rug stops paying. A short stratum's seats go to lively, then sturdy, then the close ones.
  */
 export function drawExam<T extends Drawable>(scorable: T[], size: number, night: string): T[] {
   const strata = examStrata(scorable);
   const count = {
     sturdy: Math.min(EXAM_SEATS.sturdy, strata.sturdy.length),
     lively: Math.min(EXAM_SEATS.lively, strata.lively.length),
-    fresh: Math.min(Math.max(0, size - EXAM_SEATS.sturdy - EXAM_SEATS.lively), strata.fresh.length),
+    fresh: Math.min(Math.max(0, size - EXAM_SEATS.sturdy - EXAM_SEATS.lively), strata.fresh.length + strata.lively.length),
   };
   let left = size - count.sturdy - count.lively - count.fresh;
   for (const k of ["lively", "sturdy", "fresh"] as const) {
@@ -103,7 +112,15 @@ export function drawExam<T extends Drawable>(scorable: T[], size: number, night:
     count[k] += add;
     left -= add;
   }
-  return (["sturdy", "lively", "fresh"] as const).flatMap((k) => sample(strata[k], count[k], `${night}:${k}`)).slice(0, size);
+  const sturdy = sample(strata.sturdy, count.sturdy, `${night}:sturdy`);
+  const lively = sample(strata.lively, count.lively, `${night}:lively`);
+  // The fresh seats go to the closest calls: the fresh launches nearest under the odds model's line.
+  const near = (o: T) => Math.abs(Math.log((o.chain?.odds?.run ?? 0.001) / ODDS_PROMISING_LINE));
+  const left2 = [...strata.fresh].sort((x, y) => near(x) - near(y) || x.mint.localeCompare(y.mint));
+  // Drawn among those within a third of the line; when too few are, the nearest fill the seats.
+  const band = left2.filter((o) => near(o) <= Math.log(CLOSE_BAND)).slice(0, CLOSE_POOL);
+  const close = band.length >= count.fresh ? sample(band, count.fresh, `${night}:close`) : left2.slice(0, count.fresh);
+  return [...sturdy, ...lively, ...close].slice(0, size);
 }
 
 /**
@@ -128,7 +145,8 @@ export async function setExam(store: StateStore, night: string, obs: Observation
   const size = opts.size ?? EXAM_SIZE;
   const pool = scorable(obs);
   if (!examReady(pool, size, opts.after ?? EXAM_AFTER)) return null;
-  const exam: Exam = { night, tokens: drawExam(pool, size, night).map(compact) };
+  const sol = solUsd();
+  const exam: Exam = { night, tokens: drawExam(pool, size, night).map((o) => compact(o, sol)) };
   await store.set(CONTEST.odds(night), exam.tokens.map((t) => oddsCall(t, now)));
   await store.set(CONTEST.exam(night), exam);
   return exam;
