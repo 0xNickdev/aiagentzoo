@@ -1,7 +1,8 @@
 import type { StateStore } from "@aiagentzoo/sdk";
 import { balance, type GuestTally, type OddsScore, outcomeOf, scoreCall, type Scorecard, scoreNight } from "../agents/judgement.ts";
 import type { GuestReport, Observation } from "../agents/nightWatch.ts";
-import { snapshotHolding } from "../holders.ts";
+import { snapshotHolding, watchHolding } from "../holders.ts";
+import { weekOf } from "../stats.ts";
 import { CONTEST, FOLLOWUP, type Followup, type OddsCall } from "./exam.ts";
 
 /**
@@ -48,7 +49,7 @@ export function scoreOdds(calls: OddsCall[], followup: Followup): OddsScore {
  * One batch of the hedgehog's re-check for `night`. Idempotent per token: a batch merges with those already back and
  * the night is scored on everything back so far, never on one batch; the guests' ledger only moves by what changed.
  */
-export async function regrade(store: StateStore, night: string, items: Observation[], opts: { balance?: (wallet: string) => Promise<number | null> } = {}): Promise<Scorecard> {
+export async function regrade(store: StateStore, night: string, items: Observation[], opts: { balance?: (wallet: string) => Promise<number | null>; watch?: boolean } = {}): Promise<Scorecard> {
   const before = (await store.get<Scorecard>(`score:${night}`)) ?? null;
   const seen = (await store.get<Observation[]>(`followupobs:${night}`)) ?? [];
   const merged = [...new Map([...seen, ...items].map((o) => [o.mint, o])).values()];
@@ -66,6 +67,11 @@ export async function regrade(store: StateStore, night: string, items: Observati
   // The humans who answered that night: what each wallet holds now, so a bag sold after answering, or passed from
   // wallet to wallet through the night, earns nothing.
   await snapshotHolding(store, night, opts.balance).catch(() => null);
+  // And whether each player of the week held all through it (owner's rule, 7 Dec): the graded night's week and this one.
+  if (opts.watch !== false) {
+    const weeks = [...new Set([weekOf(night), weekOf(new Date().toISOString().slice(0, 10))])];
+    for (const w of weeks) await watchHolding(store, w, Date.parse(`${w}T00:00:00Z`) + 7 * 86_400_000).catch(() => null);
+  }
 
   // Guests earn a track record from the same checks: one ledger of hits and misses per guest.
   if (Object.keys(score.guests).length) {

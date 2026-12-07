@@ -188,7 +188,8 @@ export default function Humans() {
       <Panel title={t("The rules")} meta={t("humans")} className="lg:col-span-4 lg:self-start" bodyClass="p-3.5 text-[12.5px] leading-[1.5] text-fg-2">
         <ul className="grid gap-2">
           <li>{t("Hold {h}+ $ZOOAGENCY and sign in. Answer tonight's coins. Tomorrow the same re-check grades humans and the odds model.", { h: hold })}</li>
-          <li>{t("The balance is read again when the night is graded. A wallet under the minimum by then gets nothing for that night.")}</li>
+          <li>{t("Buy and hold. From your first answer of the week to its end the balance must never go under {h}, checked on chain. Sell under it in between and you are out of the week.", { h: hold })}</li>
+          {view?.hold?.outAt ? <li className="text-white">{t("Your wallet went under {h} after your first answer this week, so this week does not count for it.", { h: hold })}</li> : null}
           <li>{t("Balanced accuracy: half for the dead, half for the living, so calling everything a rug scores 50%.")}</li>
           <li>{t("To place: {g}+ graded answers in the week, with {s}+ dead and {s}+ living tokens among them.", { g: view?.rules.minGraded ?? 15, s: view?.rules.minSide ?? 2 })}</li>
         </ul>

@@ -1,6 +1,6 @@
 import type { StateStore } from "@aiagentzoo/sdk";
 import { CONTEST, type Exam, FOLLOWUP, type Followup, HUMANS, type OddsCall } from "./contest/exam.ts";
-import { HOLDER_MIN } from "./holders.ts";
+import { HOLD_WATCH, HOLDER_MIN, type HoldWatch } from "./holders.ts";
 import { skillOf, type Verdict, VERDICTS } from "./agents/judgement.ts";
 import { nightOf } from "./agents/nightWatch.ts";
 import { ODDS_ID, ODDS_NAME, weekOf } from "./stats.ts";
@@ -46,11 +46,20 @@ export async function submitAnswers(store: StateStore, wallet: string, raw: unkn
   const all = (await store.get<Record<string, Answers>>(key(night))) ?? {};
   all[wallet] = { ...(all[wallet] ?? {}), ...answers };
   await store.set(key(night), all);
+  // From the first answer of the week the wallet holds to the week's end (holders.ts watchHolding).
+  const week = weekOf(night);
+  const watch = (await store.get<Record<string, HoldWatch>>(HOLD_WATCH(week))) ?? {};
+  if (!watch[wallet]) {
+    watch[wallet] = { since: now, checkedTo: now, min: null };
+    await store.set(HOLD_WATCH(week), watch);
+  }
   return { ok: true, night, answered: Object.keys(all[wallet]!).length };
 }
 
 async function weekTallies(store: StateStore, start: string) {
   const humans = new Map<string, Tally>();
+  // A wallet whose bag went under the minimum at any moment after its first answer of the week is out of that week.
+  const watch = (await store.get<Record<string, HoldWatch>>(HOLD_WATCH(start))) ?? {};
   const judges = new Map<string, Tally>();
   for (let i = 0; i < 7; i++) {
     const night = addDays(start, i);
@@ -60,6 +69,7 @@ async function weekTallies(store: StateStore, start: string) {
     const held = (await store.get<Record<string, number>>(HUMANS.held(night))) ?? {};
     for (const [wallet, answers] of Object.entries((await store.get<Record<string, Answers>>(key(night))) ?? {})) {
       if (wallet in held && held[wallet]! < HOLDER_MIN) continue;
+      if (watch[wallet]?.outAt) continue;
       const t = humans.get(wallet) ?? { dead: 0, deadRight: 0, alive: 0, aliveRight: 0 };
       for (const [mint, verdict] of Object.entries(answers)) {
         const outcome = followup[mint]?.outcome;
@@ -112,7 +122,9 @@ export async function humansView(store: StateStore, briefAt: string, wallet: str
     night,
     exam: exam?.tokens ?? [],
     mine,
-    rules: { minGraded: HUMAN_MIN_GRADED, minSide: HUMAN_MIN_SIDE, holdMin: HOLDER_MIN, heldAtGrading: true },
+    rules: { minGraded: HUMAN_MIN_GRADED, minSide: HUMAN_MIN_SIDE, holdMin: HOLDER_MIN, heldAtGrading: true, heldAllWeek: true },
+    // The caller's own hold this week: when the bag went under the minimum, if it did.
+    hold: wallet ? await holdOf(store, start, wallet) : null,
     week: { start, end: addDays(start, 6), endsAt: `${addDays(start, 7)}T00:00:00Z` },
     // The bar people play against. bestJudge is the same row under its old name, for clients built for the nursery.
     baseline,
@@ -122,3 +134,8 @@ export async function humansView(store: StateStore, briefAt: string, wallet: str
   };
 }
 
+
+async function holdOf(store: StateStore, week: string, wallet: string) {
+  const w = ((await store.get<Record<string, HoldWatch>>(HOLD_WATCH(week))) ?? {})[wallet];
+  return w ? { since: w.since, checkedTo: w.checkedTo, min: w.min, outAt: w.outAt ?? null } : null;
+}

@@ -43,7 +43,9 @@ export interface HumansView {
   night: string;
   exam: ExamToken[];
   mine: Record<string, Verdict>;
-  rules: { minGraded: number; minSide: number; holdMin?: number };
+  rules: { minGraded: number; minSide: number; holdMin?: number; heldAllWeek?: boolean };
+  /** The caller's hold this week: when the bag went under the minimum after the first answer, if it did. */
+  hold?: { since: number; checkedTo: number; min: number | null; outAt: number | null } | null;
   week: { start: string; end: string; endsAt: string };
   /** The odds model's score this week, the bar people play against. bestJudge carries the same object for older clients. */
   baseline?: Score | null;

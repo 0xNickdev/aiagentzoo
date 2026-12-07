@@ -2831,6 +2831,8 @@ export const ZH: Record<string, string> = {
   "The rules": "规则",
   "humans": "人类",
   "Hold {h}+ $ZOOAGENCY and sign in. Answer tonight's coins. Tomorrow the same re-check grades humans and the odds model.": "持有 {h}+ $ZOOAGENCY 并登录。回答今晚的币。明天用同样的复查给人类和概率模型评分。",
+  "Buy and hold. From your first answer of the week to its end the balance must never go under {h}, checked on chain. Sell under it in between and you are out of the week.": "买入并持有。从你本周第一次答题到本周结束，余额任何时候都不能低于 {h}，链上核查。期间卖到低于这个数，本周就出局。",
+  "Your wallet went under {h} after your first answer this week, so this week does not count for it.": "你的钱包在本周第一次答题后低于 {h}，本周成绩不计。",
   "The balance is read again when the night is graded. A wallet under the minimum by then gets nothing for that night.": "评分时会再读一次余额。届时低于最低持仓的钱包当晚没有奖励。",
   "No human placed last week. The first winners could be you.": "上周没有人类上榜。第一批赢家可能就是你。",
   "Paste a Solana token address": "粘贴一个 Solana 代币地址",
