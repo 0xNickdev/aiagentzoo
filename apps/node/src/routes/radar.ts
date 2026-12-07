@@ -9,6 +9,9 @@ import { HOOK_EVENTS, type HookEvent, type Webhooks } from "../webhooks.ts";
 import { clampInt, clientIp, fromPeer, json, readJson } from "./http.ts";
 import type { RouteContext } from "./context.ts";
 
+/** A performer ran this many times its minute-five cap. */
+const PERFORMER_X = 2;
+
 /** A signal as served, with where the coin stands now (the tape's cap; null once the tape has forgotten it). */
 const withNow = ({ unverifiedGrad: _u, ...s }: Signal) => {
   const f = tape.facts(s.mint);
@@ -95,6 +98,34 @@ export async function radarRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     if (!record) return json(res, 503, { error: "the record is still being built, try again in a minute" });
     res.setHeader("cache-control", "public, max-age=300");
     return json(res, 200, { ...record, solUsd: solUsd() });
+  }
+  // Performers: the radar's minute-five picks of the last hours that ran 2x or more from their minute-five cap, with the
+  // share of all picks that did, so the list is never read as the whole record. Public: picks an hour old or more.
+  if (path === "/v1/radar/performers" && req.method === "GET") {
+    const radar = ctx.radar;
+    if (!radar) return json(res, 404, { error: "this node does not run the radar; use the north node" });
+    const wait = ctx.checkGate.take(clientIp(req));
+    if (wait > 0) return json(res, 429, { error: "slow down", retryAfterMs: wait });
+    const now = Date.now();
+    const hours = clampInt(url.searchParams.get("hours"), 24, 1, 168);
+    const limit = clampInt(url.searchParams.get("limit"), 20, 1, 100);
+    const picks = radar.signals(now, PUBLIC_DELAY_MS, "early").filter((s) => s.at >= now - hours * 3_600_000 && s.outcome);
+    const entry = (s: Signal) => s.capAt5 ?? s.capAtSignal;
+    const xOf = (s: Signal) => Math.round((s.outcome!.peakCap / Math.max(entry(s), 1e-9)) * 10) / 10;
+    const ran = picks.filter((s) => xOf(s) >= PERFORMER_X).sort((a, b) => xOf(b) - xOf(a));
+    res.setHeader("cache-control", "public, max-age=60");
+    return json(res, 200, {
+      hours,
+      delayMin: Math.round(PUBLIC_DELAY_MS / 60_000),
+      minX: PERFORMER_X,
+      picks: picks.length,
+      ran: ran.length,
+      solUsd: solUsd(),
+      rows: ran.slice(0, limit).map((s) => {
+        const n = withNow(s);
+        return { mint: s.mint, symbol: s.symbol, at: s.at, stage: s.stage ?? "candidate", tier: s.tier, capAt5: entry(s), peakCap: s.outcome!.peakCap, peakX: xOf(s), graduated: s.outcome!.graduated, capNow: n.capNow, ...(n.drained ? { drained: true } : {}) };
+      }),
+    });
   }
   // The crowd signal (crowd.ts): live for holders and sibling nodes, an hour late for everyone else, like the radar.
   if (path === "/v1/radar/crowd" && (req.method === "GET" || req.method === "POST")) {
