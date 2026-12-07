@@ -173,8 +173,10 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     mark("graph", tGraph);
     // Adopted after its launch: the live read starts at adoption and never saw the dev sell. What the long memory
     // recorded at launch (how much of their bag the dev sold, and how) stands until the live read sees more.
-    if (found && memo && found.facts.creatorSold === null && memo.facts.creatorSold != null) {
-      found = { ...found, facts: { ...found.facts, creatorSold: memo.facts.creatorSold, ...(memo.facts.devSell && !found.facts.devSell ? { devSell: memo.facts.devSell } : {}) } };
+    // Adopted on an earlier ask (or before a restart) the memory was not handed over this time: read it here.
+    const launchMemo = found && found.facts.creatorSold === null && birth?.adopted ? (memo ?? history?.report(mint) ?? null) : null;
+    if (found && launchMemo && launchMemo.facts.creatorSold != null) {
+      found = { ...found, facts: { ...found.facts, creatorSold: launchMemo.facts.creatorSold, ...(launchMemo.facts.devSell && !found.facts.devSell ? { devSell: launchMemo.facts.devSell } : {}) } };
     }
     const tCheck = Date.now();
     const check = checkToken(mint, found ?? past, { stream, chain, ...(deep && (found || past) ? { holders: holders ?? null } : {}), ...(rights ? { rights } : {}), hand: await handP, ...(funding !== undefined ? { lineage: funding } : {}), socials: linked, ...(graph !== undefined ? { graph } : {}), ...(found ? { tool: tape.printOf(mint), toolShape: tape.shapeOf(mint), operator: tape.operatorOf(found.creator) } : {}) });
@@ -283,7 +285,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     // An adopted coin the long memory knew: its first wallets and launch bundle come from that record.
     const bundle = await bundleP;
     timing();
-    const earlyTagged = withCabal(tagAll(memo && !(tape.earlyOf(mint) ?? []).length ? memo.early : (tape.earlyOf(mint) ?? []), kept));
+    const earlyTagged = withCabal(tagAll((memo ?? launchMemo) && !(tape.earlyOf(mint) ?? []).length ? (memo ?? launchMemo)!.early : (tape.earlyOf(mint) ?? []), kept));
     return json(res, 200, {
       mint,
       chain,
