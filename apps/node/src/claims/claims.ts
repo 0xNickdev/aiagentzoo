@@ -2,6 +2,7 @@ import { PublicKey } from "@solana/web3.js";
 import { type Page, safeFetch } from "./safeFetch.ts";
 import { CURVE_ALIVE_SOL } from "../agents/judgement.ts";
 import { solUsd } from "../chain/price.ts";
+import { type Cto, ctoOf } from "../chain/cto.ts";
 import { type DevSells, type TelegramClaim, telegramClaim, telegramName, type Tie, type XBook, xBook, type XClaim, xClaimOf } from "./social.ts";
 
 /**
@@ -61,6 +62,8 @@ export interface Claims {
   /** The X account it links to (`x` is its handle). */
   account: XClaim;
   telegram: TelegramClaim;
+  /** A community takeover: approved on DexScreener, or a profile paid after the dev sold out (chain/cto.ts). */
+  cto?: Cto | null;
 }
 
 type Json = (url: string, headers?: Record<string, string>) => Promise<{ status: number; body: unknown; link: string | null } | null>;
@@ -215,7 +218,15 @@ export async function readClaims(mint: string, d: Deps): Promise<Claims> {
     if (got.status === "mutual" || got.status === "unread") break;
   }
   const [accountClaim, telegram] = await social;
-  return { mint, readAt: now, website: site, x, metadataRead: meta !== null, websiteRead, github, dex: dexOf(orders), account: accountClaim, telegram };
+  const dex = dexOf(orders);
+  // A takeover reads the dev's sale off north: approved ones say when, a paid profile counts only after the dev left.
+  let cto: Cto | null = null;
+  if ((dex.takeover || dex.paidAt) && d.devSells) {
+    const s = await d.devSells(mint).catch(() => null);
+    const sec = s ? (s.mainSec ?? s.firstSec) : null;
+    cto = ctoOf({ devSoldPct: s?.soldPct ?? null, devExitAt: s && sec != null ? s.createdAt + sec * 1000 : null, takeover: dex.takeover, paidAt: dex.paidAt ?? null });
+  }
+  return { mint, readAt: now, website: site, x, metadataRead: meta !== null, websiteRead, github, dex, account: accountClaim, telegram, ...(cto ? { cto } : {}) };
 }
 
 export function dexOf(r: { status: number; body: unknown } | null): DexClaim {

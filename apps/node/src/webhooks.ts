@@ -16,8 +16,8 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
  * receiving.
  */
 
-export type HookEvent = "radar.candidate" | "radar.confirmed" | "radar.crowd";
-export const HOOK_EVENTS: HookEvent[] = ["radar.candidate", "radar.confirmed", "radar.crowd"];
+export type HookEvent = "radar.candidate" | "radar.confirmed" | "radar.crowd" | "token.cto";
+export const HOOK_EVENTS: HookEvent[] = ["radar.candidate", "radar.confirmed", "radar.crowd", "token.cto"];
 const MAX_PER_WALLET = 2;
 const FAIL_LIMIT = 20;
 const HOLD_RECHECK_MS = 6 * 3_600_000;
@@ -91,6 +91,8 @@ export class Webhooks {
         this.hooks = JSON.parse(readFileSync(file, "utf8")) as Hook[];
         // Hooks made before the crowd event (3 Dec) took every event there was: they get the new one too.
         for (const h of this.hooks) if (h.events.length === 2 && h.events.includes("radar.candidate") && h.events.includes("radar.confirmed")) h.events.push("radar.crowd");
+        // And hooks that took every event before the takeover alert (7 Dec) get it too.
+        for (const h of this.hooks) if (h.events.length === 3 && !h.events.includes("token.cto")) h.events.push("token.cto");
       } catch {
         this.hooks = [];
       }
@@ -239,5 +241,21 @@ export function crowdPayload(s: { mint: string; symbol: string; capAtSignal: num
     reasons: [`${s.crowd.losers} of ${s.crowd.experienced} seasoned early buyers are active retail traders, not farm wallets`],
     xray: `https://zooaiagency.com/xray?mint=${s.mint}`,
     note: "A signal is a watchlist entry, not advice to buy: most launches fall.",
+  };
+}
+
+/** A community takeover after the dev sold out (chain/cto.ts), for a holder's hook. */
+export function ctoPayload(e: { mint: string; symbol: string | null; claimedAt: number | null; devSoldPct: number | null; devExitAt: number | null; createdAt: number | null; line: string }) {
+  return {
+    mint: e.mint,
+    symbol: e.symbol,
+    stage: "cto",
+    claimedAt: e.claimedAt,
+    devSoldPct: e.devSoldPct,
+    devExitAt: e.devExitAt,
+    createdAt: e.createdAt,
+    reasons: [e.line],
+    xray: `https://zooaiagency.com/xray?mint=${e.mint}`,
+    note: "A takeover is a label, not advice to buy: many still die, and a dev can stage one from a side wallet.",
   };
 }

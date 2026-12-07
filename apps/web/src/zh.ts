@@ -2244,6 +2244,7 @@ export const ZH: Record<string, string> = {
   "Main language": "主要语言",
   "DexScreener profile": "DexScreener 资料",
   "Community takeover": "社区接管",
+  "Events: radar.candidate at minute five, radar.confirmed at minute twenty, and token.cto when DexScreener approves a community takeover of a coin whose dev sold out. The body carries the mint, ticker, cap in SOL and dollars, the reasons, the label and an X-Ray link.": "事件：第五分钟的 radar.candidate、第二十分钟的 radar.confirmed，以及开发者清仓后 DexScreener 批准社区接管时的 token.cto。内容包括合约地址、代号、以 SOL 和美元计的市值、理由、标签和 X-Ray 链接。",
   "approved": "已通过",
   "DexScreener boosts": "DexScreener 加速",
   "A paid profile is an ad, not a check. A repository that names the token shows whose it is, not that the code works.": "付费资料是广告，不是审核。仓库写了这个币只说明它属于谁，不说明代码能用。",

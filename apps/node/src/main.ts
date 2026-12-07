@@ -39,11 +39,12 @@ import { sizeBucketsOf } from "./chain/organic.ts";
 import { bumpsOf, capAtMs, type Staircase, staircaseOf } from "./chain/radar-trades.ts";
 import { holderReport, holdersEnabled } from "./chain/holders.ts";
 import { solUsd } from "./chain/price.ts";
-import { crowdPayload, signalPayload, Webhooks } from "./webhooks.ts";
+import { crowdPayload, ctoPayload, signalPayload, Webhooks } from "./webhooks.ts";
+import { CtoWatch } from "./chain/cto.ts";
 import { signalCard } from "./chain/live-odds.ts";
 import { CrowdBook, crowdFires, crowdOf, CrowdSignals } from "./chain/crowd.ts";
 import { isHolder } from "./holders.ts";
-import { setCrowd, setWebhooks } from "./routes/radar.ts";
+import { setCrowd, setCto, setWebhooks } from "./routes/radar.ts";
 import { type HardFacts, transferShareOf } from "./chain/radar.ts";
 import { RadarV2, type V2Row } from "./chain/radar-v2.ts";
 import type { RadarRecord } from "./chain/radar-record.ts";
@@ -453,6 +454,22 @@ if (radar) {
   const hooks = new Webhooks(join(config.dataDir, "webhooks.json"), (w) => isHolder(w));
   setWebhooks(hooks);
   radar.onSignal = (s, kind) => void hooks.deliver(kind === "confirmed" ? "radar.confirmed" : "radar.candidate", signalPayload(s, solUsd(), safeCard(s.mint))).catch(() => 0);
+  // Community takeovers off DexScreener's list (chain/cto.ts), told to hooks when our record says the dev sold out.
+  if (history) {
+    const devQ = history.db.prepare("SELECT symbol, created_at, dev_sold_pct, dev_dumped_at FROM tokens WHERE mint = ?");
+    const cto = new CtoWatch(join(config.dataDir, "cto.jsonl"), (mint) => {
+      const r = devQ.get(mint) as { symbol: string; created_at: number; dev_sold_pct: number | null; dev_dumped_at: number | null } | undefined;
+      return r ? { symbol: r.symbol, createdAt: r.created_at, devSoldPct: r.dev_sold_pct, devExitAt: r.dev_dumped_at } : null;
+    });
+    console.log(`[${config.id}] cto: ${cto.load()} takeovers restored`);
+    cto.onNew = (e) => {
+      if (e.devGone) void hooks.deliver("token.cto", ctoPayload(e)).catch(() => 0);
+    };
+    setCto(cto);
+    const poll = () => void cto.poll().catch((error) => console.log(`[${config.id}] cto not read: ${(error as Error).message}`));
+    setTimeout(poll, 30_000).unref();
+    setInterval(poll, 5 * 60_000).unref();
+  }
   // Crowd signals are not delivered since 5 Dec (they lost forward, mostly a farm's relaunch series): still logged and graded.
   console.log(`[${config.id}] radar restored: ${radar.load()} signals, ${radar.restoreDay(join(config.dataDir, "radar-day.json"), join(config.dataDir, "chain-marks.jsonl"))} scored today`);
   // Confirmations given on a graduation alone, before the pool check, are taken back.

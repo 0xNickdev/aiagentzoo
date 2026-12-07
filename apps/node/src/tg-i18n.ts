@@ -333,6 +333,7 @@ export const BOT_ZH: Record<string, string> = {
   "paid, {t} after launch": "已付费，发币后 {t}",
   "payment in review": "付款审核中",
   "community takeover": "社区接管",
+  "Community takeover": "社区接管",
   "not paid": "未付费",
   "dev still dumps {p}": "开发者之后还砸 {p}",
   "Highest so far: {s} market cap, {t} after launch (odds at minute 5: {p})": "目前最高：{s} 市值，开盘后 {t}（第 5 分钟的概率：{p}）",

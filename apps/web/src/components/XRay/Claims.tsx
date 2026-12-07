@@ -28,6 +28,8 @@ interface Claims {
   account?: { status: "none" | "unread" | "mutual" | "related" | "oneway"; handle?: string; followers?: number; joinedAt?: number; was?: string[]; flags: string[] };
   telegram?: { status: "none" | "unread" | "broken" | "group" | "channel"; name?: string; members?: number; tie?: "mutual" | "related" | "oneway"; posts?: number; since?: number; contracts?: number; under?: number; lineUsd?: number; heldClaims?: Array<{ at: number; said: string; soldAt: number; soldPct: number; afterSell: boolean }>; flags: string[] };
   dex: { paid: boolean | null; paidAt?: number; takeover?: boolean; pending?: boolean; boosts?: number };
+  /** A community takeover: approved, or a profile paid after the dev sold out. */
+  cto?: { kind: "approved" | "paid-after-exit"; line: string } | null;
 }
 
 const MARSH = NODE_URLS.find((u) => u.includes("marsh")) ?? "";
@@ -310,7 +312,7 @@ export function ClaimsPanel({ r, span = "x-s4" }: Pick<Ctx, "r"> & { span?: stri
           <h3 className="x-lnh2">{t("DexScreener profile")}<b>{paid}</b></h3>
           <Kv
             flush
-            rows={[d.takeover ? [t("Community takeover"), t("approved")] : null, d.boosts ? [t("DexScreener boosts"), d.boosts] : null]}
+            rows={[c.cto ? [t("Community takeover"), tChain(c.cto.line)] : d.takeover ? [t("Community takeover"), t("approved")] : null, d.boosts ? [t("DexScreener boosts"), d.boosts] : null]}
           />
         </section>
       </div>

@@ -4,6 +4,7 @@ import { HOLDER_MIN, TOKEN_MINT } from "../holders.ts";
 import { CONFIRM_DEV_SOLD, CONFIRM_UP, curveCap, FROZEN, PUBLIC_DELAY_MS, type Signal } from "../chain/radar.ts";
 import { tape } from "../chain/pump.ts";
 import { CROWD, type CrowdBook, type CrowdSignals } from "../chain/crowd.ts";
+import type { CtoWatch } from "../chain/cto.ts";
 import { solUsd } from "../chain/price.ts";
 import { HOOK_EVENTS, type HookEvent, type Webhooks } from "../webhooks.ts";
 import { clampInt, clientIp, fromPeer, json, readJson } from "./http.ts";
@@ -54,6 +55,10 @@ let hooks: Webhooks | null = null;
 let crowd: { signals: CrowdSignals; book: CrowdBook | null } | null = null;
 export const setCrowd = (signals: CrowdSignals, book: CrowdBook | null) => {
   crowd = { signals, book };
+};
+let cto: CtoWatch | null = null;
+export const setCto = (c: CtoWatch | null) => {
+  cto = c;
 };
 export const setWebhooks = (h: Webhooks | null) => {
   hooks = h;
@@ -126,6 +131,14 @@ export async function radarRoutes(ctx: RouteContext, req: IncomingMessage, res: 
         return { mint: s.mint, symbol: s.symbol, at: s.at, stage: s.stage ?? "candidate", tier: s.tier, capAt5: entry(s), peakCap: s.outcome!.peakCap, peakX: xOf(s), graduated: s.outcome!.graduated, capNow: n.capNow, ...(n.drained ? { drained: true } : {}) };
       }),
     });
+  }
+  // Community takeovers (chain/cto.ts): DexScreener's list with our record of the dev's sale. Public: the list is.
+  if (path === "/v1/chain/cto" && req.method === "GET") {
+    if (!cto) return json(res, 404, { error: "takeovers are read on the north node" });
+    const devGone = url.searchParams.get("devGone") === "1";
+    const limit = clampInt(url.searchParams.get("limit"), 100, 1, 500);
+    res.setHeader("cache-control", "public, max-age=60");
+    return json(res, 200, { rule: "DexScreener approved a community takeover; devGone when our record says the dev sold 90%+ of what it bought", takeovers: cto.list(5_000).filter((e) => !devGone || e.devGone).slice(0, limit) });
   }
   // The crowd signal (crowd.ts): live for holders and sibling nodes, an hour late for everyone else, like the radar.
   if (path === "/v1/radar/crowd" && (req.method === "GET" || req.method === "POST")) {

@@ -448,6 +448,7 @@ export function claimsLines(c: Claims | null, createdAt?: number | null): string
     const min = d.paidAt && createdAt && d.paidAt >= createdAt ? Math.round((d.paidAt - createdAt) / 60_000) : null;
     out.push(`<b>DexScreener:</b> ${min === null ? T("paid") : T("paid, {t} after launch", { t: min < 120 ? T("{n} min", { n: min }) : T("{n} h", { n: Math.round(min / 60) }) })}`);
   } else if (d.paid === false) out.push(`<b>DexScreener:</b> ${T(d.pending ? "payment in review" : d.takeover ? "community takeover" : "not paid")}`);
+  if (c.cto) out.push(`<b>${T("Community takeover")}:</b> ${esc(TC(c.cto.line))}`);
   return out;
 }
 

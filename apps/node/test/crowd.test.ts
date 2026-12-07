@@ -108,7 +108,7 @@ test("webhooks made before the crowd event took every event: they get it too", (
   writeFileSync(file, JSON.stringify([{ ...old, events: ["radar.candidate", "radar.confirmed"] }, { ...old, id: "k", events: ["radar.confirmed"] }]));
   const h = new Webhooks(file, async () => true);
   const list = h.list("w");
-  assert.deepEqual(list.find((x) => x.id === "h")!.events, ["radar.candidate", "radar.confirmed", "radar.crowd"]);
+  assert.deepEqual(list.find((x) => x.id === "h")!.events, ["radar.candidate", "radar.confirmed", "radar.crowd", "token.cto"]);
   assert.deepEqual(list.find((x) => x.id === "k")!.events, ["radar.confirmed"]);
 });
 
