@@ -22,7 +22,7 @@ export { capsFrom, devPattern, type DevPattern, type LaunchCode, launchCode, typ
 export { startPumpStream, startRelayFeed, type StreamOptions, type StreamSink } from "./stream.ts";
 
 /** Which chain a launchpad is on: the venue says it where an address's shape cannot (0x is BNB Chain and Base both). */
-export const CHAIN_OF_VENUE: Record<Venue, "solana" | "bsc" | "base"> = { launchlab: "solana", dbc: "solana", raydium: "solana", cpmm: "solana", damm: "solana", fourmeme: "bsc", flap: "bsc", clanker: "base" };
+export const CHAIN_OF_VENUE: Record<Venue, "solana" | "bsc" | "base"> = { launchlab: "solana", dbc: "solana", raydium: "solana", cpmm: "solana", damm: "solana", dlmm: "solana", fourmeme: "bsc", flap: "bsc", clanker: "base" };
 export const UNIT_OF_CHAIN: Record<"solana" | "bsc" | "base", Unit> = { solana: "SOL", bsc: "BNB", base: "ETH" };
 
 /** A trade on a followed pool, as the buy bot reads it. */
@@ -513,7 +513,7 @@ export class PumpTape {
   private recent: string[] = [];
   connected = false;
   lastEventAt = 0;
-  seen: { launches: number; trades: number; launchlab?: number; dbc?: number; raydium?: number; cpmm?: number; damm?: number; fourmeme?: number; flap?: number; clanker?: number } = { launches: 0, trades: 0 };
+  seen: { launches: number; trades: number; launchlab?: number; dbc?: number; raydium?: number; cpmm?: number; damm?: number; dlmm?: number; fourmeme?: number; flap?: number; clanker?: number } = { launches: 0, trades: 0 };
   /** What the amounts are in: SOL on Solana, BNB on BNB Chain, ETH on Base. The moments' wording and the dollar caps read it. */
   readonly unit: Unit;
 
@@ -1287,9 +1287,11 @@ export class PumpTape {
     const t = this.tokens.get(ev.mint);
     // Trades on tokens launched before we started listening are not ours to judge.
     if (!t) return;
-    // A trade in a Raydium or DAMM pool counts only for a coin launched there, or for the one pool a launchpad coin
-    // graduated into: another pool of the same token is someone else's.
+    // A trade in a Raydium or Meteora pool counts only in the pool a coin launched in or was adopted from, or the one
+    // pool a launchpad coin graduated into: another pool of the same token is someone else's, even of the same kind
+    // (a router can swap through two DLMM pools of one coin in one transaction).
     if (ev.kind === "trade" && ev.venue && ev.venue !== t.venue && !(ev.pool && ev.pool === t.gradPool)) return;
+    if (ev.kind === "trade" && ev.venue && ev.venue === t.venue && t.rayPool && ev.pool && ev.pool !== t.rayPool) return;
     // A LaunchLab or Meteora coin's migration: it graduated, and trades on in that pool under the same coin.
     if (ev.kind === "pool" && ev.venue) {
       if (!t.venue || t.venue === ev.venue) return;
@@ -1724,7 +1726,7 @@ export class PumpTape {
         tokens?: Array<Omit<Tracked, "buyers" | "moreBuyers" | "launchBuys" | "pool" | "poolSol" | "poolPeak" | "drained" | "ammBuys" | "ammSells" | "ammSolIn" | "ammSolOut" | "bundlers"> & Partial<Omit<Tracked, "bundlers">> & { buyers: [string, Buyer][]; moreBuyers?: number[]; launchBuys: [string, number][]; bundlers?: [string, { tok: number; sold: number }][] }>;
         launchesBy?: [string, number[]][];
         recent?: string[];
-        seen?: { launches: number; trades: number; launchlab?: number; dbc?: number; raydium?: number; cpmm?: number; damm?: number; fourmeme?: number; flap?: number; clanker?: number };
+        seen?: { launches: number; trades: number; launchlab?: number; dbc?: number; raydium?: number; cpmm?: number; damm?: number; dlmm?: number; fourmeme?: number; flap?: number; clanker?: number };
         bundleSince?: number;
         feedSince?: number;
         prints?: [string, ToolPrint][];

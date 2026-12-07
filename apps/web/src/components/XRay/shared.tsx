@@ -50,7 +50,7 @@ export const capOf = (sol: number, solUsd: number | null | undefined) => {
   return v >= 999_500 ? `$${(v / 1e6).toFixed(1)}M` : v >= 9_950 ? `$${Math.round(v / 1e3)}K` : `$${(v / 1e3).toFixed(1)}K`;
 };
 /** Where the token was launched, as people know the places. */
-export const VENUE: Record<string, string> = { "pump.fun": "pump.fun", launchlab: "Raydium LaunchLab", dbc: "Meteora", raydium: "Raydium", cpmm: "Raydium CPMM", stonk: "StonkFun", fourmeme: "four.meme", flap: "Flap", clanker: "Clanker" };
+export const VENUE: Record<string, string> = { "pump.fun": "pump.fun", launchlab: "Raydium LaunchLab", dbc: "Meteora", raydium: "Raydium", cpmm: "Raydium CPMM", damm: "Meteora DAMM v2", dlmm: "Meteora DLMM", stonk: "StonkFun", fourmeme: "four.meme", flap: "Flap", clanker: "Clanker" };
 /** The launchpad and, when it names one, the platform on it: "StonkFun", "Flap · tax 9%", "Clanker · Bankr". */
 export const venueLabel = (f: { venue?: string; platform?: string } | null | undefined) => {
   const v = f?.venue ?? "pump.fun";

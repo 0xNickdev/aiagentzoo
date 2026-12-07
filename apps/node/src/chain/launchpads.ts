@@ -22,6 +22,11 @@ export const RAYDIUM_CPMM_PROGRAM = "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1
 export const DAMM_V2_PROGRAM = "cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG";
 /** The account DAMM v2 pools opened by Meteora's curve name as their creator: the curve's own pool authority. */
 export const DBC_POOL_AUTHORITY = "FhVo3mqL8PW5pH5U2CN4XE33DokiyZnUwuGpH2hmHLuM";
+/**
+ * Meteora's DLMM (lb_clmm), the binned pools many older coins trade in. Never subscribed whole: only the pools of
+ * coins read on demand, by address, on the same lane as DAMM v2's. Program id from MeteoraAg/dlmm-sdk.
+ */
+export const DLMM_PROGRAM = "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo";
 const PUMP = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 
 /** Anchor's prefix on an event written by a program calling itself. */
@@ -217,7 +222,7 @@ export function fromRpc(tx: RpcTx, fromB58: (s: string) => Buffer): LaunchpadTx 
 
 /** True when any instruction of the transaction runs one of the launchpads. */
 export const touchesLaunchpads = (tx: LaunchpadTx) =>
-  tx.ixs.some((i) => i.program === LAUNCHLAB_PROGRAM || i.program === DBC_PROGRAM || i.program === RAYDIUM_AMM_PROGRAM || i.program === RAYDIUM_CPMM_PROGRAM || i.program === DAMM_V2_PROGRAM);
+  tx.ixs.some((i) => i.program === LAUNCHLAB_PROGRAM || i.program === DBC_PROGRAM || i.program === RAYDIUM_AMM_PROGRAM || i.program === RAYDIUM_CPMM_PROGRAM || i.program === DAMM_V2_PROGRAM || i.program === DLMM_PROGRAM);
 
 /**
  * Where a Raydium pool's accounts sit in the instruction that opens it. AMM v4's initialize2 is instruction 1 (its first
@@ -283,13 +288,32 @@ function parseRaydium(tx: LaunchpadTx, ts: number): PumpEvent[] {
 
 /** DAMM v2's swap and swap2 (the same Anchor names as the curve's, so the same discriminators, on another program). */
 const DAMM_SWAPS = new Set([disc(248, 198, 158, 145, 225, 117, 135, 200), disc(65, 75, 63, 76, 235, 91, 91, 136)]);
+/** DLMM's swaps: swap, swap2, swap_exact_out(2), swap_with_price_impact(2); one account layout for the first eleven. */
+const DLMM_SWAPS = new Set([
+  disc(248, 198, 158, 145, 225, 117, 135, 200),
+  disc(65, 75, 63, 76, 235, 91, 91, 136),
+  disc(250, 73, 101, 33, 38, 207, 75, 184),
+  disc(43, 215, 247, 132, 137, 60, 243, 81),
+  disc(56, 173, 230, 208, 173, 228, 156, 205),
+  disc(74, 98, 192, 214, 177, 51, 75, 51),
+]);
 
 /**
- * Trades in DAMM v2 pools, read like Raydium's: what moved in the pool's two vaults (accounts 4 and 5 of a swap, the
- * pool at 1), SOL into the pool is a buy. The trader owns the account the tokens went to (output, 3) or came from
- * (input, 2); the payer (8) when that account was closed in the same transaction. Pools against SOL only.
+ * Where a vault pool's swap keeps its accounts: the pool, its two vaults, the trader's input and output token accounts,
+ * and the wallet that signed. DAMM v2 from the cp_amm IDL (MeteoraAg/damm-v2-sdk); DLMM from the lb_clmm IDL
+ * (MeteoraAg/dlmm-sdk): lb_pair, bitmap extension, reserve_x, reserve_y, user_token_in, user_token_out, ..., user at 10.
  */
-function parseDamm(tx: LaunchpadTx, ts: number): PumpEvent[] {
+const VAULT_POOLS: Array<{ program: string; venue: Venue; swaps: Set<string>; pool: number; vaults: [number, number]; input: number; output: number; payer: number }> = [
+  { program: DAMM_V2_PROGRAM, venue: "damm", swaps: DAMM_SWAPS, pool: 1, vaults: [4, 5], input: 2, output: 3, payer: 8 },
+  { program: DLMM_PROGRAM, venue: "dlmm", swaps: DLMM_SWAPS, pool: 0, vaults: [2, 3], input: 4, output: 5, payer: 10 },
+];
+
+/**
+ * Trades in Meteora's DAMM v2 and DLMM pools, read like Raydium's: what moved in the pool's two vaults, SOL into the
+ * pool is a buy. The trader owns the account the tokens went to (output) or came from (input); the signing wallet
+ * when that account was closed in the same transaction. Pools against SOL only.
+ */
+function parseVaultPools(tx: LaunchpadTx, ts: number): PumpEvent[] {
   const out: PumpEvent[] = [];
   const delta = (a: string) => {
     const d = 10 ** (tx.decimals.get(tx.mints.get(a) ?? "") ?? 9);
@@ -297,12 +321,13 @@ function parseDamm(tx: LaunchpadTx, ts: number): PumpEvent[] {
   };
   const done = new Set<string>();
   for (const ix of tx.ixs) {
-    if (ix.program !== DAMM_V2_PROGRAM || ix.data.length < 8 || !DAMM_SWAPS.has(ix.data.subarray(0, 8).toString("hex"))) continue;
+    const p = ix.data.length >= 8 ? VAULT_POOLS.find((v) => v.program === ix.program) : undefined;
+    if (!p || !p.swaps.has(ix.data.subarray(0, 8).toString("hex"))) continue;
     const a = ix.accounts;
-    const pool = a[1];
-    if (!pool || done.has(pool) || a.length < 9) continue;
+    const pool = a[p.pool];
+    if (!pool || done.has(pool) || a.length <= p.payer) continue;
     done.add(pool);
-    const [va, vb] = [a[4]!, a[5]!];
+    const [va, vb] = [a[p.vaults[0]]!, a[p.vaults[1]]!];
     const solVault = tx.mints.get(va) === WSOL ? va : tx.mints.get(vb) === WSOL ? vb : null;
     const tokenVault = solVault === va ? vb : va;
     if (!solVault || !tx.mints.has(tokenVault)) continue;
@@ -311,8 +336,8 @@ function parseDamm(tx: LaunchpadTx, ts: number): PumpEvent[] {
     const tokens = Math.abs(delta(tokenVault));
     if (!sol || !tokens) continue;
     const isBuy = sol > 0;
-    const user = tx.owners.get(a[isBuy ? 3 : 2] ?? "") ?? a[8] ?? "";
-    out.push({ kind: "trade", venue: "damm", mint, user, isBuy, sol: Math.abs(sol), tokens, ts, curveSol: null, pool });
+    const user = tx.owners.get(a[isBuy ? p.output : p.input] ?? "") ?? a[p.payer] ?? "";
+    out.push({ kind: "trade", venue: p.venue, mint, user, isBuy, sol: Math.abs(sol), tokens, ts, curveSol: null, pool });
   }
   return out;
 }
@@ -322,7 +347,7 @@ function parseDamm(tx: LaunchpadTx, ts: number): PumpEvent[] {
  * these events carry no time of their own, so the stream passes the moment it saw them.
  */
 export function parseLaunchpads(tx: LaunchpadTx, ts: number): PumpEvent[] {
-  const out: PumpEvent[] = [...parseRaydium(tx, ts), ...parseDamm(tx, ts)];
+  const out: PumpEvent[] = [...parseRaydium(tx, ts), ...parseVaultPools(tx, ts)];
   // The last instruction each launchpad ran: the next event it writes belongs to it.
   const last: Record<string, { role: Role; accounts: string[]; data: Buffer } | undefined> = {};
   const dec = (mint: string, fallback: number) => tx.decimals.get(mint) ?? fallback;

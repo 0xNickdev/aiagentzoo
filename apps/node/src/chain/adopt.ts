@@ -1,4 +1,4 @@
-import { DAMM_V2_PROGRAM, DBC_POOL_AUTHORITY, DBC_PROGRAM, fromRpc, LAUNCHLAB_PROGRAM, parseLaunchpads, RAYDIUM_AMM_PROGRAM, RAYDIUM_CPMM_PROGRAM, type RpcTx } from "./launchpads.ts";
+import { DAMM_V2_PROGRAM, DBC_POOL_AUTHORITY, DBC_PROGRAM, DLMM_PROGRAM, fromRpc, LAUNCHLAB_PROGRAM, parseLaunchpads, RAYDIUM_AMM_PROGRAM, RAYDIUM_CPMM_PROGRAM, type RpcTx } from "./launchpads.ts";
 import { firstSeen, programAddress, readPoolMeta } from "./poolMeta.ts";
 import { base58, fromBase58, parsePumpLogs, PUMP_AMM_PROGRAM, PUMP_PROGRAM, type PumpEvent, type Venue } from "./pumpParse.ts";
 import type { DexRead, PumpTape } from "./pump.ts";
@@ -70,7 +70,7 @@ export interface AdoptOptions {
   log?: (m: string) => void;
 }
 
-type Pair = { chainId?: string; dexId?: string; pairAddress?: string; pairCreatedAt?: number; priceUsd?: string; marketCap?: number; fdv?: number; baseToken?: { address?: string }; quoteToken?: { address?: string }; liquidity?: { usd?: number; base?: number; quote?: number }; txns?: { h24?: { buys?: number; sells?: number } } };
+type Pair = { chainId?: string; dexId?: string; pairAddress?: string; pairCreatedAt?: number; priceUsd?: string; marketCap?: number; fdv?: number; baseToken?: { address?: string; symbol?: string }; quoteToken?: { address?: string; symbol?: string }; liquidity?: { usd?: number; base?: number; quote?: number }; txns?: { h24?: { buys?: number; sells?: number } } };
 
 /** DexScreener's numbers for a pool: price, cap, the SOL side of its liquidity, the day's buys and sells. */
 export function dexReadOf(p: Pair, now = Date.now()): DexRead {
@@ -124,6 +124,7 @@ const OWNERS: Record<string, Pick<Where, "kind" | "venue">> = {
   [RAYDIUM_AMM_PROGRAM]: { kind: "raydium", venue: "raydium" },
   [RAYDIUM_CPMM_PROGRAM]: { kind: "raydium", venue: "cpmm" },
   [DAMM_V2_PROGRAM]: { kind: "raydium", venue: "damm" },
+  [DLMM_PROGRAM]: { kind: "raydium", venue: "dlmm" },
   [PUMP_AMM_PROGRAM]: { kind: "pumpswap" },
   [PUMP_PROGRAM]: { kind: "curve" },
   [LAUNCHLAB_PROGRAM]: { kind: "curve", venue: "launchlab" },
@@ -164,27 +165,43 @@ export const bondingCurveOf = (mint: string) => programAddress([Buffer.from("bon
 
 /**
  * Where the coin trades now: the deepest pair DexScreener lists whose account one of the programs we read owns
- * (Raydium AMM v4 and CPMM, PumpSwap, pump.fun's curve, LaunchLab, Meteora's curve). Raydium only against SOL, as its
- * reader counts the SOL vault. Without DexScreener: pump.fun's curve account, then the Raydium pools by mint.
+ * (Raydium AMM v4 and CPMM, PumpSwap, pump.fun's curve, LaunchLab, Meteora's curve, DAMM v2 and DLMM). Pools only
+ * against SOL, as their readers count the SOL vault. A Raydium or Meteora pool that is no launchpad's graduation (an
+ * older coin living in DLMM, say) is taken only when no pool of the coin's own launchpad is listed, the deepest of them:
+ * a pump.fun coin with a side pool in DLMM is still read from PumpSwap. Without DexScreener: pump.fun's curve account, then the Raydium
+ * pools by mint. `why` hears what kept a listed pool out, for the miss the reader is told.
  */
-export async function findPool(mint: string, rpc: Rpc, fetchFn: typeof fetch = fetch): Promise<Where | null> {
+export async function findPool(mint: string, rpc: Rpc, fetchFn: typeof fetch = fetch, why?: (reason: string) => void): Promise<Where | null> {
   try {
-    const r = await fetchFn(`https://api.dexscreener.com/tokens/v1/solana/${mint}`, { signal: AbortSignal.timeout(6_000) });
+    const r = await fetchFn(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`, { signal: AbortSignal.timeout(6_000) });
     const pairs = r.ok ? ((await r.json()) as Pair[]) : [];
+    // Every pool of the coin (token-pairs; the tokens endpoint gives one), deepest first, those against SOL ahead.
+    const isSol = (p: Pair) => p.quoteToken?.address === WSOL || p.baseToken?.address === WSOL;
     const listed = (Array.isArray(pairs) ? pairs : []).filter((p) => p.pairAddress).sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
-    for (const p of listed.slice(0, 4)) {
+    let side: Where | null = null;
+    let notSol: string | null = null;
+    for (const p of [...listed.filter(isSol).slice(0, 4), ...listed.filter((p) => !isSol(p)).slice(0, 2)]) {
       const o = await ownerOf(p.pairAddress!, rpc);
       const what = o ? OWNERS[o.owner] : undefined;
       if (!what) continue;
-      const sol = p.quoteToken?.address === WSOL || p.baseToken?.address === WSOL;
-      if (what.kind === "raydium" && !sol) continue;
+      if (what.kind === "raydium" && !isSol(p)) {
+        notSol ??= (p.quoteToken?.address === mint ? p.baseToken : p.quoteToken)?.symbol || "another token";
+        continue;
+      }
       const w: Where = { ...what, pool: p.pairAddress!, listedAt: p.pairCreatedAt ?? null, dex: dexReadOf(p) };
-      // A DAMM pool is read only as a Meteora coin's graduation; a Raydium pool may be a LaunchLab coin's.
-      const grad = what.kind === "raydium" ? await graduatedFrom(mint, w, rpc) : null;
+      // A DAMM pool may be a Meteora coin's graduation, a Raydium pool a LaunchLab coin's.
+      const grad = what.kind === "raydium" && what.venue !== "dlmm" ? await graduatedFrom(mint, w, rpc) : null;
       if (grad) return { ...w, ...grad };
-      if (what.venue === "damm") continue;
+      // A pool that is no launchpad's graduation (a Raydium or Meteora pool someone opened) waits behind the coin's
+      // own curve or PumpSwap pool; among such pools the deepest is taken.
+      if (what.kind === "raydium") {
+        side ??= w;
+        continue;
+      }
       return w;
     }
+    if (side) return side;
+    if (notSol) why?.(`it trades only against ${notSol}; we read pools against SOL`);
   } catch {
     /* read the chain instead */
   }
@@ -208,11 +225,16 @@ export async function findPool(mint: string, rpc: Rpc, fetchFn: typeof fetch = f
   return null;
 }
 
+/** A Meteora pool a coin may live in without having launched on Meteora's curve: its launch can be anywhere. */
+const ANY_LAUNCH = (v: Venue | undefined) => v === "damm" || v === "dlmm";
+
 /** The events of one transaction as the stream would read them: pump.fun and PumpSwap from their logs, the rest whole. */
 function eventsOf(w: Pick<Where, "kind" | "venue">, tx: Tx, ts: number): PumpEvent[] {
+  const logs = () => parsePumpLogs(tx.meta?.logMessages ?? []).map((e) => (e.kind === "trade" || e.kind === "swap" ? { ...e, ts: e.ts || ts } : e));
   const fromLogs = w.kind === "pumpswap" || (w.kind === "curve" && !w.venue);
-  if (fromLogs) return parsePumpLogs(tx.meta?.logMessages ?? []).map((e) => (e.kind === "trade" || e.kind === "swap" ? { ...e, ts: e.ts || ts } : e));
-  return parseLaunchpads(fromRpc(tx, fromBase58), ts);
+  if (fromLogs) return logs();
+  // A coin in a Meteora pool may have launched on pump.fun: its launch is read from the logs as well.
+  return ANY_LAUNCH(w.venue) ? [...logs(), ...parseLaunchpads(fromRpc(tx, fromBase58), ts)] : parseLaunchpads(fromRpc(tx, fromBase58), ts);
 }
 
 /** Whether an event is one of this coin's trades where it trades now. */
@@ -292,6 +314,12 @@ export async function readLaunch(mint: string, w: Pick<Where, "kind" | "venue" |
       firstAt ??= ts || null;
       out.to = Math.max(out.to, ts);
       out.lastSlot = Math.max(out.lastSlot, tx.slot ?? 0);
+      // A coin in a Meteora pool that no launchpad made: minted on its own, its pool opened after. Its launch is the
+      // mint's first transaction, signed by whoever minted it; no launch block, so no launch bundle is claimed.
+      if (!out.creator && out.sigs.size === 1 && ANY_LAUNCH(w.venue) && !eventsOf(opening, tx, ts).some((e) => e.kind === "create" && e.mint === mint)) {
+        const signer = tx.transaction.message.accountKeys[0];
+        if (signer) Object.assign(out, { creator: signer, createdAt: ts, createSlot: null });
+      }
       for (const ev of eventsOf(opening, tx, ts)) {
         if (ev.kind === "create" && ev.mint === mint && !out.creator) {
           Object.assign(out, { creator: ev.creator, createdAt: ev.ts || ts, createSlot: tx.slot ?? null, ...(ev.name ? { name: ev.name } : {}), ...(ev.symbol ? { symbol: ev.symbol } : {}), ...(ev.quote ? { quote: ev.quote } : {}), ...(ev.platform ? { platform: ev.platform } : {}), ...(ev.supply ? { supply: ev.supply } : {}), ...(ev.mayhem ? { mayhem: true } : {}) });
@@ -540,8 +568,9 @@ export class Adopter {
    * trades in parallel batches. The opening (creator, launch time) and the older trades are read in the slow lane after.
    */
   private async read(mint: string): Promise<string | null> {
-    const w = await findPool(mint, this.rpc, this.fetchFn);
-    if (!w) return "no pool or curve we can read";
+    let why: string | null = null;
+    const w = await findPool(mint, this.rpc, this.fetchFn, (r) => (why = r));
+    if (!w) return why ?? "no pool or curve we can read";
     this.stage("meta");
     // Its launch, oldest first, read beside the rest: it has to be on the tape before the latest trades are.
     const [meta, page, launch] = await Promise.all([
@@ -685,7 +714,7 @@ export class Adopter {
 
   private async dexOf(mint: string, pool: string): Promise<DexRead | null> {
     try {
-      const r = await this.fetchFn(`https://api.dexscreener.com/tokens/v1/solana/${mint}`, { signal: AbortSignal.timeout(6_000) });
+      const r = await this.fetchFn(`https://api.dexscreener.com/token-pairs/v1/solana/${mint}`, { signal: AbortSignal.timeout(6_000) });
       const pairs = r.ok ? ((await r.json()) as Pair[]) : [];
       const p = Array.isArray(pairs) ? pairs.find((x) => x.pairAddress === pool) : undefined;
       return p ? dexReadOf(p) : null;

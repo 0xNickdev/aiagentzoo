@@ -24,7 +24,7 @@ const DISC = {
  * Where a token was launched, when not pump.fun: Raydium LaunchLab, Meteora's curve, straight into a Raydium AMM v4 or
  * CPMM pool, four.meme or Flap on BNB Chain, or Clanker on Base.
  */
-export type Venue = "launchlab" | "dbc" | "raydium" | "cpmm" | "damm" | "fourmeme" | "flap" | "clanker";
+export type Venue = "launchlab" | "dbc" | "raydium" | "cpmm" | "damm" | "dlmm" | "fourmeme" | "flap" | "clanker";
 
 export type PumpEvent =
   /** quote: the token it trades against when that is not SOL (pump.fun's CreateV2 can pair a launch with any token). */

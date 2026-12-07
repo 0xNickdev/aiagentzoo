@@ -161,7 +161,7 @@ export interface TokenCheck {
     quote: string | null;
     mayhem: boolean;
     /** Where it was launched: pump.fun, Raydium LaunchLab, Meteora's bonding curve, or a Raydium pool. */
-    venue: "pump.fun" | "launchlab" | "dbc" | "raydium" | "cpmm" | "damm" | "fourmeme" | "flap" | "clanker";
+    venue: "pump.fun" | "launchlab" | "dbc" | "raydium" | "cpmm" | "damm" | "dlmm" | "fourmeme" | "flap" | "clanker";
     /** The platform on that launchpad when known, e.g. "stonk" (StonkFun on LaunchLab). */
     platform?: string;
     curveSol: number | null;
@@ -323,7 +323,7 @@ export interface CheckInput {
 const brief = (r: PrintRecord) => ({ key: r.key, launches: r.launches, wallets: r.wallets, settled: r.settled, dumped: r.dumped, common: r.common });
 
 /** Raydium pools have no curve: curve wording and curve lines never apply to them. */
-const POOL_VENUE = (v: string | undefined) => v === "raydium" || v === "cpmm";
+const POOL_VENUE = (v: string | undefined) => v === "raydium" || v === "cpmm" || v === "damm" || v === "dlmm";
 /**
  * Dev selling, read on 23,184 pump.fun coins (Nov 2026). What stays avoid: half or more sold within five minutes with
  * under a fifth left. A dev who took back about what they put in and still holds, sold at a loss, bought back, or

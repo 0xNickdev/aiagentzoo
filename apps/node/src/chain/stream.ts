@@ -56,7 +56,8 @@ export function raydiumFollower(t: Pick<StreamSink, "raydiumPools">) {
     return false;
   };
   const follow = (pool: string, now: number, venue?: Venue) => {
-    if (venue === "damm") {
+    // DLMM pools ride the same lane: it filters by pool address, whatever program owns the pool.
+    if (venue === "damm" || venue === "dlmm") {
       damm.delete(pool);
       damm.set(pool, now);
       for (const [k, at] of damm) {
@@ -243,7 +244,7 @@ export async function startPumpStream(t: StreamSink, { url, token, log = console
     },
     { stallMs: 15 * 60_000, refreshMs: 60_000 },
   );
-  // The DAMM v2 pools followed, by address only: the program whole is far more than the stream should carry.
+  // The DAMM v2 and DLMM pools followed, by address only: the programs whole are far more than the stream should carry.
   void lane(
     "damm",
     () => {
@@ -298,8 +299,10 @@ export function startRelayFeed(t: PumpTape, { url, token, log = console.log, pos
   /** The relay reads the stream, so a pool north starts following on its own is followed there. */
   const tellRelay = async (list: Array<{ pool: string; venue?: Venue }>) => {
     if (!list.length) return;
-    const pools = list.filter((p) => p.venue !== "damm").map((p) => p.pool);
-    const damm = list.filter((p) => p.venue === "damm").map((p) => p.pool);
+    // DLMM pools go on the relay's DAMM lane, which follows pools by address.
+    const byAddress = (p: { venue?: Venue }) => p.venue === "damm" || p.venue === "dlmm";
+    const pools = list.filter((p) => !byAddress(p)).map((p) => p.pool);
+    const damm = list.filter(byAddress).map((p) => p.pool);
     await fetch(`${url}/follow`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ pools, damm }), signal: AbortSignal.timeout(8_000) }).catch(() => null);
   };
   t.followRaydium = (pool, _now, venue) => void tellRelay([{ pool, ...(venue ? { venue } : {}) }]);
