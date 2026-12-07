@@ -3,14 +3,15 @@ import { chainOf, unitOf } from "../../chain";
 import { pick, t, tChain } from "../../i18n";
 import { pctFine, short } from "../../format";
 import { money } from "../../outcome";
-import { BOT_URL, ZOOAGENCY_CLAWPUMP_URL, ZOOAGENCY_MINT } from "../../links";
+import { BOT_URL, ZOOAGENCY_CLAWPUMP_URL } from "../../links";
+import { CopyCa } from "./ZooCa";
 import { FEE_BPS, swapEnabled } from "../../swap";
 import Swap from "../Swap";
 import { factorsOf } from "../Factors";
 import { KIND, kindOf } from "../XRayRadar";
 import type { Early, XRayReport } from "./types";
 import { ageOf, capOf, launchUnread, NORTH, openingMin, splitReasons, TONE, venueLabel, VWORD } from "./shared";
-import { pctMove, usdShort } from "./Market";
+import { usdShort } from "./Market";
 import { TERMINALS, TradeOnEvm } from "./Trade";
 import { drawXRay } from "./shareCard";
 import { HOLDER_MIN, PRICES, startCheckout, useFreeDeepCheck, type Period } from "./access";
@@ -41,7 +42,22 @@ function marked(text: string): ReactNode {
 /** "22 Oct": the day the long memory starts counting. */
 const sinceDay = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
-export function VerdictPanel({ r, market, span = "x-s5", compact = false }: Ctx & { span?: string; compact?: boolean }) {
+/**
+ * Technical-failure notes: a read that failed or timed out says nothing about the coin, so it goes to the quiet status
+ * line instead of the verdict. The notes carry no codes, only text (apps/node tg-i18n.ts lists them), so this matches
+ * the two phrasings those notes use and nothing else; "check again before adding" is advice, not a failure.
+ */
+const TECH_NOTE = /could not be read|took too long/;
+
+/** A short badge from a fact on the coin: a few words, coloured by how bad it is. */
+type Badge = { k: string; tone: "d" | "w" | "" };
+
+/**
+ * The verdict column: the word, the one line that explains it, a few badges from the facts, and every reading folded
+ * under "Why"; then the token's numbers, its odds and `children` (the trade panel). Failed reads and the model's fit
+ * sit in one dim line at the foot.
+ */
+export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNode }) {
   const c = r.check;
   const f = c.facts;
   const rec = r.creatorRecord;
@@ -70,60 +86,88 @@ export function VerdictPanel({ r, market, span = "x-s5", compact = false }: Ctx 
     return t("on this one they have not sold");
   })();
   const isDevRecord = (x: string) => /dumped \d+ of their \d+ launches/.test(x);
-  const venue = r.pool ? "PumpSwap" : venueLabel(f);
+  const notes = c.notes.filter((n) => !TECH_NOTE.test(n));
+  const failed = c.notes.filter((n) => TECH_NOTE.test(n));
+  // The one line under the word: the dev's record when there is one, else the coin's own first reading.
+  const first = lede ?? (c.verdict === "caution" ? (() => { const s = splitReasons(c.reasons); return s.story[0] ?? s.worse[0] ?? c.reasons[0]; })() : c.reasons[0]);
+  const badges: Badge[] = [];
+  if (f && !r.outsideStream && (f.creatorSoldPct ?? 0) >= 50) badges.push({ k: `${t("Dev sold")} ${Math.round(f.creatorSoldPct!)}%`, tone: f.creatorSoldPct! >= 90 ? "d" : "w" });
+  if (rec && rec.dumped >= 2 && !r.outsideStream) badges.push({ k: t("Serial dumper {d}/{n}", { d: rec.dumped.toLocaleString("en-US"), n: rec.launches48h.toLocaleString("en-US") }), tone: "d" });
+  if ((f?.bundlersHeldPct ?? 0) >= 10) badges.push({ k: `${t("Bundlers hold")} ${Math.round(f!.bundlersHeldPct!)}%`, tone: "w" });
+  if ((f?.serialSnipers ?? 0) >= 5) badges.push({ k: `${t("Serial snipers")} ${f!.serialSnipers}`, tone: f!.serialSnipers! >= 15 ? "d" : "w" });
+  if (f?.mayhem) badges.push({ k: t("Mayhem mode"), tone: "w" });
+  if (f?.graduated) badges.push({ k: t("graduated"), tone: "" });
+  const shown = badges.slice(0, f?.artificialVolume ? 3 : 4);
+  const readings = c.reasons.length + notes.length;
+  const fit = c.odds?.fit ? new Date(c.odds.fit).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : null;
+  const foot = [
+    ...failed.map((n) => tChain(n)),
+    fit ? `${t("Odds model")} ${t("fit {d}", { d: fit })}` : null,
+    access.perMinute ? `${t("Your limit")} ${t("{n} x-rays / min", { n: access.perMinute })}` : null,
+  ].filter(Boolean) as string[];
   return (
-    <Pn id="ov" span={span} className={compact ? "x-vcompact" : ""} title={t("Verdict")} meta={<>{c.odds?.at === "5min" ? t("at 5 min") : c.odds ? t("early read") : ageOf(r)} · {t("re-checked tomorrow by hedgehog")}</>}>
-      {!compact && <div className="x-vtop">
-        <span className="x-nm">{r.name || sym(r)}</span>
-        <span>${sym(r)}</span>
-        <span className="x-chip">{venue} · {ageOf(r)}</span>
-        {f?.graduated && <span className="x-chip">{f.poolSol != null ? t("graduated · pool {s} {u}", { s: f.poolSol < 1 ? f.poolSol.toFixed(2) : Math.round(f.poolSol), u: unitOf(r.mint) }) : t("graduated")}</span>}
-        {f?.mayhem && <span className="x-chip x-w">{t("Mayhem mode")}</span>}
-        <ArtificialChip f={f} />
-        {market?.mcapUsd != null && !r.pool?.taken && (
-          <span className="x-chip">
-            {t("mcap {m}", { m: usdShort(market.mcapUsd) })}
-            {market.m5 !== null && <span className={market.m5 >= 0 ? "x-up" : "x-d"}> · 5m {pctMove(market.m5)}</span>}
-          </span>
-        )}
-      </div>}
-      <BirthNote r={r} />
-      {compact && f?.artificialVolume && <div className="x-vtop"><ArtificialChip f={f} /></div>}
-      <div className="x-vword">
-        <h1 data-x="vword" className={vw.long ? "x-long" : ""} style={{ color: tone.color }}>
-          {t(vw.w)}
-        </h1>
-        <span>
-          {t("read from")}
-          <br />
-          {t("the chain")}
-        </span>
-      </div>
-      {lede && <p className="x-lede">{lede}</p>}
-      {c.verdict === "caution" && <CautionReasons reasons={c.reasons} devNow={devNow} isDevRecord={isDevRecord} />}
-      {c.verdict !== "caution" && c.reasons.length > 0 && (
-        <ol className="x-rs">
-          {c.reasons.map((x, i) => (
-            <li key={x} data-x="reason">
-              <b>{String(i + 1).padStart(2, "0")}</b>
-              <span>
-                {marked(tChain(x))}
-                {isDevRecord(x) && devNow ? `; ${devNow}` : ""}
+    <>
+      <section className="x-rblk x-vcompact" id="ov" aria-label={t("Verdict")}>
+        <div className="x-oh">
+          <span>{t("Verdict")}</span>
+          <span>{c.odds?.at === "5min" ? t("at 5 min") : c.odds ? t("early read") : ageOf(r)}</span>
+        </div>
+        <BirthNote r={r} />
+        <div className="x-vword">
+          <h1 data-x="vword" className={vw.long ? "x-long" : ""} style={{ color: tone.color }}>
+            {t(vw.w)}
+          </h1>
+        </div>
+        {first && <p className="x-lede">{lede ? first : marked(tChain(first))}</p>}
+        {(shown.length > 0 || f?.artificialVolume) && (
+          <div className="x-badges">
+            {shown.map((b) => (
+              <span key={b.k} className={`x-chip ${b.tone ? `x-${b.tone}` : ""}`}>
+                {b.k}
               </span>
-            </li>
-          ))}
-        </ol>
+            ))}
+            <ArtificialChip f={f} />
+          </div>
+        )}
+        {readings > 0 && (
+          <details className="x-whyall">
+            <summary>{t("Why, all {n} readings", { n: readings })}</summary>
+            {c.verdict === "caution" && <CautionReasons reasons={c.reasons} devNow={devNow} isDevRecord={isDevRecord} />}
+            {c.verdict !== "caution" && c.reasons.length > 0 && (
+              <ol className="x-rs">
+                {c.reasons.map((x, i) => (
+                  <li key={x} data-x="reason">
+                    <b>{String(i + 1).padStart(2, "0")}</b>
+                    <span>
+                      {marked(tChain(x))}
+                      {isDevRecord(x) && devNow ? `; ${devNow}` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {notes.length > 0 && (
+              <ul className="x-notes">
+                {notes.map((n) => (
+                  <li key={n}>{tChain(n)}</li>
+                ))}
+              </ul>
+            )}
+            <p className="x-fine">{t("re-checked tomorrow by hedgehog")}</p>
+          </details>
+        )}
+      </section>
+      <section className="x-rblk" aria-label={t("Token info")}>
+        <TokenInfo r={r} />
+      </section>
+      {c.odds && (
+        <section className="x-rblk" aria-label={t("Odds")}>
+          <OddsLine r={r} />
+        </section>
       )}
-      {c.notes.length > 0 && (
-        <ul className="x-notes">
-          {c.notes.map((n) => (
-            <li key={n}>{tChain(n)}</li>
-          ))}
-        </ul>
-      )}
-      {compact && <TokenInfo r={r} />}
-      {compact && <OddsLine r={r} />}
-    </Pn>
+      {children}
+      {foot.length > 0 && <p className="x-rfoot">{foot.join(" · ")}</p>}
+    </>
   );
 }
 
@@ -1255,39 +1299,6 @@ export function SharePanel({ r, span = "x-s4" }: { r: XRayReport; span?: string 
 }
 
 /* ------------------------------------------------------------------ $ZOOAGENCY */
-
-export function CopyCa({ id }: { id: string }) {
-  const [state, setState] = useState<"Copy" | "Copied" | "Selected">("Copy");
-  const copy = () => {
-    const ok = () => {
-      setState("Copied");
-      setTimeout(() => setState("Copy"), 1600);
-    };
-    const sel = () => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const s = getSelection();
-      s?.removeAllRanges();
-      s?.addRange(range);
-      setState("Selected");
-    };
-    try {
-      navigator.clipboard.writeText(ZOOAGENCY_MINT).then(ok, sel);
-    } catch {
-      sel();
-    }
-  };
-  return (
-    <div className="x-carow">
-      <code id={id}>{ZOOAGENCY_MINT}</code>
-      <button type="button" className={`x-copy ${state === "Copied" ? "ok" : ""}`} onClick={copy}>
-        {t(state)}
-      </button>
-    </div>
-  );
-}
 
 export function TokenPanel() {
   return (

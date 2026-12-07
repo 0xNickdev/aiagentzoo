@@ -1,0 +1,60 @@
+/*
+ * The app shell every page but the home sits in: a fixed left sidebar on desktop, a slim top bar with a drawer under
+ * 980px. Colours are the site's tokens (tailwind.config.js); the $ZOOAGENCY card and its address row are the x-ray's
+ * own, and the x-ray's TokenPanel uses the same rules.
+ */
+:root {
+  --zs-side: 232px;
+  --zs-top: 52px;
+}
+.zs {
+  --night: #030504;
+  --surface: #080b0a;
+  --raised: #0e1311;
+  --line: #18201c;
+  --line-2: #232c27;
+  --fg: #ffffff;
+  --fg-2: #e6e9e7;
+  --fg-3: #aab2ad;
+  --fg-4: #7d8681;
+  --lit: #ffffff;
+}
+.zs-side {
+  position: fixed; inset: 0 auto 0 0; z-index: 65; width: var(--zs-side); display: flex; flex-direction: column;
+  border-right: 1px solid var(--line); background: var(--night); overflow-y: auto; overscroll-behavior: contain;
+  padding: calc(18px + env(safe-area-inset-top, 0px)) 12px calc(14px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+}
+.zs-main { margin-left: var(--zs-side); min-width: 0; }
+.zs-top { display: none; }
+.zs-drawer { display: none; }
+/* The x-ray is its own scrolling screen: it starts where the shell leaves room. */
+.zs .xr2 { left: var(--zs-side); }
+@media (max-width: 979.98px) {
+  .zs-side { display: none; }
+  .zs-main { margin-left: 0; }
+  .zs-top {
+    position: sticky; top: 0; z-index: 70; display: flex; align-items: center; gap: 10px; height: var(--zs-top);
+    padding: 0 max(14px, env(safe-area-inset-right, 0px)) 0 max(14px, env(safe-area-inset-left, 0px));
+    background: var(--night); border-bottom: 1px solid var(--line);
+  }
+  .zs .xr2 { left: 0; top: var(--zs-top); }
+  .zs-drawer {
+    position: fixed; inset: var(--zs-top) 0 0 0; z-index: 70; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--night); padding: 12px max(14px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+  }
+  .zs-drawer[hidden] { display: none; }
+}
+
+/* $ZOOAGENCY card: the address, what it does and where to buy. */
+.x-tokc { border: 1px solid var(--line-2); border-radius: 10px; padding: 12px; background: var(--surface); }
+.x-tokc .x-h { display: flex; align-items: center; gap: 8px; color: var(--fg); font-weight: 600; font-size: 13px; }
+.x-tk { width: 18px; height: 18px; border-radius: 50%; background: url(/token-64.png) center/cover; box-shadow: 0 0 0 1px rgba(255,255,255,.1); flex: none; }
+.x-tokc p { margin: 6px 0 10px; color: var(--fg-3); font-size: 12px; line-height: 1.45; }
+.x-carow { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--night); }
+.x-carow code { flex: 1; min-width: 0; font: 11.5px var(--mono, "Geist Mono", ui-monospace, monospace); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-copy { flex: none; height: 22px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--raised); font-size: 11.5px; min-width: 52px; color: var(--fg-2); cursor: pointer; }
+.x-copy.ok { color: var(--lit); border-color: #333b37; }
+.x-buy { display: flex; justify-content: center; align-items: center; height: 32px; margin-top: 8px; border-radius: 7px; background: var(--lit); color: #030504 !important; font-weight: 500; font-size: 12.5px; }
+.x-buy:hover { background: #e6e9e7; }
+.x-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lit); flex: none; }
+.x-dot.off { background: var(--fg-4); }

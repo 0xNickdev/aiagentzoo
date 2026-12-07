@@ -6,7 +6,7 @@ import { RADAR_RELEASE_AT } from "../radarRelease";
 import { LangSwitch, t as tr } from "../i18n";
 import { TokenDot } from "./site/ZooToken";
 
-interface Item {
+export interface Item {
   label: string;
   href: string;
   /** Pages that light this item up besides its own. */
@@ -16,14 +16,14 @@ interface Item {
 }
 
 /** The tools a trader comes for, always in sight, in the order they use them. */
-const LINKS: Item[] = [
+export const LINKS: Item[] = [
   { label: "X-Ray", href: "/xray", also: ["/callers", "/volume"] },
   { label: "Radar", href: "/radar", soonUntil: RADAR_RELEASE_AT },
   { label: "Lab", href: "/lab" },
   { label: "Feed", href: "/feed" },
 ];
 /** Everything else, under More: the project, the token and the ways in for builders. */
-const MORE: Item[] = [
+export const MORE: Item[] = [
   { label: "Contests", href: "/contests", also: ["/play"] },
   { label: "Roadmap", href: "/roadmap" },
   { label: "Token", href: "/token" },
@@ -31,8 +31,10 @@ const MORE: Item[] = [
   { label: "API", href: DOCS_URL, also: ["/x402", "/connect", "/stats"] },
 ];
 
-const external = (href: string) => href.startsWith("http");
-const linkProps = (href: string) => (external(href) ? { target: "_blank", rel: "noopener noreferrer" } : {});
+export const external = (href: string) => href.startsWith("http");
+/** The item lights up on its own page and on the pages listed under `also`. */
+export const isOn = (i: Item, route: string) => route === i.href || !!i.also?.includes(route);
+export const linkProps = (href: string) => (external(href) ? { target: "_blank", rel: "noopener noreferrer" } : {});
 
 /** True once the page has scrolled under the bar, so its bottom edge can light up. */
 function useScrolledUnder(): boolean {
@@ -58,7 +60,7 @@ export default function SiteNav({ active }: { active?: string }) {
   const appRoute = useRoute();
   const route = active ?? appRoute;
   const under = useScrolledUnder();
-  const on = (i: Item) => route === i.href || !!i.also?.includes(route);
+  const on = (i: Item) => isOn(i, route);
   const [more, setMore] = useState(false);
   const moreBox = useRef<HTMLDivElement>(null);
   useEffect(() => {

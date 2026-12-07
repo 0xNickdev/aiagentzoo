@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from "react";
 import SiteNav from "./components/SiteNav";
+import AppShell from "./components/AppShell";
 import SiteFooter from "./components/site/SiteFooter";
 import Home from "./pages/Home";
 import { type Route, TITLES, useRoute } from "./router";
@@ -42,9 +43,8 @@ export default function App() {
     document.title = t(TITLES[route]);
   }, [route]);
 
-  return (
+  const body = (
     <>
-      <SiteNav />
       {/* At least a screen tall, so the footer never floats up the page. */}
       <main key={route} className="min-h-screen">
         {/* Every page but the home loads on demand, so the first screen carries only what it shows. */}
@@ -55,4 +55,13 @@ export default function App() {
       <SiteFooter />
     </>
   );
+  // The home keeps its own top bar; every other page sits in the shell with the tools in a left sidebar.
+  if (route === "/")
+    return (
+      <>
+        <SiteNav />
+        {body}
+      </>
+    );
+  return <AppShell>{body}</AppShell>;
 }

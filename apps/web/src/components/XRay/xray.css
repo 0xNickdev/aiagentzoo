@@ -19,7 +19,6 @@
   --lit: #ffffff;
   --sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --side: 236px;
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -44,43 +43,9 @@
 .xr2 .x-up { color: var(--lit); }
 .xr2 .x-dim { color: var(--fg-4); }
 
-/* ---------- sidebar ---------- */
-.x-side { position: fixed; inset: 0 auto 0 0; width: var(--side); border-right: 1px solid var(--line); background: var(--night); display: flex; flex-direction: column;
-  padding: calc(18px + env(safe-area-inset-top, 0px)) 14px calc(16px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px)); overflow-y: auto; z-index: 40; }
-.x-main { margin-left: var(--side); min-width: 0; min-height: 100%; padding-right: env(safe-area-inset-right, 0px); }
-.x-logo { display: block; margin: 2px 8px 22px; flex: none; }
-.x-logo svg { height: 14px; width: auto; display: block; }
-.x-grp { color: var(--fg-4); font-size: 11.5px; padding: 0 8px; margin: 14px 0 6px; }
-.x-navl { display: flex; flex-direction: column; gap: 1px; }
-.x-navl a { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 7px; color: var(--fg-3); font-size: 13px; position: relative; white-space: nowrap; }
-.x-navl a:hover { background: var(--surface); color: var(--fg-2); }
-.x-navl a.on { background: var(--raised); color: var(--fg); }
-.x-navl a.on::before { content: ""; position: absolute; left: -14px; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--lit); }
-.x-navl a[data-empty] { color: var(--fg-4); }
-.x-navl a[data-empty] .x-ic, .x-navl a[data-empty] svg { opacity: .55; }
-.x-search.x-nudge { animation: x-nudge .9s ease-out; }
-@keyframes x-nudge { 0% { border-color: var(--lit); box-shadow: 0 0 0 3px rgba(255,255,255,.12); } 100% { border-color: rgba(255,255,255,.08); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); } }
-@media (prefers-reduced-motion: reduce) { .x-search.x-nudge { animation: none; border-color: var(--lit); } }
-.x-navl .x-ic { width: 15px; height: 15px; flex: none; }
-.x-navl .x-ct { margin-left: auto; font: 500 11px var(--mono); color: var(--fg-4); }
-.x-navl .x-ct.x-d { color: var(--danger); }
-.x-lk { margin-left: auto; font-size: 10.5px; color: var(--lit); border: 1px solid #333b37; border-radius: 4px; padding: 0 5px; line-height: 16px; }
-.x-sp { flex: 1; min-height: 16px; }
-.x-tokc { border: 1px solid var(--line-2); border-radius: 10px; padding: 12px; background: var(--surface); }
-.x-tokc .x-h { display: flex; align-items: center; gap: 8px; color: var(--fg); font-weight: 600; font-size: 13px; }
-.x-tk { width: 18px; height: 18px; border-radius: 50%; background: url(/token-64.png) center/cover; box-shadow: 0 0 0 1px rgba(255,255,255,.1); flex: none; }
-.x-tokc p { margin: 6px 0 10px; color: var(--fg-3); font-size: 12px; line-height: 1.45; }
-.x-carow { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--night); }
-.x-carow code { flex: 1; min-width: 0; font-size: 11.5px; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.xr2 .x-copy { flex: none; height: 22px; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--raised); font-size: 11.5px; min-width: 52px; color: var(--fg-2); }
-.xr2 .x-copy.ok { color: var(--lit); border-color: #333b37; }
-.x-buy { display: flex; justify-content: center; align-items: center; height: 32px; margin-top: 8px; border-radius: 7px; background: var(--lit); color: #030504 !important; font-weight: 500; font-size: 12.5px; }
-.x-buy:hover { background: #e6e9e7; }
-.x-status { margin-top: 12px; padding: 10px 8px 0; border-top: 1px solid var(--line); display: grid; gap: 5px; font-size: 11.5px; color: var(--fg-4); }
-.x-status div { display: flex; justify-content: space-between; gap: 8px; }
-.x-status b { font-weight: 500; color: var(--fg-3); display: inline-flex; align-items: center; gap: 6px; }
-.x-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lit); flex: none; }
-.x-dot.off { background: var(--fg-4); }
+/* ---------- page frame: the shell's sidebar sits left of it (components/shell.css) ---------- */
+.x-main { min-width: 0; min-height: 100%; padding-right: env(safe-area-inset-right, 0px); }
+.x-lk { margin-left: 6px; font-size: 10.5px; color: var(--lit); border: 1px solid #333b37; border-radius: 4px; padding: 0 5px; line-height: 16px; }
 
 /* ---------- glass top bar ---------- */
 .x-bar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 14px; height: 60px; padding: 0 20px;
@@ -101,10 +66,6 @@
 .xr2 .x-go { flex: none; height: 26px; padding: 0 10px; border-radius: 6px; background: var(--raised); border: 1px solid var(--line-2); font-size: 12px; color: var(--fg-2); }
 .xr2 .x-go:disabled { color: var(--fg-4); }
 .x-barsp { flex: 1; }
-.x-apps { display: flex; align-items: center; gap: 2px; flex: none; }
-.x-apps a { height: 30px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 7px; color: var(--fg-3); font-size: 12.5px; white-space: nowrap; transition: color .15s, background .15s; }
-.x-apps a:hover { color: var(--fg); background: var(--surface); }
-.x-apps a:focus-visible { outline: 1px solid var(--line-2); outline-offset: 1px; }
 .x-upd { display: flex; align-items: center; gap: 7px; color: var(--fg-4); font-size: 12px; white-space: nowrap; }
 .x-pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--lit); position: relative; flex: none; }
 .x-pulse::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid var(--lit); opacity: 0; animation: x-ping 2.4s ease-out infinite; }
@@ -391,22 +352,14 @@
   .x-moments > :nth-child(2n) { border-right: 0; }
 }
 @media (max-width: 980px) {
-  .x-side { position: static; width: auto; border-right: 0; border-bottom: 1px solid var(--line); flex-direction: row; align-items: center; gap: 12px; overflow-x: auto;
-    padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px)); }
-  .x-logo { margin: 0 6px 0 0; }
-  .x-grp, .x-status, .x-sp, .x-tokc { display: none; }
-  .x-navl { flex-direction: row; }
-  .x-navl a.on::before { display: none; }
-  .x-main { margin-left: 0; min-height: 0; }
-  /* The row scrolls sideways: its right edge fades so the cut reads as "more", and the padding lets the last tab clear the fade. */
-  .x-side { scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); padding-right: 48px; }
-  .x-side::-webkit-scrollbar, .x-tst::-webkit-scrollbar { display: none; }
+  .x-main { min-height: 0; }
+  .x-tst::-webkit-scrollbar { display: none; }
   .x-tst { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); padding-right: 32px; }
   .x-bar { padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); }
   /* on a phone the search takes the whole bar: the spacer would hand half of it to nothing and cut the address short */
   .x-barsp { display: none; }
   .x-search { max-width: none; }
-  .x-crumb, .x-upd span:last-child, .x-kbd, .x-apps { display: none; }
+  .x-crumb, .x-upd span:last-child, .x-kbd { display: none; }
   .x-grid { padding: 12px max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px)); }
   .x-s3, .x-s4, .x-s5, .x-s6, .x-s7, .x-s8 { grid-column: span 12; }
   .x-mtok { display: flex; }
@@ -569,3 +522,43 @@
 @media (max-width: 520px) {
   .x-ledger dd small { display: block; margin: 3px 0 0; }
 }
+
+/* The report page: chart left, verdict column right (sticky on desktop), the report's sections in tabs under the chart. */
+.x-lay { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: "chart side" "tabs side"; gap: 12px; align-items: start; min-width: 0; }
+.x-lchart { grid-area: chart; min-width: 0; }
+.x-rcol { grid-area: side; position: sticky; top: 72px; display: flex; flex-direction: column; gap: 12px; min-width: 0; max-height: calc(100vh - 84px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.x-rblk { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; min-width: 0; }
+.x-rcol .x-tinfo, .x-rcol .x-oline { margin-top: 0; padding-top: 0; border-top: 0; }
+.x-rcol .x-vword { margin: 10px 0 8px; }
+.x-rcol .x-lede { margin-bottom: 10px; }
+.x-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.x-whyall summary { cursor: pointer; color: var(--fg-3); font-size: 12.5px; width: fit-content; }
+.x-whyall summary:hover { color: var(--fg); }
+.x-whyall[open] summary { margin-bottom: 10px; }
+.x-rfoot { margin: 0; padding: 0 4px; color: var(--fg-4); font-size: 11.5px; line-height: 1.5; }
+.x-rcol .x-swap { grid-template-columns: minmax(0, 1fr); }
+.x-rcol .x-trade .x-t { flex-basis: 100%; }
+.x-ltabs { grid-area: tabs; min-width: 0; }
+.x-tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); margin-bottom: 12px; scroll-margin-top: 68px;
+  /* more tabs than room: the right edge fades so the cut reads as "more" */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); padding-right: 32px; }
+.x-tabs::-webkit-scrollbar { display: none; }
+.x-tabs a { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--fg-3); font-size: 13px; white-space: nowrap; flex: none; }
+.x-tabs a:hover { color: var(--fg); }
+.x-tabs a.on { color: var(--fg); border-bottom-color: var(--lit); }
+.x-tabs .x-ct { font: 500 11px var(--mono); color: var(--fg-4); }
+.x-tabs .x-ct.x-d { color: var(--danger); }
+.x-tabs .x-lk { margin-left: 0; }
+.x-grid.x-tabp { padding: 0; grid-auto-flow: dense; }
+@media (min-width: 980px) {
+  /* The tab area is narrower than the old full page: panels take the widths they had on a laptop. */
+  .x-tabp .x-s3, .x-tabp .x-s4, .x-tabp .x-s5 { grid-column: span 6; }
+  .x-tabp .x-s7, .x-tabp .x-s8 { grid-column: span 12; }
+}
+@media (max-width: 979.98px) {
+  .x-lay { grid-template-columns: minmax(0, 1fr); grid-template-areas: "chart" "side" "tabs"; }
+  .x-rcol { position: static; max-height: none; overflow: visible; }
+}
+/* More tabs than fit: the right edge fades so the cut reads as "scroll for more", and the last tab clears the fade. */
+.x-tabs { padding-right: 40px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+.x-tabs a { padding: 0 10px; }

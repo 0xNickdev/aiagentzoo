@@ -5,7 +5,7 @@ const Terminal = lazy(() => import("./Chart"));
 import { chainOf, rememberChains } from "../../chain";
 import { t } from "../../i18n";
 import { short } from "../../format";
-import { ZOOAGENCY_CLAWPUMP_URL } from "../../links";
+import { SEARCH_EVENT, STREAM_EVENT, type StreamState } from "../AppShell";
 import WalletProfile from "../WalletProfile";
 import type { XRayReport } from "./types";
 import { mintIn, NORTH, venueLabel } from "./shared";
@@ -16,14 +16,17 @@ import { callsLine, useCalls } from "./Calls";
 import { useAccess, useFreeDeepCheck } from "./access";
 import { ClaimsPanel } from "./Claims";
 import { playIntro } from "./motion";
-import { CopyCa, DevPanel, FactorsPanel, FirstPanel, OddsPanel, ProPanel, SetupPanel, SharePanel, TokenPanel, TracePanel, TradeStrip, VerdictPanel } from "./Panels";
+import { DevPanel, FactorsPanel, FirstPanel, OddsPanel, ProPanel, SetupPanel, SharePanel, TokenPanel, TracePanel, TradeStrip, VerdictSide } from "./Panels";
 import { BundlesSection, CallsSection, DevSection, FirstSection, HoldersSection, SetupSection, SolSection, TraceSection, WalletsSection } from "./Sections";
-import { type Ctx, DEEP_SECS, ICONS, Logo, oddsPct, type Sec, SEC_NAME, secOf } from "./ui";
+import { type Ctx, DEEP_SECS, oddsPct, type Sec, SECS, SEC_NAME, secOf } from "./ui";
 export { KIND, kindOf } from "../XRayRadar";
 export type { Early, Odds, Verdict, XRayReport } from "./types";
 export { TONE } from "./shared";
 
-const REPORT_SECS: Sec[] = ["overview", "dev", "first", "setup", "bundles", "holders", "calls"];
+/** The section in the address: #dev, or ?tab=dev from links shared before the tabs moved into the hash. */
+const secInUrl = (): Sec => secOf(location.hash.slice(1) || new URLSearchParams(location.search).get("tab"));
+/** A report's address, with its section in the hash. */
+const reportUrl = (mint: string, s: Sec) => `/xray?mint=${mint}${s === "overview" ? "" : `#${s}`}`;
 
 /** One token, seen through, laid out as a dashboard: who got in first, who they are, who paid for the creator. */
 export default function XRay() {
@@ -34,12 +37,15 @@ export default function XRay() {
   const [report, setReport] = useState<XRayReport | null>(null);
   const [readAt, setReadAt] = useState(0);
   const [wallet, setWallet] = useState<string | null>(null);
-  const [sec, setSec] = useState<Sec>(() => secOf(new URLSearchParams(location.search).get("tab")));
+  const [sec, setSec] = useState<Sec>(secInUrl);
   const [scrolled, setScrolled] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const root = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const tabs = useRef<HTMLElement>(null);
+  // The coin the page last asked for, so going back between its tabs does not read it again.
+  const asked = useRef<string | null>(null);
 
   const access = useAccess(report);
   const free = useFreeDeepCheck(report?.mint ?? null);
@@ -94,6 +100,23 @@ export default function XRay() {
     return () => window.removeEventListener("keydown", on);
   }, []);
 
+  // The shell's search button: here it puts the cursor in the box; from another page it arrives as ?search=1.
+  useEffect(() => {
+    const focus = () => {
+      field.current?.focus();
+      field.current?.select();
+    };
+    window.addEventListener(SEARCH_EVENT, focus);
+    const q = new URLSearchParams(location.search);
+    if (q.has("search")) {
+      q.delete("search");
+      const rest = q.toString();
+      history.replaceState(null, "", `/xray${rest ? `?${rest}` : ""}${location.hash}`);
+      requestAnimationFrame(focus);
+    }
+    return () => window.removeEventListener(SEARCH_EVENT, focus);
+  }, []);
+
   const toTop = () => root.current?.scrollTo({ top: 0, behavior: "smooth" });
 
   const showWallet = (w: string) => {
@@ -101,6 +124,7 @@ export default function XRay() {
     setError(null);
     setInput(w);
     setWallet(w);
+    asked.current = null;
     history.pushState(null, "", `/xray?wallet=${w}`);
     toTop();
   };
@@ -114,6 +138,7 @@ export default function XRay() {
   const runSeq = useRef(0);
   const run = async (mint: string, keepSec = false) => {
     const seq = ++runSeq.current;
+    asked.current = mint;
     const stale = () => seq !== runSeq.current;
     setBusy(true);
     setError(null);
@@ -168,8 +193,10 @@ export default function XRay() {
       if (!r.ok) throw new Error(body.error ? t("Not a launch or a wallet the stream saw in the last two days (pump.fun, LaunchLab, Meteora, Raydium).") : t("Something went wrong."));
       setReport(body);
       setReadAt(Date.now());
-      const tab = new URLSearchParams(location.search).get("tab");
-      history.pushState(null, "", `/xray?mint=${mint}${keepSec && tab ? `&tab=${encodeURIComponent(tab)}` : ""}`);
+      // The same coin already in the address (a reload, a shared link) is not a new step back.
+      const url = reportUrl(mint, keepSec ? secInUrl() : "overview");
+      if (mintIn(new URLSearchParams(location.search).get("mint") ?? "") === mint) history.replaceState(null, "", url);
+      else history.pushState(null, "", url);
     } catch (err) {
       if (stale()) return;
       setReport(null);
@@ -184,12 +211,13 @@ export default function XRay() {
       const q = new URLSearchParams(location.search);
       const mint = mintIn(q.get("mint") ?? "");
       const w = mintIn(q.get("wallet") ?? "");
-      setSec(secOf(q.get("tab")));
+      setSec(secInUrl());
       if (w) {
+        asked.current = null;
         setInput(w);
         setReport(null);
         setWallet(w);
-      } else if (mint) {
+      } else if (mint && mint !== asked.current) {
         setInput(mint);
         void run(mint, true);
       }
@@ -223,11 +251,16 @@ export default function XRay() {
   const go = useCallback(
     (s: Sec, anchor?: string) => {
       setSec(s);
-      if (report) history.replaceState(null, "", `/xray?mint=${report.mint}${s === "overview" ? "" : `&tab=${s}`}`);
+      // Each tab is a step in the history, so back and forward move between them.
+      if (report) {
+        const url = reportUrl(report.mint, s);
+        if (url !== location.pathname + location.search + location.hash) history.pushState(null, "", url);
+      }
       requestAnimationFrame(() => {
         const el = anchor ? document.getElementById(anchor) : null;
         if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-        else root.current?.scrollTo({ top: 0, behavior: "smooth" });
+        // A tab opened from further down the page: the tab bar comes back into sight, the chart stays where it was.
+        else if (tabs.current && tabs.current.getBoundingClientRect().top < 0) tabs.current.scrollIntoView({ behavior: "smooth", block: "start" });
       });
     },
     [report],
@@ -256,7 +289,13 @@ export default function XRay() {
   const line = r ? callsLine(r, calls) : null;
   const stream = r?.check.stream;
   const ago = stream ? stream.lastEventSecAgo + Math.max(0, Math.round((now - readAt) / 1000)) : 0;
-  const fit = r?.check.odds?.fit ? new Date(r.check.odds.fit).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : null;
+
+  // The shell's sidebar shows the chain stream's state while a coin is open here.
+  const live = stream ? stream.live : null;
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent<StreamState>(STREAM_EVENT, { detail: live === null ? null : { live } }));
+  }, [live]);
+  useEffect(() => () => void window.dispatchEvent(new CustomEvent<StreamState>(STREAM_EVENT, { detail: null })), []);
 
   const count: Partial<Record<Sec, { n: string; bad?: boolean }>> = r
     ? {
@@ -265,31 +304,17 @@ export default function XRay() {
         calls: callCount !== null ? { n: String(callCount), bad: line?.bad } : undefined,
       }
     : {};
-  const href = (s: Sec) => (report ? `/xray?mint=${report.mint}${s === "overview" ? "" : `&tab=${s}`}` : "/xray");
-  const navLink = (s: Sec) => (
+  const tab = (s: Sec) => (
     <a
       key={s}
-      href={href(s)}
-      className={r && sec === s ? "on" : ""}
-      aria-current={r && sec === s ? "page" : undefined}
-      data-empty={!report || undefined}
-      title={!report ? t("Paste a token first") : undefined}
+      href={report ? reportUrl(report.mint, s) : "/xray"}
+      className={sec === s ? "on" : ""}
+      aria-current={sec === s ? "page" : undefined}
       onClick={(e) => {
         e.preventDefault();
-        if (!report) {
-          // No token yet: point at the search instead of doing nothing.
-          const f = field.current;
-          f?.focus();
-          const form = f?.closest("form");
-          form?.classList.remove("x-nudge");
-          void form?.getBoundingClientRect();
-          form?.classList.add("x-nudge");
-          return;
-        }
         go(s);
       }}
     >
-      {ICONS[s]}
       {t(SEC_NAME[s])}
       {DEEP_SECS.includes(s) && !access.deep ? <span className="x-lk">{t("Pro")}</span> : count[s] ? <span className={`x-ct ${count[s]!.bad ? "x-d" : ""}`}>{count[s]!.n}</span> : null}
     </a>
@@ -297,57 +322,6 @@ export default function XRay() {
 
   return (
     <div className="xr2" ref={root} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}>
-      <aside className="x-side">
-        <a className="x-logo" href="/" aria-label={t("ZOOAI home")}>
-          <Logo />
-        </a>
-        <div className="x-grp">{t("Report")}</div>
-        <nav className="x-navl" aria-label={t("Report sections")}>
-          {REPORT_SECS.map(navLink)}
-        </nav>
-        <div className="x-grp">{t("Deep check")}</div>
-        <nav className="x-navl" aria-label={t("Deep check sections")}>
-          {DEEP_SECS.map(navLink)}
-        </nav>
-        <div className="x-grp">ZOO</div>
-        <nav className="x-navl" aria-label={t("Site")}>
-          <a href="/feed">{ICONS.feed}{t("Live feed")}</a>
-          <a href="/radar">{ICONS.radar}{t("Radar")}</a>
-          <a href="/lab">{ICONS.lab}{t("Odds Lab")}</a>
-          <a href="/contests">{ICONS.contests}{t("Contests")}</a>
-          <a href="/x402">{ICONS.api}{t("API & x402")}</a>
-        </nav>
-        <div className="x-sp" />
-        <div className="x-tokc">
-          <div className="x-h">
-            <span className="x-tk" />
-            $ZOOAGENCY
-          </div>
-          <p><a href="/token" style={{ color: "inherit" }}>{t("Buybacks, holder perks and Pro: what it does")} →</a></p>
-          <CopyCa id="x-ca" />
-          <a className="x-buy" href={ZOOAGENCY_CLAWPUMP_URL} target="_blank" rel="noopener noreferrer">
-            {t("Buy on ClawPump")}
-          </a>
-        </div>
-        <div className="x-status">
-          <div>
-            <span>{t("Chain stream")}</span>
-            <b>
-              <span className={`x-dot ${stream && !stream.live ? "off" : ""}`} />
-              {stream ? (stream.live ? t("live") : t("paused")) : t("waiting")}
-            </b>
-          </div>
-          <div>
-            <span>{t("Odds model")}</span>
-            <b>{fit ? t("fit {d}", { d: fit }) : "-"}</b>
-          </div>
-          <div>
-            <span>{t("Your limit")}</span>
-            <b>{access.perMinute ? t("{n} x-rays / min", { n: access.perMinute }) : "-"}</b>
-          </div>
-        </div>
-      </aside>
-
       <div className="x-main">
         <header className={`x-bar ${scrolled ? "on" : ""}`}>
           <div className="x-crumb">
@@ -401,12 +375,6 @@ export default function XRay() {
             {busy ? <span className="x-kbd">{t("reading")}</span> : input && mintIn(input) && mintIn(input) !== report?.mint ? <button type="submit" className="x-go">{t("X-ray")}</button> : <span className="x-kbd">⌘K</span>}
           </form>
           <span className="x-barsp" />
-          {/* The terminal covers the site's nav: the other boards stay one click away from any coin. */}
-          <nav className="x-apps" aria-label={t("Site")}>
-            <a href="/feed">{t("Feed")}</a>
-            <a href="/radar">{t("Radar")}</a>
-            <a href="/lab">{t("Lab")}</a>
-          </nav>
           {r && stream && (
             <span className="x-upd">
               <span className={`x-pulse ${stream.live ? "" : "off"}`} />
@@ -442,35 +410,50 @@ export default function XRay() {
             </div>
           )}
           {!busy && !report && !wallet && <Start onPick={pick} />}
-          {ctx && sec === "overview" && (
-            <>
-              {/* The first screen reads like a terminal: the chart with the coin on it, the verdict beside it. */}
-              <Suspense fallback={<div className="x-pn x-term x-s8 x-term-wait" />}>
-                <Terminal r={ctx.r} market={ctx.market} />
-              </Suspense>
-              <VerdictPanel {...ctx} span="x-s4" compact />
-              <TradeStrip {...ctx} />
-              <OddsPanel {...ctx} span="x-s4" />
-              <SetupPanel {...ctx} />
-              <TracePanel {...ctx} />
-              <DevPanel {...ctx} />
-              <FirstPanel {...ctx} />
-              <ProPanel access={access} />
-              <ClaimsPanel r={ctx.r} span="x-s12" />
-              <FactorsPanel r={ctx.r} />
-              <SharePanel r={ctx.r} />
-            </>
+          {ctx && (
+            <div className="x-lay x-s12">
+              {/* Left: the coin, its numbers and its chart; right: the verdict and how to trade it; the report in tabs below. */}
+              <div className="x-lchart">
+                <Suspense fallback={<div className="x-pn x-term x-term-wait" />}>
+                  <Terminal r={ctx.r} market={ctx.market} span="" />
+                </Suspense>
+              </div>
+              <aside className="x-rcol" aria-label={t("Verdict")}>
+                <VerdictSide {...ctx}>
+                  <TradeStrip {...ctx} />
+                </VerdictSide>
+              </aside>
+              <div className="x-ltabs">
+                <nav className="x-tabs" ref={tabs} aria-label={t("Report sections")}>
+                  {SECS.map(tab)}
+                </nav>
+                <div className="x-grid x-tabp">
+                  {sec === "overview" && (
+                    <>
+                      <OddsPanel {...ctx} span="x-s4" />
+                      <DevPanel {...ctx} />
+                      <SetupPanel {...ctx} />
+                      <TracePanel {...ctx} />
+                      <FirstPanel {...ctx} />
+                      <ProPanel access={access} />
+                      <ClaimsPanel r={ctx.r} span="x-s12" />
+                      <FactorsPanel r={ctx.r} />
+                      <SharePanel r={ctx.r} />
+                    </>
+                  )}
+                  {sec === "dev" && <DevSection {...ctx} />}
+                  {sec === "first" && <FirstSection {...ctx} />}
+                  {sec === "setup" && <SetupSection {...ctx} />}
+                  {sec === "bundles" && <BundlesSection {...ctx} />}
+                  {sec === "holders" && <HoldersSection {...ctx} />}
+                  {sec === "calls" && <CallsSection {...ctx} />}
+                  {sec === "trace" && <TraceSection {...ctx} />}
+                  {sec === "sol" && <SolSection {...ctx} />}
+                  {sec === "wallets" && <WalletsSection {...ctx} />}
+                </div>
+              </div>
+            </div>
           )}
-          {ctx && sec === "dev" && <DevSection {...ctx} />}
-          {ctx && sec === "first" && <FirstSection {...ctx} />}
-          {ctx && sec === "setup" && <SetupSection {...ctx} />}
-          {ctx && sec === "bundles" && <BundlesSection {...ctx} />}
-          {ctx && sec === "holders" && <HoldersSection {...ctx} />}
-          {ctx && sec === "calls" && <CallsSection {...ctx} />}
-          {ctx && sec === "trace" && <TraceSection {...ctx} />}
-          {ctx && sec === "sol" && <SolSection {...ctx} />}
-          {ctx && sec === "wallets" && <WalletsSection {...ctx} />}
-          {ctx && sec !== "overview" && <TradeStrip {...ctx} />}
           <TokenPanel />
         </div>
         {r && <HowWeKnow r={r} />}
