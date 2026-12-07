@@ -42,7 +42,7 @@ function SearchButton({ route, className = "" }: { route: string; className?: st
         <span className="hidden sm:inline">{t("Search coin, wallet")}</span>
         <span className="sm:hidden">{t("Search")}</span>
       </span>
-      <kbd className="hidden flex-none sm:block rounded-[5px] border border-b-2 border-line-2 px-1 font-mono text-[10.5px] leading-4 text-dim">{isMac ? "⌘K" : "Ctrl K"}</kbd>
+      <kbd className="hidden flex-none sm:block rounded-[5px] border border-line-2 px-1 font-mono text-[10.5px] leading-4 text-dim">{isMac ? "⌘K" : "Ctrl K"}</kbd>
     </button>
   );
 }
