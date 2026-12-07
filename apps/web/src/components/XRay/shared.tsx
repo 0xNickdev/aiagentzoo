@@ -81,7 +81,10 @@ export const VWORD: Record<string, { w: string; long?: boolean }> = {
   caution: { w: "Caution" },
   pass: { w: "No red flags", long: true },
   unknown: { w: "Not on the stream", long: true },
+  reading: { w: "Reading its launch", long: true },
 };
+/** Clean so far but its launch is still being read back: said as reading, since the launch can turn it red. */
+export const stillReading = (c: { verdict: string; pending?: string[] }) => c.verdict === "pass" && Boolean(c.pending?.includes("launch"));
 
 export const TONE: Record<Verdict, { label: string; color: string }> = {
   avoid: { label: "AVOID", color: "#ff5a4f" },
@@ -89,6 +92,7 @@ export const TONE: Record<Verdict, { label: string; color: string }> = {
   pass: { label: "NO RED FLAGS", color: "#f4f5f4" },
   unknown: { label: "NOT ON THE STREAM", color: "#e6e9e7" },
 };
+export const READING_TONE = { label: "READING ITS LAUNCH", color: "#e6e9e7" };
 
 export function Stat({ k, v, bad }: { k: string; v: string; bad?: boolean }) {
   return (

@@ -9,7 +9,7 @@ import Swap from "../Swap";
 import { factorsOf } from "../Factors";
 import { KIND, kindOf } from "../XRayRadar";
 import type { Early, XRayReport } from "./types";
-import { ageOf, capOf, launchUnread, NORTH, openingMin, splitReasons, TONE, venueLabel, VWORD } from "./shared";
+import { ageOf, capOf, launchUnread, NORTH, openingMin, READING_TONE, splitReasons, stillReading, TONE, venueLabel, VWORD } from "./shared";
 import { usdShort } from "./Market";
 import { TERMINALS, TradeOnEvm } from "./Trade";
 import { drawXRay } from "./shareCard";
@@ -60,8 +60,9 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
   const c = r.check;
   const f = c.facts;
   const rec = r.creatorRecord;
-  const tone = TONE[c.verdict];
-  const vw = VWORD[c.verdict] ?? VWORD.unknown;
+  const reading = stillReading(c);
+  const tone = reading ? READING_TONE : TONE[c.verdict];
+  const vw = (reading ? VWORD.reading : VWORD[c.verdict]) ?? VWORD.unknown;
   const lede =
     rec && rec.dumped >= 2 && !r.outsideStream
       ? t(rec.counted === "history" && rec.historySince ? "The wallet behind this coin launched {n} coins since {s} and dumped {d} of them{m}." : "The wallet behind this coin launched {n} coins in two days and dumped {d} of them{m}.", {
@@ -72,7 +73,9 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
         })
       : r.outsideStream
         ? t("Launched before our stream: what happened at launch is not on record, only who holds it now and the dev's kept record.")
-        : !c.reasons.length
+        : reading
+          ? t("Its launch is still being read back from the chain. The first wallets and bundles can change the verdict within a minute; this page reads it again by itself.")
+          : !c.reasons.length
           ? t("No red flags on the chain so far.")
           : null;
   // What the dev has done on this coin so far, beside their record.

@@ -3,7 +3,7 @@ import { t, tChain } from "../../i18n";
 import { base, FG2, FG4, HAIR, header, loadFonts, small } from "../cardKit";
 import { pctFine } from "../../format";
 import type { XRayReport } from "./types";
-import { TONE, venueLabel, VWORD } from "./shared";
+import { READING_TONE, stillReading, TONE, venueLabel, VWORD } from "./shared";
 import { oddsPct } from "./ui";
 
 /** The x-ray as a 1200x675 picture worth posting: verdict, the first reason, three numbers and the map of the first seconds. */
@@ -17,7 +17,8 @@ export async function drawXRay(canvas: HTMLCanvasElement, r: XRayReport): Promis
   base(ctx, W, H);
   const c = r.check;
   const f = c.facts;
-  const tone = TONE[c.verdict];
+  const reading = stillReading(c);
+  const tone = reading ? READING_TONE : TONE[c.verdict];
   const L = 72;
 
   // The first five seconds on the right: the dev in the middle, the early wallets around it.
@@ -77,7 +78,7 @@ export async function drawXRay(canvas: HTMLCanvasElement, r: XRayReport): Promis
   ctx.fillStyle = FG4;
   ctx.fillText(`${r.mint.slice(0, 6)}…${r.mint.slice(-6)}`, L, 196);
   // The verdict in one word and the odds of a run, as the dashboard reads them; no 0-100 score.
-  const word = t((VWORD[c.verdict] ?? VWORD.unknown!).w);
+  const word = t(((reading ? VWORD.reading : VWORD[c.verdict]) ?? VWORD.unknown!).w);
   const odds = c.odds ? t("{p}% to pass 85 SOL", { p: oddsPct(c.odds.run) }) : null;
   let size = 84;
   ctx.font = `600 ${size}px "Geist", sans-serif`;

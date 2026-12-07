@@ -8,7 +8,7 @@ import { short } from "../../format";
 import { SEARCH_EVENT, STREAM_EVENT, type StreamState } from "../AppShell";
 import WalletProfile from "../WalletProfile";
 import type { XRayReport } from "./types";
-import { mintIn, NORTH, venueLabel } from "./shared";
+import { mintIn, NORTH, stillReading, venueLabel } from "./shared";
 import { TickerList, useTickerSearch } from "./TickerSearch";
 import { Start } from "./Start";
 import { useMarket } from "./Market";
@@ -90,6 +90,21 @@ export default function XRay() {
       clearInterval(id);
     };
   }, [liveMint]);
+  // Clean so far while its launch is still read back from the chain: the whole x-ray is read again every 20 s (four
+  // times at most), since the launch block can turn the verdict, and the plain check above keeps only the facts.
+  const readingMint = report && stillReading(report.check) ? report.mint : null;
+  const [reread, setReread] = useState<{ mint: string; n: number }>({ mint: "", n: 0 });
+  useEffect(() => {
+    if (!readingMint) return;
+    const n = reread.mint === readingMint ? reread.n : 0;
+    if (n >= 4) return;
+    const id = window.setTimeout(() => {
+      setReread({ mint: readingMint, n: n + 1 });
+      void run(readingMint, true);
+    }, 20_000);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readingMint, reread]);
   // ⌘K / Ctrl+K puts the cursor in the search.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {

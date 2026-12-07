@@ -59,6 +59,8 @@ export interface Check {
   odds?: Odds | null;
   reasons: string[];
   notes: string[];
+  /** Reads still running that can change the verdict: "launch" while an adopted coin's launch is read back. */
+  pending?: Array<"launch">;
   /** Wallets that signed a transaction together with the dev, and what they launched and dumped in two days. */
   operator?: { wallets: number; launches: number; settled: number; dumped: number } | null;
   /** The operator graph: launch wallets tied to the dev on chain across launches (funder, transfers, snipers, private tool); accounts are evidence only. */

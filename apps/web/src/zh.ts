@@ -1632,6 +1632,8 @@ export const ZH: Record<string, string> = {
   "All wallets": "全部钱包",
   "{n} in the first 5 s": "前 5 秒内 {n} 个",
   "No red flags on the chain so far.": "目前链上没有风险信号。",
+  "Reading its launch": "正在读取发币记录",
+  "Its launch is still being read back from the chain. The first wallets and bundles can change the verdict within a minute; this page reads it again by itself.": "仍在从链上回读它的发币记录。首批钱包和捆绑可能在一分钟内改变结论；本页会自动重新读取。",
   "+ {n} more reasons": "+ 另外 {n} 条原因",
   "4+ wallets buying in one block, any time": "任何时候同一区块 4 个以上钱包买入",
   "A crowd of buyers that is really a few hands buying in packs looks like demand and is not. Churn is wallets selling back what they just bought: volume, not holders.": "看似一大群买家，其实是少数人成批买入，看起来像需求，其实不是。换手是钱包刚买就卖回：是成交量，不是持有人。",
