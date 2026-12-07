@@ -111,6 +111,8 @@ export interface Check {
     churnPct: number | null;
     /** Set when the volume is not holders: churn from 30% (a floor) or three bump-bot trades; the check's own cautions. */
     artificialVolume?: { pct: number | null; bumps: number } | null;
+    /** An older coin's last day of trading once x-rayed: wallets that buy and sell back, and their share of the SOL traded. */
+    recentVolume?: { from: number; to: number; trades: number; wallets: number; sol: number; roundTripWallets: number; roundTripShare: number; top5Share: number; farm: boolean } | null;
     bumps: number | null;
     creatorCrew: number | null;
     ringWallets: number | null;

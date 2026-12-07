@@ -123,6 +123,8 @@ const TIE_ZH: Record<string, string> = { "the same dev wallet": "同一个开发
  * after graduation", the judges' rule flags. Known patterns are translated; anything else passes through.
  */
 const CHAIN: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
+  [/^volume farm: over the last (\d+) h, (\d+) wallets that buy and sell back about as much did (\d+)% of the ([\d.]+) SOL traded$/, (m) => `刷量：过去 ${m[1]} 小时，${m[2]} 个来回买卖量相近的钱包贡献了 ${m[4]} SOL 成交额中的 ${m[3]}%`],
+  [/^its launch is being read back from the chain: the verdict can change within a minute, when its first wallets and bundles are in$/, () => "正在从链上回读发币记录：首批钱包和捆绑读入后，结论可能在一分钟内改变"],
   [/^launch bundles still hold (\d+)%$/, (m) => `开盘捆绑仍持有 ${m[1]}%`],
   [/^bump bot activity: (\d+) tiny buy-sell pairs from (\d+) wallets?$/, (m) => `刷量机器人：${m[2]} 个钱包做了 ${m[1]} 对小额买卖`],
   [/^freeze authority not revoked: one wallet can freeze holders$/, () => "冻结权限未放弃：一个钱包可以冻结持有人"],

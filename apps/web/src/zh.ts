@@ -118,6 +118,7 @@ export const ZH: Record<string, string> = {
   "signals a day old or more. {x2} reached 2x their cap at the signal, {x5} reached 5x, {g} graduated. Median peak {m}.": "个满一天的信号。{x2} 个涨到信号时市值的 2 倍，{x5} 个到 5 倍，{g} 个毕业。最高点中位数 {m}。",
   "strong": "强",
   "rule only": "仅规则",
+  "Volume farm {p}%": "刷量 {p}%",
   "On 30 Nov - 6 Dec, bought 45 s after the payment, paid coins lost 2% a trade after costs against 9% for unpaid coins of the same age and cap: a little better than their neighbours, still a loss.": "11 月 30 日至 12 月 6 日，付费后 45 秒买入，付费币扣除成本后每笔亏 2%，同龄同市值的未付费币亏 9%：比同类略好，仍是亏损。",
   "Rule only: the minute-five model passed it over, the minute-20 rule and the hard stops alone let it through.": "仅规则：第五分钟模型没有选它，仅凭第二十分钟规则和硬性止损通过。",
   "not picked by the model at minute five: on the minute-20 rule alone": "第五分钟模型未选中：仅凭第二十分钟规则",

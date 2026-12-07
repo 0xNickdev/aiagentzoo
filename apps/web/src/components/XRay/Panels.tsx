@@ -99,6 +99,8 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
   if ((f?.serialSnipers ?? 0) >= 5) badges.push({ k: `${t("Serial snipers")} ${f!.serialSnipers}`, tone: f!.serialSnipers! >= 15 ? "d" : "w" });
   if (f?.mayhem) badges.push({ k: t("Mayhem mode"), tone: "w" });
   if (f?.graduated) badges.push({ k: t("graduated"), tone: "" });
+  // A volume farm over the last day of an older coin: said first, a label only (the verdict does not move on it).
+  if (f?.recentVolume?.farm) badges.unshift({ k: t("Volume farm {p}%", { p: Math.round(f.recentVolume.roundTripShare * 100) }), tone: "w" });
   const shown = badges.slice(0, f?.artificialVolume ? 3 : 4);
   const readings = c.reasons.length + notes.length;
   const fit = c.odds?.fit ? new Date(c.odds.fit).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : null;
