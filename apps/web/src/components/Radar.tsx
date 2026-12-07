@@ -24,7 +24,7 @@ interface Signal {
   at: number;
   createdAt: number;
   capAtSignal: number;
-  tier: "strong" | "watch";
+  tier: "strong" | "watch" | "rule";
   models: Array<"RB" | "G">;
   reasons: string[];
   capNow: number | null;
@@ -284,7 +284,7 @@ export function RadarLive() {
             <span className="text-[12px] text-dim">{t("last confirmed")}</span>
             <span className="text-[22px] font-medium leading-none tracking-[-0.035em] text-white sm:text-[28px] tabular-nums">{lastAt ? t("{a} ago", { a: agoLong(lastAt) }) : "-"}</span>
           </div>
-          <p className="col-span-3 text-[12.5px] leading-[1.55] text-dim">{t("Confirmed at minute 20: up 20% since minute five, dev kept half.")}</p>
+          <p className="col-span-3 text-[12.5px] leading-[1.55] text-dim">{t("Confirmed at minute 20: up 20% since minute five, dev kept half.")} {t("Rule only: the minute-five model passed it over, the minute-20 rule and the hard stops alone let it through.")}</p>
         </div>
       </section>
 
@@ -403,7 +403,7 @@ export function RadarLive() {
                       </a>
                     </td>
                     <td className="px-3.5 py-2 text-dim">{t("{a} ago", { a: ago(when(s)) })}</td>
-                    <td className="px-3.5 py-2 text-dim">{stageNote(s) ?? t(s.tier)}</td>
+                    <td className="px-3.5 py-2 text-dim">{stageNote(s) ?? t(tierWord(s.tier))}</td>
                     <td className="px-3.5 py-2 text-right text-fg-2">{sol(s.capAtSignal)}</td>
                     <td className="px-3.5 py-2 text-right text-fg-2">{s.outcome ? `${sol(s.outcome.peakCap)} · ${times(s.outcome.peakX)}` : "-"}</td>
                     <td className="px-3.5 py-2 text-right text-fg-2">{s.capNow == null ? "-" : `${sol(s.capNow)} · ${times(s.xNow)}${s.drained ? ` · ${t("pool drained")}` : ""}`}</td>
@@ -465,8 +465,10 @@ function Counter({ k, v }: { k: string; v: number | null }) {
 
 /** A candidate says it is early or failed the minute-20 check; a confirmed signal shows only its tier. */
 const stageNote = (s: Signal) => (s.stage === "rejected" ? t("rejected at minute 20") : s.stage === "candidate" ? t("early, not confirmed") : null);
+/** "rule only": the model did not pick it at minute five, the minute-20 rule and the hard stops did. */
+const tierWord = (tier: Signal["tier"]) => (tier === "rule" ? "rule only" : tier);
 const Tier = ({ s }: { s: Signal }) => (
-  <span className={`inline-block rounded-[4px] border px-[5px] text-[10.5px] leading-4 ${s.tier === "strong" ? "border-white text-white" : "border-line-2 text-dim"}`}>{t(s.tier)}</span>
+  <span className={`inline-block rounded-[4px] border px-[5px] text-[10.5px] leading-4 ${s.tier === "strong" ? "border-white text-white" : "border-line-2 text-dim"}`}>{t(tierWord(s.tier))}</span>
 );
 /** "up 1.6x since minute 5" under a confirmed signal's cap, or why a candidate is not confirmed. */
 const Since = ({ s }: { s: Signal }) => {

@@ -4,7 +4,7 @@ export interface Blip {
   mint: string;
   symbol: string;
   at: number;
-  tier: "strong" | "watch";
+  tier: "strong" | "watch" | "rule";
 }
 
 /** 4x4 Bayer matrix, thresholds 0..15. */

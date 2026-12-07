@@ -13,7 +13,7 @@ export interface RecordRow {
   peakCap: number;
   multiple: number;
   graduated: boolean;
-  tier: "strong" | "watch";
+  tier: "strong" | "watch" | "rule";
   live: boolean;
   capAt5?: number;
 }
