@@ -122,14 +122,20 @@ export default function Humans() {
                       {x.graduated && <span className="text-[11.5px] text-lit">{t("graduated")}</span>}
                     </div>
                     <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12px]">
-                      <Fact k={t("liquidity")} v={x.market?.liq === null || x.market?.liq === undefined ? (x.graduated ? "-" : t("on curve")) : usd(x.market.liq)} />
                       <Fact k="24h" v={x.market?.change24h === null || x.market?.change24h === undefined ? "-" : `${Math.round(x.market.change24h)}%`} />
                       <Fact k={t("buys/sells")} v={x.market ? `${x.market.buys24h}/${x.market.sells24h}` : "-"} />
-                      <Fact k={t("socials")} v={x.hasSocials === null || x.hasSocials === undefined ? "?" : t(x.hasSocials ? "yes" : "none")} />
                       {x.chain && <Fact k={t("dev sold")} v={pct(x.chain.creatorSold)} />}
                       {x.chain && <Fact k={t("top 5 buyers")} v={pct(x.chain.top5Share)} />}
+                      {x.market?.liq != null && <Fact k={t("liquidity")} v={usd(x.market.liq)} />}
+                      {x.hasSocials != null && <Fact k={t("socials")} v={t(x.hasSocials ? "yes" : "none")} />}
                     </dl>
-                    {!!x.flags?.length && <p className="mt-2 text-[12px] text-danger">{x.flags.slice(0, 2).map(tChain).join(" · ")}</p>}
+                    {/* The worst reading in red, one more in plain text: not every line shouts. */}
+                    {!!x.flags?.length && (
+                      <p className="mt-2 text-[12px] leading-[1.45]">
+                        <span className="text-danger">{tChain(x.flags[0]!)}</span>
+                        {x.flags[1] ? <span className="text-dim"> · {tChain(x.flags[1])}</span> : null}
+                      </p>
+                    )}
                     <div className="mt-auto grid grid-cols-3 gap-1.5 pt-3.5">
                       {CHOICES.map(([v, label, on]) => (
                         <button

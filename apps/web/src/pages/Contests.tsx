@@ -77,7 +77,7 @@ export default function Contests() {
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h1 className="text-[32px] font-semibold leading-none tracking-[-0.045em] text-white">{t("Contests")}</h1>
-          <p className="mt-2 max-w-[70ch] text-[13.5px] text-fg-2">{t("Call fresh coins before the market does. Every call is graded the next day on one scale, where calling everything a rug scores 50%.")}</p>
+          <p className="mt-2 max-w-[70ch] text-[13.5px] text-fg-2">{t("Call fresh coins, graded the next day. Calling everything a rug scores 50%.")}</p>
         </div>
         <nav aria-label={t("On this page")} className="flex flex-wrap gap-1">
           {JUMPS.map(([href, label]) => (

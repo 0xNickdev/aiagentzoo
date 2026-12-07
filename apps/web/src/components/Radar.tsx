@@ -263,7 +263,7 @@ export function RadarLive() {
   return (
     <Page
       title={t("Runner radar")}
-      lead={t("Coins the model sees real demand on, five minutes in. A signal is not a call to buy: it is a watchlist of launches where buyers just showed up.")}
+      lead={t("Real demand at minute five, confirmed at minute twenty. A watchlist, not a call to buy.")}
       side={
         <span className="flex items-center gap-2 text-[12px] text-dim">
           <span className={`h-1.5 w-1.5 rounded-full ${holder ? "animate-pulse bg-white" : "bg-dim"}`} />
@@ -273,8 +273,8 @@ export function RadarLive() {
     >
       <p className="sr-only" aria-live="polite">{said}</p>
 
-      <section className="mb-3 grid items-center gap-5 rounded-[12px] border border-line bg-night-surface p-4 sm:grid-cols-[minmax(0,320px)_1fr]">
-        <div className="mx-auto w-full max-w-[320px]">
+      <section className="mb-3 grid items-center gap-5 rounded-[12px] border border-line bg-night-surface p-3.5 sm:grid-cols-[minmax(0,150px)_1fr]">
+        <div className="mx-auto w-full max-w-[150px]">
           <RadarDisc blips={recent.map((s) => ({ ...s, at: when(s) }))} active={active} onActive={setActive} />
         </div>
         <div className="grid min-w-0 grid-cols-3 gap-3">

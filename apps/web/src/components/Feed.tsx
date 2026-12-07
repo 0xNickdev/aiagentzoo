@@ -267,12 +267,12 @@ export default function Feed() {
   return (
     <Page
       title={t("Every new coin. Minus the known scams.")}
-      lead={t("New, almost graduated and migrated. Every coin is checked as it trades: the dev's record, the first-second wallets, bundles, who already sold. Anything the check calls avoid never makes it here.")}
+      lead={t("New, soon and migrated coins, each checked as it trades.")}
       side={
         <>
           <span className="flex items-center gap-2 text-[12px] text-dim">
             <span className={`h-1.5 w-1.5 rounded-full ${data?.stream.live ? "animate-pulse bg-lit" : "bg-warn"}`} />
-            {t("Live feed · fresh Solana launches · avoid is never shown")}
+            {t("Live · avoid is never shown")}
           </span>
           <div className="flex rounded-[7px] border border-line p-0.5 text-[12px]">
             <button type="button" onClick={() => (setStrict(false), keep("zoo-feed-strict", "0"))} className={seg(!strict)}>

@@ -398,6 +398,10 @@
   .x-navl { flex-direction: row; }
   .x-navl a.on::before { display: none; }
   .x-main { margin-left: 0; min-height: 0; }
+  /* The row scrolls sideways: its right edge fades so the cut reads as "more", and the padding lets the last tab clear the fade. */
+  .x-side { scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); padding-right: 48px; }
+  .x-side::-webkit-scrollbar, .x-tst::-webkit-scrollbar { display: none; }
+  .x-tst { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); padding-right: 32px; }
   .x-bar { padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); }
   /* on a phone the search takes the whole bar: the spacer would hand half of it to nothing and cut the address short */
   .x-barsp { display: none; }

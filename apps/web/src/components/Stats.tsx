@@ -94,7 +94,7 @@ export default function Stats() {
   return (
     <Page
       title={t("Stats")}
-      lead={t("How much the X-Ray is used, what the chain stream sees and how our verdicts held up, read from the same public endpoints anyone can open.")}
+      lead={t("Usage, the chain stream and how our verdicts held up, from public endpoints.")}
       side={<span className="flex items-center gap-2 text-[12px] text-dim"><span className="h-1.5 w-1.5 rounded-full bg-lit" />{t("live · refreshed every minute")}</span>}
     >
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">

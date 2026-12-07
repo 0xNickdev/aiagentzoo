@@ -585,7 +585,18 @@ export function Terminal({ r, market, span = "x-s8" }: { r: XRayReport; market: 
   const venue = r.pool ? "PumpSwap" : venueLabel(f);
   // The live trade's cap first (our stream, a second behind the chain), else DexScreener's, else the last candle.
   const cap = liveCap ?? market?.mcapUsd ?? last?.close ?? null;
-  const moves: Array<[string, number | null | undefined]> = [["5m", market?.m5], ["1h", market?.h1], ["24h", market?.h24]];
+  // DexScreener leaves a window out when nothing traded in it on its side: the move is then read off our own candles,
+  // from the last close at or before the window's start to the cap now. No candle that old: unknown.
+  const moveOver = (sec: number): number | null => {
+    const cur = liveCap ?? data?.candles[data.candles.length - 1]?.close;
+    if (cur == null) return null;
+    const start = Date.now() / 1000 - sec;
+    let ref: Candle | undefined;
+    // Minute candles, whatever interval the chart shows: a coarse candle would hold the window's start inside it.
+    for (const c of data?.candles ?? []) if ((c.time as number) <= start) ref = c;
+    return ref && ref.close > 0 ? cur / ref.close - 1 : null;
+  };
+  const moves: Array<[string, number | null | undefined]> = [["5m", market?.m5 ?? moveOver(300)], ["1h", market?.h1 ?? moveOver(3600)], ["24h", market?.h24]];
   const reserve = f?.graduated ? (f.poolSol != null ? `${f.poolSol < 1 ? f.poolSol.toFixed(2) : Math.round(f.poolSol)} ${unitOf(r.mint)}` : null) : f?.curveSol != null ? `${Math.round(f.curveSol)} ${unitOf(r.mint)}` : null;
   return (
     <section className={`x-pn x-term ${span}`} aria-label={t("Chart")}>

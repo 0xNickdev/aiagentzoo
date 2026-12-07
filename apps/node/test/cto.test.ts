@@ -42,7 +42,9 @@ test("the takeover list: the first read only fills it, new Solana ones after tha
   // A restart reads the file and does not tell again.
   const again = new CtoWatch(file, dev, f);
   assert.equal(again.load(), 2);
-  again.onNew = () => told.push("again");
+  const retold: string[] = [];
+  again.onNew = (e) => void retold.push(e.mint);
   assert.equal(await again.poll(), 0);
+  assert.equal(retold.length, 0);
   assert.equal(again.list()[0]!.mint, "NEW");
 });

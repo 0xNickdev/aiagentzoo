@@ -1,3 +1,4 @@
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { lineage } from "../chain/lineage.ts";
 import { socials } from "../chain/socials.ts";
@@ -26,6 +27,9 @@ function sendGt(res: ServerResponse, status: number, body: string): true {
   res.end(body);
   return true;
 }
+
+/** The Lab field, built and compressed at most once every ten minutes. */
+let fieldCache: { at: number; raw: Buffer; br: Buffer; gz: Buffer } | null = null;
 
 /** The tapes' status, tool prints and one token as the stream saw it. */
 export async function chainReadRoutes(ctx: RouteContext, req: IncomingMessage, res: ServerResponse, url: URL, path: string): Promise<boolean> {
@@ -242,8 +246,17 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
   if (req.method === "GET" && path === "/v1/lab/field") {
     const lab = labOf();
     if (!lab) return json(res, 404, { error: "the lab runs on north" });
-    res.setHeader("cache-control", "public, max-age=600");
-    return json(res, 200, field(lab));
+    // 78k+ launches and growing: built once per ten minutes, compressed once, sent compressed when the client takes it.
+    const now = Date.now();
+    if (!fieldCache || now - fieldCache.at > 10 * 60_000) {
+      const raw = Buffer.from(JSON.stringify(field(lab)));
+      fieldCache = { at: now, raw, br: brotliCompressSync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } }), gz: gzipSync(raw, { level: 6 }) };
+    }
+    const enc = String(req.headers["accept-encoding"] ?? "");
+    const [body, encoding] = /\bbr\b/.test(enc) ? [fieldCache.br, "br"] : /\bgzip\b/.test(enc) ? [fieldCache.gz, "gzip"] : [fieldCache.raw, null];
+    res.writeHead(200, { "content-type": "application/json", "cache-control": "public, max-age=600", vary: "accept-encoding", ...(encoding ? { "content-encoding": encoding } : {}) });
+    res.end(body);
+    return true;
   }
   if (req.method === "GET" && path === "/v1/lab/backtest") {
     const lab = labOf();
