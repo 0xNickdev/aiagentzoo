@@ -337,6 +337,12 @@ interface Tracked {
    */
   tape?: LiveTrade[];
   /**
+   * The last day's trades of an older coin someone x-rayed, [ts, sol, wallet, 1 buy / 0 sell], oldest first, from
+   * `recentFrom` on (or its adoption, so its read-back lands here too): the volume-farm read. Not saved.
+   */
+  recent?: Array<[number, number, string, 0 | 1]>;
+  recentFrom?: number;
+  /**
    * Bundlers: wallets that bought it in a block where four or more wallets bought at once, at any point of its life,
    * on the curve or in the pool. What each bought and sold since, the SOL they put in, and the most they held together.
    */
@@ -445,6 +451,26 @@ const MAX_TRACKED = 250_000;
 /** A coin's last trades kept for the x-ray's trades tab, and how long a quiet coin keeps them. */
 export const TRADES_KEEP = 40;
 export const TRADES_IDLE_MS = 30 * 60_000;
+/** The volume-farm window: a day of trades, at most `FARM_KEEP`, on at most `FARM_COINS` coins at once. */
+export const FARM_MS = 24 * 3_600_000;
+export const FARM_KEEP = 3_000;
+export const FARM_COINS = 1_500;
+/** A volume farm: wallets that bought and sold back about as much (within 2x), four trades or more, did half the SOL traded. */
+export const FARM = { minTrades: 60, minSol: 5, roundTripShare: 0.5, walletTrades: 4 } as const;
+export interface RecentVolume {
+  /** First and last trade of the window read, ms. */
+  from: number;
+  to: number;
+  trades: number;
+  wallets: number;
+  sol: number;
+  /** Wallets that bought and sold back about as much, and their share of the SOL traded. */
+  roundTripWallets: number;
+  roundTripShare: number;
+  /** The five busiest wallets' share of the SOL traded. */
+  top5Share: number;
+  farm: boolean;
+}
 type LiveTrade = [ts: number, sol: number, cap: number, wallet: string, buy: 0 | 1];
 /** A trade as the x-ray shows it: who, which way, how much, at what cap, and what the tape knows of the wallet. */
 export interface TradeView {
@@ -569,6 +595,17 @@ export class PumpTape {
 
   /** Keeps a trade on the coin's tape; a read-back can land older trades late, so the tape is kept in time order. */
   private noteTrade(t: Tracked, tr: LiveTrade): void {
+    if (t.recentFrom !== undefined) {
+      const r = (t.recent ??= []);
+      const prev = r[r.length - 1];
+      r.push([tr[0], tr[1], tr[3], tr[4]]);
+      if (prev && prev[0] > tr[0]) r.sort((a, b) => a[0] - b[0]);
+      const end = r[r.length - 1]![0];
+      let cut = 0;
+      while (cut < r.length && end - r[cut]![0] > FARM_MS) cut++;
+      if (r.length - cut > FARM_KEEP) cut = r.length - FARM_KEEP;
+      if (cut) r.splice(0, cut);
+    }
     const tape = (t.tape ??= []);
     const last = tape[tape.length - 1];
     tape.push(tr);
@@ -596,6 +633,66 @@ export class PumpTape {
     if (t.crew?.members.serial.has(wallet)) tags.push("serial");
     if (t.crew?.members.ring.has(wallet)) tags.push("ring");
     return { ts, buy: buy === 1, sol, cap, wallet, tags };
+  }
+
+  /** Coins keeping a day of trades for the volume-farm read, oldest watch first. */
+  private readonly recentWatched = new Set<string>();
+
+  /** Starts keeping a day of this coin's trades (seeded with the trades tab's last ones); the oldest watch makes room. */
+  watchRecent(mint: string, now = Date.now()): void {
+    const t = this.tokens.get(mint);
+    if (!t || t.recentFrom !== undefined) return;
+    t.recentFrom = now;
+    t.recent = (t.tape ?? []).map((x) => [x[0], x[1], x[3], x[4]] as [number, number, string, 0 | 1]);
+    this.recentWatched.add(mint);
+    this.trimRecent();
+  }
+
+  private trimRecent(): void {
+    while (this.recentWatched.size > FARM_COINS) {
+      const old = this.recentWatched.values().next().value as string;
+      this.recentWatched.delete(old);
+      const o = this.tokens.get(old);
+      if (o) o.recent = o.recentFrom = undefined;
+    }
+  }
+
+  /**
+   * The last day's trading of a watched coin: how much of it is wallets that buy and sell back about as much, and how
+   * much the five busiest did. Null under 60 trades or 5 SOL: too little to say.
+   */
+  recentVolumeOf(mint: string, now = Date.now()): RecentVolume | null {
+    const r = this.tokens.get(mint)?.recent;
+    if (!r?.length) return null;
+    const by = new Map<string, { buy: number; sell: number; n: number }>();
+    let sol = 0;
+    let trades = 0;
+    let from = Infinity;
+    let to = 0;
+    for (const [ts, x, w, buy] of r) {
+      if (now - ts > FARM_MS) continue;
+      const e = by.get(w) ?? { buy: 0, sell: 0, n: 0 };
+      if (buy) e.buy += x;
+      else e.sell += x;
+      e.n++;
+      by.set(w, e);
+      sol += x;
+      trades++;
+      from = Math.min(from, ts);
+      to = Math.max(to, ts);
+    }
+    if (trades < FARM.minTrades || sol < FARM.minSol) return null;
+    let rt = 0;
+    let rtSol = 0;
+    for (const e of by.values()) {
+      if (e.n < FARM.walletTrades || !e.buy || !e.sell || Math.min(e.buy, e.sell) * 2 < Math.max(e.buy, e.sell)) continue;
+      rt++;
+      rtSol += e.buy + e.sell;
+    }
+    const top5 = [...by.values()].map((e) => e.buy + e.sell).sort((a, b) => b - a).slice(0, 5).reduce((a, b) => a + b, 0);
+    const r3 = (n: number) => Math.round(n * 1000) / 1000;
+    const roundTripShare = r3(rtSol / sol);
+    return { from, to, trades, wallets: by.size, sol: Math.round(sol * 10) / 10, roundTripWallets: rt, roundTripShare, top5Share: r3(top5 / sol), farm: roundTripShare >= FARM.roundTripShare };
   }
 
   /** A coin's last trades, newest first, with what the tape knows of each wallet; null when the tape does not hold the coin. */
@@ -662,6 +759,9 @@ export class PumpTape {
       ...((a.kind ?? "raydium") === "raydium" ? (a.poolVenue ? { gradPool: a.pool, gradVenue: a.poolVenue } : { rayPool: a.pool }) : {}),
       adopted: true,
       adoptedAt: now,
+      // Adopted coins are older ones: the day of trades read back lands in the volume-farm window too.
+      recentFrom: now,
+      recent: [],
       ...(a.mintCreatedAt && a.mintCreatedAt < a.createdAt - 60_000 ? { mintCreatedAt: a.mintCreatedAt } : {}),
       name: a.name ?? "",
       symbol: a.symbol ?? "",
@@ -694,6 +794,8 @@ export class PumpTape {
       ammSolIn: 0,
       ammSolOut: 0,
     });
+    this.recentWatched.add(a.mint);
+    this.trimRecent();
     if (a.creator) {
       const mine = this.byCreator.get(a.creator) ?? [];
       mine.push(a.mint);
@@ -1607,7 +1709,7 @@ export class PumpTape {
     const list = [...this.tokens.values()];
     yield '{"v":1,"tokens":[';
     for (let i = 0; i < list.length; i += size) {
-      const part = list.slice(i, i + size).map((t) => ({ ...t, last: undefined, crew: undefined, tape: undefined, buyers: [...t.buyers].map(([w, b]) => [w, slim(b)]), moreBuyers: t.moreBuyers ? [...t.moreBuyers] : undefined, launchBuys: [...t.launchBuys], bundlers: t.bundlers ? [...t.bundlers] : undefined, bpend: undefined, bslot: undefined, bars: t.bars?.map((v, j) => (j % 6 === 0 ? v : Number(v.toPrecision(5)))) }));
+      const part = list.slice(i, i + size).map((t) => ({ ...t, last: undefined, crew: undefined, tape: undefined, recent: undefined, recentFrom: undefined, buyers: [...t.buyers].map(([w, b]) => [w, slim(b)]), moreBuyers: t.moreBuyers ? [...t.moreBuyers] : undefined, launchBuys: [...t.launchBuys], bundlers: t.bundlers ? [...t.bundlers] : undefined, bpend: undefined, bslot: undefined, bars: t.bars?.map((v, j) => (j % 6 === 0 ? v : Number(v.toPrecision(5)))) }));
       // The array's own brackets come off: the pieces are joined into one array in the file.
       yield (i ? "," : "") + JSON.stringify(part).slice(1, -1);
     }

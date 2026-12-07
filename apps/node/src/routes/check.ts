@@ -193,6 +193,17 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
       }
     }
     mark("odds", tOdds);
+    // An older coin x-rayed: its last day of trades is kept from now on (from its adoption for one read from the chain),
+    // and once there is enough, a volume farm is said: a label, never the verdict.
+    if (found && deep && check.facts && check.facts.ageMin >= 360) {
+      tape.watchRecent(mint);
+      const v = tape.recentVolumeOf(mint);
+      check.facts.recentVolume = v;
+      if (v?.farm) {
+        const h = Math.max(1, Math.round((v.to - v.from) / 3_600_000));
+        check.notes.unshift(`volume farm: over the last ${h} h, ${v.roundTripWallets} wallets that buy and sell back about as much did ${Math.round(v.roundTripShare * 100)}% of the ${v.sol} SOL traded`);
+      }
+    }
     if (birth?.mintCreatedAt) check.notes.unshift(`coin created ${dayOf(birth.mintCreatedAt)}, pool opened ${dayOf(birth.poolOpenedAt)}`);
     if (birth?.adopted && birth.adoptedAt) {
       const l = check.facts?.launch;

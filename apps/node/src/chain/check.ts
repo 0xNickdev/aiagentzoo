@@ -9,7 +9,7 @@ import { handNote, handWarning, type HandReport } from "./hand.ts";
 import type { LineageView } from "./lineage.ts";
 import { deployerOf } from "./exchanges.ts";
 import type { AccountRecord } from "./socials.ts";
-import type { ChainFacts, CreatorRecord } from "./pump.ts";
+import type { ChainFacts, CreatorRecord, RecentVolume } from "./pump.ts";
 
 /**
  * A pre-trade check for agents: one fast, model-free verdict on a pump.fun token from what the tape saw on chain.
@@ -120,6 +120,11 @@ export interface TokenCheck {
   operatorGraph?: { id: string; creators: number; launches: number; dumped: number; accounts: string[]; ties: OperatorSummary["ties"] } | null;
   tool?: { key: string; launches: number; wallets: number; settled: number; dumped: number; common: boolean; shape?: { key: string; launches: number; wallets: number; settled: number; dumped: number; common: boolean } } | null;
   facts: {
+    /**
+     * An older coin's last day of trading, read once it is x-rayed (pump.ts recentVolumeOf): how much of it is wallets
+     * that buy and sell back about as much. A label only: it never changes the verdict.
+     */
+    recentVolume?: RecentVolume | null;
     ageMin: number;
     buyers: number;
     /** Curve and pool together; `buyers` is the curve's only. */
