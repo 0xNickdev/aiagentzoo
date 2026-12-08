@@ -198,7 +198,7 @@ function ProCard() {
 
 const TOKEN_NOW = [
   { en: "Creator fees go to buybacks", zh: "创作者费用用于回购" },
-  { en: "Holders of 500k play the weekly contest", zh: "持有 50 万枚可参加每周竞赛" },
+  { en: "Holders of 1M, held all week, play the weekly contest", zh: "持有 100 万枚并整周持有，可参加每周竞赛" },
   { en: "Holders of 500k get bot alerts 10 minutes early", zh: "持有 50 万枚可提前 10 分钟收到机器人提醒" },
 ];
 const TOKEN_PRO = [
