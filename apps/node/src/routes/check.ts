@@ -170,7 +170,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
       funding = lineage.view(found.creator);
       if (!funding) lineage.enqueue(found.creator, true);
     }
-    if (past) funding = (fundersEnabled() ? lineage.view(past.creator) : null) ?? (past.funder ? { creator: past.creator, funder: past.funder, funderIsHot: exchangeOf(past.funder) != null || launcherOf(past.funder) != null, funderLabel: exchangeOf(past.funder), funderService: launcherOf(past.funder), siblings: [], siblingLaunches48h: 0, siblingDumped48h: 0, tracedAt: past.recordedAt } : null);
+    if (past) funding = (fundersEnabled() ? lineage.view(past.creator) : null) ?? (past.funder ? { creator: past.creator, funder: past.funder, funderIsHot: exchangeOf(past.funder) != null || launcherOf(past.funder) != null, funderLabel: exchangeOf(past.funder), funderService: launcherOf(past.funder), siblings: [], siblingsTraced: false, siblingLaunches48h: 0, siblingDumped48h: 0, tracedAt: past.recordedAt } : null);
     // Holders that could not be ranked (USDC has too many accounts) still leave the mint's rights to read.
     const rights = deep && (found || past) && !holders ? await within(timed("rights", mintRights(mint)), 800) : null;
     mark("lineage-view", tSync);

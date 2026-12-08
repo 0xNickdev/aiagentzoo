@@ -130,6 +130,8 @@ export interface Funding {
   /** The launchpad the funder is the launcher of, e.g. "ClawPump": it pays for every creator it launches. */
   funderService?: string | null;
   siblings: Array<{ wallet: string; launches48h: number; dumped: number }>;
+  /** False when the funder came from the long memory and who else it paid was never looked at. */
+  siblingsTraced?: boolean;
   siblingLaunches48h: number;
   siblingDumped48h: number;
 }

@@ -11,6 +11,8 @@ import { type PumpTape, tape } from "./pump.ts";
 
 export interface LineageView {
   creator: string;
+  /** False when only the funder is known (from the long memory) and who else it paid was never looked at. */
+  siblingsTraced?: boolean;
   /** The wallet that sent the creator its SOL; null when none was found in its recent history. */
   funder: string | null;
   /** The funder moves a thousand transactions a day or more: an exchange or a router, so no ring is read from it. */

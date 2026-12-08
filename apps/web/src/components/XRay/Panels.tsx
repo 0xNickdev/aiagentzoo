@@ -1013,7 +1013,6 @@ export function FirstPanel({ r, go, full, selected, onSelect }: Ctx & { full?: b
 /** The trace's finding, a line or two: the first thing the panel says, open to everyone; the map and the names are the deep check. */
 export function TraceLines({ r }: { r: XRayReport }) {
   const lines = traceLines(r);
-  if (!lines.length) return <p className="x-note">{t("Not traced yet. It is queued: open this again in a minute.")}</p>;
   return (
     <ul className="x-tlines">
       {lines.map((l) => (
@@ -1036,6 +1035,9 @@ export function TracePanel({ r, access, go, unlock, span = "x-s4" }: Ctx & { spa
             <div>
               <span>{t("Wallets, the other creators and where the SOL went, on one map.")}</span>
             </div>
+            <button type="button" className="x-mbtn" onClick={() => go("sol")}>
+              {t("Where the SOL went")}
+            </button>
             <button type="button" className="x-mbtn" onClick={() => go("trace")}>
               {t("Open the map")}
             </button>

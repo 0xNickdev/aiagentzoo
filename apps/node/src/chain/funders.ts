@@ -1,3 +1,4 @@
+import { exchangeOf, launcherOf } from "./exchanges.ts";
 /**
  * Who paid for a launch bundle. Wallets that bought in the launch block look like strangers; if several of them got
  * their SOL from the same wallet shortly before, they are one person. For each bundle wallet we read its earliest
@@ -273,7 +274,8 @@ export async function traceFunders(mint: string, wallets: string[], fetchFn: typ
     const f = funders[i];
     if (f) byFunder.set(f, [...(byFunder.get(f) ?? []), w]);
   });
-  const groups = [...byFunder.entries()].filter(([, ws]) => ws.length >= 2).map(([funder, ws]) => ({ funder, wallets: ws })).sort((a, b) => b.wallets.length - a.wallets.length);
+  // An exchange or a launcher pays everyone: wallets it funded are not a group.
+  const groups = [...byFunder.entries()].filter(([f, ws]) => ws.length >= 2 && exchangeOf(f) == null && launcherOf(f) == null).map(([funder, ws]) => ({ funder, wallets: ws })).sort((a, b) => b.wallets.length - a.wallets.length);
   const report: FundingReport = { checked: sample.length, groups, linked: groups.reduce((n, g) => n + g.wallets.length, 0) };
   cache.set(mint, { at: now, report });
   if (cache.size > 2_000) for (const [k, v] of cache) if (now - v.at > CACHE_MS) cache.delete(k);

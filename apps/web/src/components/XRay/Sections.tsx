@@ -471,8 +471,6 @@ export function TraceSection(x: Ctx) {
     <>
       <Pn span="x-s5" title={t("Who paid for the creator")} meta={evm(r) ? where(r) : t("traced on Solana")}>
         <TraceLines r={r} />
-        {!fund && <p className="x-note">{evm(r) ? t("Not traced on {chain}: the zoo reads {venue}'s launches and trades there, not wallet transfers yet.", { chain: where(r), venue: venueOfChain(r.mint) }) : t("Not traced yet. It is queued: open this again in a minute.")}</p>}
-        {fund && !fund.funder && <p className="x-note">{t("No funding transfer in the creator's recent history.")}</p>}
         {fund?.funder && (
           <>
             <Kv flush rows={[[t("Funded by"), <button key="f" type="button" className="x-link" onClick={() => openWallet(fund.funder!)}><code>{short(fund.funder)}</code></button>]]} />
