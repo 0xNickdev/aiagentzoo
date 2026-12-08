@@ -7,7 +7,8 @@ import { fromBase58 } from "./pump.ts";
  * and tells how much of the supply ten wallets hold and how much the creator still holds.
  */
 
-const RPC = () => process.env.SOLANA_RPC_URL ?? (process.env.SHYFT_API_KEY ? `https://rpc.shyft.to?api_key=${process.env.SHYFT_API_KEY}` : "");
+// XRAY_RPC_URL: a key of its own for what a person waits on (holders, rights, pool SOL), apart from the background loops.
+const RPC = () => process.env.XRAY_RPC_URL || process.env.SOLANA_RPC_URL || (process.env.SHYFT_API_KEY ? `https://rpc.shyft.to?api_key=${process.env.SHYFT_API_KEY}` : "");
 const PUMP_API = "https://frontend-api-v3.pump.fun";
 const CACHE_MS = 5 * 60_000;
 const SYSTEM = "11111111111111111111111111111111";
