@@ -584,3 +584,19 @@
 .x-tlines li { color: var(--fg-2); font-size: 13px; line-height: 1.45; padding-left: 12px; border-left: 2px solid var(--line-2); }
 .x-tlines li.x-d { color: var(--fg); border-left-color: var(--danger); }
 .x-tlines li.x-w { color: var(--fg); border-left-color: var(--warn); }
+
+/* Phones: the verdict comes before the chart (the first question is "is this a rug?"), and every control a thumb
+   presses is 40-44px tall. Desktop is untouched. */
+@media (max-width: 979.98px) {
+  .x-lay { grid-template-areas: "head" "side" "chart" "tabs"; }
+  .x-tfs button { min-height: 36px; padding: 0 12px; }
+  .x-trade .x-btn, .x-acts .x-btn, .x-mbtn { min-height: 44px; }
+  /* The trade buttons fill their rows, the venue icons share the last one evenly, no icon left alone on a line. */
+  .x-trade .x-btn { flex: 1 1 calc(50% - 5px); justify-content: center; }
+  .x-trade .x-btn + .x-btn + .x-btn { flex-basis: 100%; }
+  .x-trade .x-ico { flex: 1 1 0; min-width: 44px; width: auto; height: 44px; }
+  .x-run { min-height: 40px; }
+  .x-seg3 button { min-height: 40px; }
+  /* Text links keep their look; the space a finger hits grows around them. */
+  .x-more, .x-pb .x-link { display: inline-flex; align-items: center; min-height: 40px; }
+}
