@@ -22,7 +22,7 @@ function Join() {
         <ol className="mt-2 grid gap-1.5 text-[12.5px] leading-[1.5] text-fg-2">
           <li>
             <span className="mr-2 text-faint">01</span>
-            {t("Hold 500,000 $ZOOAGENCY in a Solana wallet.")}
+            {t("Hold 1,000,000 $ZOOAGENCY in a Solana wallet, all week.")}
           </li>
           <li>
             <span className="mr-2 text-faint">02</span>
