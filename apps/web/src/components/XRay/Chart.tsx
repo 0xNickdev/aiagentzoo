@@ -717,7 +717,12 @@ export function Terminal({ r, market, span = "x-s8", head = null }: { r: XRayRep
       </div>
       <div className="x-chart-box">
         {data === null ? (
-          <div className="x-chart-empty">{t("No candles for this coin yet: it trades on a pool the chart services have not listed.")}</div>
+          <div className="x-chart-empty">
+            {t("No candles right now: the chart service has not listed this pool, or did not answer.")}{" "}
+            <a className="x-link" href={`https://dexscreener.com/${chainOf(r.mint) === "solana" ? "solana" : chainOf(r.mint)}/${r.mint}`} target="_blank" rel="noreferrer">
+              {t("Chart on DexScreener")}
+            </a>
+          </div>
         ) : (
           <>
             <div ref={box} className="x-chart-c" />

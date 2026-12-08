@@ -1658,6 +1658,8 @@ export const ZH: Record<string, string> = {
   "{n} bundle wallets": "{n} 个捆绑钱包",
   "{n} buyers": "{n} 个买家",
   "1 buyer": "1 个买家",
+  "No candles right now: the chart service has not listed this pool, or did not answer.": "暂时没有K线：图表服务还没收录这个池子，或者没有响应。",
+  "Chart on DexScreener": "在 DexScreener 看图表",
   "caution: read the reason below before you buy": "注意：买入前先看下面的原因",
   "Holders": "持有人",
   "All wallets": "全部钱包",

@@ -22,6 +22,20 @@ const FEED_SECTIONS = ["new", "soon", "migrated"] as const;
 let feedWatchers = 0;
 
 const gtCache = new Map<string, { at: number; status: number; body: string }>();
+/** Paid on-chain reads when the public API refuses: counted per UTC day, none without a key. */
+const GT_PAID_PER_DAY = 3_000;
+const gtPaid = {
+  day: "",
+  used: 0,
+  take(): boolean {
+    if (!process.env.COINGECKO_API_KEY) return false;
+    const d = new Date().toISOString().slice(0, 10);
+    if (d !== this.day) [this.day, this.used] = [d, 0];
+    if (this.used >= GT_PAID_PER_DAY) return false;
+    this.used += 1;
+    return true;
+  },
+};
 function sendGt(res: ServerResponse, status: number, body: string): true {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "public, max-age=20" });
   res.end(body);
@@ -194,7 +208,13 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     const hit = gtCache.get(key);
     const ttl = rest.includes("ohlcv/hour") || url.search.includes("aggregate=15") ? 5 * 60_000 : rest.includes("ohlcv") || rest.endsWith("/trades") ? 30_000 : 10 * 60_000;
     if (hit && Date.now() - hit.at < ttl) return sendGt(res, hit.status, hit.body);
-    const r = await fetch(`https://api.geckoterminal.com/api/v2${key}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(8_000) }).catch(() => null);
+    let r = await fetch(`https://api.geckoterminal.com/api/v2${key}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(8_000) }).catch(() => null);
+    // The public API is shared by every caller from this address and runs out at about 30 a minute: then the same read
+    // goes to CoinGecko's paid on-chain API (same paths), a few thousand a day at most so the lab keeps its monthly credits.
+    if ((!r || r.status === 429) && !(r?.status === 429 && hit) && gtPaid.take()) {
+      const paid = await fetch(`https://pro-api.coingecko.com/api/v3/onchain${key}`, { headers: { accept: "application/json", "x-cg-pro-api-key": process.env.COINGECKO_API_KEY! }, signal: AbortSignal.timeout(8_000) }).catch(() => null);
+      if (paid) r = paid;
+    }
     if (!r) return hit ? sendGt(res, hit.status, hit.body) : json(res, 502, { error: "GeckoTerminal did not answer" });
     const body = await r.text();
     // Rate limited: the last good answer, however old, beats none.
