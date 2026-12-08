@@ -106,9 +106,14 @@ async function originOf(address: string, f: typeof fetch): Promise<{ locker: boo
   return got;
 }
 
-async function rpc<T>(method: string, params: unknown[], f: typeof fetch): Promise<T | null> {
+async function rpc<T>(method: string, params: unknown[], f: typeof fetch, retry = true): Promise<T | null> {
   try {
     const r = await f(RPC(), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(8_000) });
+    // A rate limit is a moment, not an answer: one more try after a short pause.
+    if (r.status === 429 && retry) {
+      await new Promise((ok) => setTimeout(ok, 400));
+      return rpc<T>(method, params, f, false);
+    }
     return ((await r.json()) as { result?: T }).result ?? null;
   } catch {
     return null;
@@ -177,7 +182,8 @@ export async function holderReport(mint: string, f: typeof fetch = fetch, now = 
   const total = supply?.value.uiAmount ?? 0;
   const accounts = largest?.value ?? [];
   if (!total || !accounts.length) {
-    cache.set(mint, { at: now, report: null });
+    // Only a real empty answer is kept; a failed read (rate limit, timeout) is asked again by the next x-ray.
+    if (supply && largest) cache.set(mint, { at: now, report: null });
     return null;
   }
 

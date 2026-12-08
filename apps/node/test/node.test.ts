@@ -910,6 +910,30 @@ test("holder report leaves pools out of wallet shares and finds what the creator
   delete process.env.SOLANA_RPC_URL;
 });
 
+test("a holder read that failed is not kept: the next x-ray asks again", async () => {
+  process.env.SOLANA_RPC_URL = "http://rpc.test";
+  const { holderReport } = await import(`../src/chain/holders.ts?t=${Date.now()}`);
+  let limited = true;
+  let calls = 0;
+  const fetchFn = (async (_url: string, init?: { body?: string }) => {
+    const { method } = JSON.parse(init!.body!) as { method: string };
+    if (method === "getTokenLargestAccounts") calls++;
+    if (limited) return new Response(JSON.stringify({ error: { code: 429 } }), { status: 429 });
+    const ok = (result: unknown) => new Response(JSON.stringify({ result }));
+    if (method === "getTokenSupply") return ok({ value: { uiAmount: 1000 } });
+    if (method === "getTokenLargestAccounts") return ok({ value: [{ address: "ta-w1", uiAmount: 150 }] });
+    if (method === "getMultipleAccounts") return ok({ value: [{ data: { parsed: { info: { owner: "CogH8XVFdLBkYpdJH8CHoJKrBZxwuU95LFvQCeWYbm6N" } } } }] });
+    return ok({ value: [] });
+  }) as typeof fetch;
+  assert.equal(await holderReport("MINT", fetchFn, 1, "Dev"), null);
+  assert.equal(calls, 2, "a 429 is tried once more");
+  limited = false;
+  const r = await holderReport("MINT", fetchFn, 2, "Dev");
+  assert.ok(r, "the failed read was not cached");
+  assert.equal(r!.supply, 1000);
+  delete process.env.SOLANA_RPC_URL;
+});
+
 test("the odds model's record counts the tokens it warned about that then died", async () => {
   const { oddsRecord } = await import("../src/stats.ts");
   const { nightOf } = await import("../src/agents/nightWatch.ts");
