@@ -153,7 +153,9 @@ function Buy({ coin, amount, onState }: { coin: Coin; amount: string; onState: (
     }
   };
   return (
-    <button type="button" onClick={go} disabled={busy !== null} className="btn-primary h-8 shrink-0 rounded-[7px] px-3 text-[12.5px] font-medium disabled:opacity-50">
+    <button type="button" onClick={go} disabled={busy !== null} className={`h-8 shrink-0 rounded-[7px] px-3 text-[12.5px] font-medium disabled:opacity-50 ${coin.verdict === "pass" ? "btn-primary" : "border border-line-2 text-white transition hover:border-fg-2 hover:bg-night-raised"}`}
+      title={coin.verdict === "pass" ? undefined : t("caution: read the reason below before you buy")}
+    >
       {busy ?? t("Buy {s}", { s: amount })}
     </button>
   );
@@ -207,7 +209,7 @@ function Row({ c, solUsd, amount, onState }: { c: Coin; solUsd: number | null; a
               </>
             )}
             {c.graduated && c.poolSol !== null ? `${t("pool {s} SOL", { s: c.poolSol < 10 ? c.poolSol.toFixed(1) : Math.round(c.poolSol) })} · ` : ""}
-            {t("{n} buyers", { n: c.buyers })}
+            {c.buyers === 1 ? t("1 buyer") : t("{n} buyers", { n: c.buyers })}
             {c.devSoldPct !== null ? ` · ${t("dev sold {p}%", { p: c.devSoldPct })}` : ""}
           </p>
         </div>

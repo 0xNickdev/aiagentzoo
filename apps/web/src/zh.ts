@@ -1657,6 +1657,8 @@ export const ZH: Record<string, string> = {
   "Bundles & volume": "捆绑与成交量",
   "{n} bundle wallets": "{n} 个捆绑钱包",
   "{n} buyers": "{n} 个买家",
+  "1 buyer": "1 个买家",
+  "caution: read the reason below before you buy": "注意：买入前先看下面的原因",
   "Holders": "持有人",
   "All wallets": "全部钱包",
   "{n} in the first 5 s": "前 5 秒内 {n} 个",
