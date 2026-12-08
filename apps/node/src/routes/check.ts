@@ -7,6 +7,7 @@ import { exchangeOf, launcherOf } from "../chain/exchanges.ts";
 import { unclaimedCreatorFeesKept } from "../chain/creatorVault.ts";
 import { holderReport, holdersEnabled, mintRights, poolSolOf, solanaRpc } from "../chain/holders.ts";
 import { handWithin } from "../chain/hand.ts";
+import { noteDeepRead } from "../chain/feed.ts";
 import { checkToken, oddsRunNote, outsideCheck, poolCheck } from "../chain/check.ts";
 import { pools } from "./pools.ts";
 import { tagAll } from "../chain/tags.ts";
@@ -226,6 +227,8 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
         check.pending = ["launch"];
       }
     }
+    // The feed shows what the x-ray found, not the milder read it made before holders and funders were in.
+    if (deep && found && !check.pending?.length) noteDeepRead(mint, check.verdict, check.reasons[0] ?? null);
     res.setHeader("cache-control", "no-store");
     const memory = past ? { fromHistory: true, historySince: history!.since(), recordedAt: past.recordedAt } : {};
     if (past) check.notes.unshift(recordNote(past.recordedAt, past.createdAt));

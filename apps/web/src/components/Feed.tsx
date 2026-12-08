@@ -79,6 +79,21 @@ const keep = (k: string, v: string) => {
   }
 };
 
+/**
+ * The boards as this browser last saw them, up to ten minutes old: a second visit opens on coins, not on empty
+ * boxes, and the live read replaces them within a few seconds. Ages are counted from now, so they stay true.
+ */
+const LAST_KEY = "zoo-feed-last";
+const LAST_KEPT_MS = 10 * 60_000;
+const lastSeen = (): FeedBody | null => {
+  try {
+    const kept = JSON.parse(localStorage.getItem(LAST_KEY) ?? "null") as { at: number; body: FeedBody } | null;
+    return kept && Date.now() - kept.at < LAST_KEPT_MS ? kept.body : null;
+  } catch {
+    return null;
+  }
+};
+
 /** The 1-click buy: a Jupiter route for the amount set above the boards, signed by the reader's wallet. */
 /** A wallet step that never answers (a request left open in the wallet) ends here instead of hanging the button. */
 const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> => Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error("wallet-timeout")), ms))]);
@@ -246,7 +261,9 @@ function Row({ c, solUsd, amount, onState }: { c: Coin; solUsd: number | null; a
  * go as the tape reads them; a tap opens the full x-ray, the button buys through Jupiter with the reader's wallet.
  */
 export default function Feed() {
-  const [data, setData] = useState<FeedBody | null>(null);
+  const [data, setData] = useState<FeedBody | null>(lastSeen);
+  // Until the first live answer, the boards are the kept copy: the live dot waits for the real read.
+  const [fresh, setFresh] = useState(false);
   const [failed, setFailed] = useState(false);
   const [strict, setStrict] = useState(() => read("zoo-feed-strict", "0") === "1");
   const [amount, setAmount] = useState(() => read("zoo-feed-amount", "0.1"));
@@ -258,7 +275,13 @@ export default function Feed() {
     const load = () =>
       fetch(`${NORTH}/v1/chain/feed`)
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-        .then((b: FeedBody) => live && (setData(b), setFailed(false)))
+        .then((b: FeedBody) => {
+          if (!live) return;
+          setData(b);
+          setFresh(true);
+          setFailed(false);
+          keep(LAST_KEY, JSON.stringify({ at: Date.now(), body: b }));
+        })
         .catch(() => live && setFailed(true));
     void load();
     const timer = window.setInterval(() => document.visibilityState === "visible" && void load(), 4_000);
@@ -283,7 +306,7 @@ export default function Feed() {
       side={
         <>
           <span className="flex items-center gap-2 text-[12px] text-dim">
-            <span className={`h-1.5 w-1.5 rounded-full ${data?.stream.live ? "animate-pulse bg-lit" : "bg-warn"}`} />
+            <span className={`h-1.5 w-1.5 rounded-full ${fresh && data?.stream.live ? "animate-pulse bg-lit" : "bg-warn"}`} />
             {t("Live · avoid is never shown")}
           </span>
           <div className="flex rounded-[7px] border border-line p-0.5 text-[12px]">
@@ -322,7 +345,7 @@ export default function Feed() {
         ))}
       </div>
 
-      {failed && !data && <p className="mb-3 text-[12.5px] text-warn">{t("The chain reader did not answer. Try again in a minute.")}</p>}
+      {failed && !fresh && <p className="mb-3 text-[12.5px] text-warn">{t("The chain reader did not answer. Try again in a minute.")}</p>}
 
       <div className="grid gap-3 xl:grid-cols-3">
         {BOARDS.map((b) => {

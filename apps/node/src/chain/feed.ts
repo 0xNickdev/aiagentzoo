@@ -9,6 +9,28 @@ import { socials } from "./socials.ts";
  * Building it is also what stamps a coin with the cap it first showed at, so the node builds it on its own clock
  * too, not only when a reader has the page open.
  */
+/**
+ * What the last x-ray of a coin said, kept for half an hour. The x-ray reads more than the feed can (holders, rights,
+ * the hand of its biggest buyers), so a coin the feed called caution can come back avoid: the feed then agrees with
+ * the x-ray instead of showing the older, milder read. A later x-ray replaces it; only the worse of the two shows.
+ */
+const DEEP_KEPT_MS = 30 * 60_000;
+const deepReads = new Map<string, { verdict: string; reason: string | null; at: number }>();
+export function noteDeepRead(mint: string, verdict: string, reason: string | null, now = Date.now()) {
+  deepReads.delete(mint);
+  deepReads.set(mint, { verdict, reason, at: now });
+  if (deepReads.size > 2_000) for (const [m, r] of deepReads) if (now - r.at > DEEP_KEPT_MS || deepReads.size > 2_000) deepReads.delete(m); else break;
+}
+function deepReadOf(mint: string, now: number) {
+  const r = deepReads.get(mint);
+  if (!r) return null;
+  if (now - r.at > DEEP_KEPT_MS) {
+    deepReads.delete(mint);
+    return null;
+  }
+  return r;
+}
+
 export function feedBody(now = Date.now(), prefer?: (rec: CreatorRecord | null, wallet: string) => CreatorRecord | null) {
   const c = tape.feedCandidates(now);
   const stream = { live: tape.live(now), lastEventSecAgo: Math.round((now - tape.lastEventAt) / 1000) };
@@ -20,6 +42,9 @@ export function feedBody(now = Date.now(), prefer?: (rec: CreatorRecord | null, 
     const found = prefer && t.creator ? { ...t, creatorRecord: prefer(t.creatorRecord, t.creator) } : t;
     const check = checkToken(mint, found, { now, stream });
     if (check.verdict === "avoid" || check.verdict === "unknown") return null;
+    const deep = deepReadOf(mint, now);
+    if (deep?.verdict === "avoid") return null;
+    const deeperCaution = deep?.verdict === "caution" && check.verdict === "pass";
     const f = t.facts;
     const image = socials.image(mint);
     // The coins on screen get their picture read now, not when the queue gets to them.
@@ -35,9 +60,9 @@ export function feedBody(now = Date.now(), prefer?: (rec: CreatorRecord | null, 
       name: t.name,
       createdAt: t.createdAt,
       ...(image ? { image } : {}),
-      verdict: check.verdict,
+      verdict: deeperCaution ? "caution" : check.verdict,
       score: check.score,
-      reason: check.reasons[0] ?? null,
+      reason: deeperCaution ? deep.reason : (check.reasons[0] ?? null),
       buyers: f.buyers,
       buys: f.buys,
       sells: f.sells,
