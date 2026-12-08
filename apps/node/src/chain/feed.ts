@@ -1,7 +1,7 @@
 import { checkToken } from "./check.ts";
 import { liveOdds, oddsAbove } from "./live-odds.ts";
 import { solUsd } from "./price.ts";
-import { tape } from "./pump.ts";
+import { type CreatorRecord, tape } from "./pump.ts";
 import { socials } from "./socials.ts";
 
 /**
@@ -9,13 +9,16 @@ import { socials } from "./socials.ts";
  * Building it is also what stamps a coin with the cap it first showed at, so the node builds it on its own clock
  * too, not only when a reader has the page open.
  */
-export function feedBody(now = Date.now()) {
+export function feedBody(now = Date.now(), prefer?: (rec: CreatorRecord | null, wallet: string) => CreatorRecord | null) {
   const c = tape.feedCandidates(now);
   const stream = { live: tape.live(now), lastEventSecAgo: Math.round((now - tape.lastEventAt) / 1000) };
   const row = (mint: string) => {
     const t = tape.token(mint);
     if (!t) return null;
-    const check = checkToken(mint, t, { now, stream });
+    // The creator's whole record from the long memory, as the x-ray reads it: a wallet that dumped 18 of 18 launches
+    // since October can have only one or two in the last two days, and the feed must not call its new coin clean.
+    const found = prefer && t.creator ? { ...t, creatorRecord: prefer(t.creatorRecord, t.creator) } : t;
+    const check = checkToken(mint, found, { now, stream });
     if (check.verdict === "avoid" || check.verdict === "unknown") return null;
     const f = t.facts;
     const image = socials.image(mint);

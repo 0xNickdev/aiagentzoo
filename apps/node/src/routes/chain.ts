@@ -372,7 +372,7 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
   // The live feed: pump.fun's new, soon and migrated boards with the known scams taken out (avoid never shown).
   if (req.method === "GET" && path === "/v1/chain/feed") {
     const now = Date.now();
-    if (!cache.feedCache || now - cache.feedCache.at > 3_000) cache.feedCache = { at: now, body: feedBody(now) };
+    if (!cache.feedCache || now - cache.feedCache.at > 3_000) cache.feedCache = { at: now, body: feedBody(now, ctx.preferHistory) };
     res.setHeader("cache-control", "public, max-age=3");
     return json(res, 200, cache.feedCache.body);
   }
@@ -390,7 +390,7 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     const last = new Map<string, string>();
     const push = () => {
       const now = Date.now();
-      if (!cache.feedCache || now - cache.feedCache.at > 3_000) cache.feedCache = { at: now, body: feedBody(now) };
+      if (!cache.feedCache || now - cache.feedCache.at > 3_000) cache.feedCache = { at: now, body: feedBody(now, ctx.preferHistory) };
       const body = cache.feedCache.body as ReturnType<typeof feedBody>;
       for (const sec of want) {
         const rows = body[sec].map((r) => ({ section: sec, ...r }));
