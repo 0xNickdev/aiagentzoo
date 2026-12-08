@@ -1,7 +1,7 @@
 import { OLD_BURIED, OLD_SHIPPED } from "./ledger";
 
 /** One plan, in one file. Shipped means a commit, cut means a reason. Edit this file and the page follows. */
-export const UPDATED = "2026-11-21";
+export const UPDATED = "2026-12-08";
 export const REPO = "https://github.com/0xNickdev/aiagentzoo";
 const commit = (h: string) => ({ label: h, href: `${REPO}/commit/${h}` });
 
@@ -171,14 +171,6 @@ export const TRIAL = { from: Date.UTC(2026, 10, 21, 13, 37), days: 7 };
 
 export const NEXT: Planned[] = [
   {
-    id: "accelerator",
-    when: "7 Dec",
-    whenZh: "12 月 7 日",
-    title: "Accelerator",
-    text: "The Encode Club x Solana accelerator starts. The hackathon prize was the place in it.",
-    zh: { title: "加速器", text: "Encode Club x Solana 加速器开营。黑客松的奖励就是这个名额。" },
-  },
-  {
     id: "pro",
     when: "soon",
     whenZh: "即将",
@@ -307,30 +299,33 @@ export const STOPS: Stop[] = [
   },
   {
     id: "runner",
-    status: "now",
+    status: "shipped",
     date: "21 - 28 Nov",
     dateZh: "11 月 21 - 28 日",
     title: "Runner radar",
     titleZh: "黑马雷达",
-    count: "silent trial",
-    countZh: "静默试运行",
+    count: "graded, then live",
+    countZh: "评分后上线",
     points: [
       { en: "Model frozen 21 Nov", zh: "模型于 11 月 21 日冻结" },
       { en: "Reads live coins it never saw", zh: "读从未见过的真实代币" },
-      { en: "Graded 28 Nov", zh: "11 月 28 日评分" },
+      { en: "Graded 28 Nov, live on /radar", zh: "11 月 28 日评分，已在 /radar 上线" },
     ],
     href: "#now",
   },
   {
     id: "accelerator",
-    status: "next",
+    status: "now",
     date: "7 Dec",
     dateZh: "12 月 7 日",
     title: "Accelerator",
     titleZh: "加速器",
     count: "Encode Club x Solana",
-    points: [{ en: "The program starts", zh: "项目开营" }],
-    href: "#next",
+    points: [
+      { en: "Kickoff 7 Dec", zh: "12 月 7 日开营" },
+      { en: "8 teams in the cohort", zh: "本期 8 支团队" },
+    ],
+    href: "#now",
   },
   {
     id: "pro",

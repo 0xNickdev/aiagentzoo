@@ -52,8 +52,10 @@ function TrialCard() {
       title: t("It reads live coins it has never seen"),
       note: t("Quietly: nothing shows on the site or in the bot yet."),
     },
-    { state: over ? "running" : "waiting", when: pick("28 Nov", "11 月 28 日"), title: t("Graded against what the coins did"), note: t("How many of its picks ran, next to how many coins run on an ordinary day.") },
-    { state: "waiting", when: pick("after", "之后"), title: t("It ships, if the numbers hold"), note: t("If they do not hold, it does not ship.") },
+    { state: over ? "done" : "waiting", when: pick("28 Nov", "11 月 28 日"), title: t("Graded against what the coins did"), note: t("How many of its picks ran, next to how many coins run on an ordinary day.") },
+    over
+      ? { state: "done", when: pick("live", "已上线"), title: t("It shipped: the radar is live"), note: t("Its record sits next to an ordinary coin's on the radar page, updated as coins settle.") }
+      : { state: "waiting", when: pick("after", "之后"), title: t("It ships, if the numbers hold"), note: t("If they do not hold, it does not ship.") },
   ];
   return (
     <div className="rm-frame rm-wide">
@@ -64,11 +66,11 @@ function TrialCard() {
             right={
               <span className="inline-flex items-center gap-1.5 rounded-[3px] bg-white px-1.5 leading-[16px] text-night">
                 <span className="h-[5px] w-[5px] rounded-full bg-night" />
-                {t("Running")}
+                {over ? t("Live") : t("Running")}
               </span>
             }
           >
-            {t("Silent trial")}
+            {over ? t("Shipped") : t("Silent trial")}
           </Label>
           <h3 className="mt-4 text-[clamp(24px,2.6vw,32px)] font-semibold leading-[1.05] tracking-[-0.04em] text-white">{t("Runner radar")}</h3>
           <p className="mt-4 max-w-[48ch] text-[14.5px] leading-[1.6] text-fg-2">
@@ -78,7 +80,7 @@ function TrialCard() {
             {[
               ["79,000", t("launches in the backtest")],
               [pick("5 min", "5 分钟"), t("of a coin's life is all it reads")],
-              [pick("28 Nov", "11 月 28 日"), t("the day it is graded")],
+              [pick("28 Nov", "11 月 28 日"), over ? t("the day it was graded") : t("the day it is graded")],
             ].map(([v, k], i) => (
               <div key={k} className={`py-4 ${i ? "border-l border-line pl-4" : "pr-3"}`}>
                 <dt className="text-[20px] font-semibold leading-none tracking-[-0.03em] text-white sm:text-[24px]">{v}</dt>
@@ -87,10 +89,10 @@ function TrialCard() {
             ))}
           </dl>
           <div className="mt-6 flex flex-wrap gap-2 lg:mt-auto lg:pt-6">
-            <Go href="/xray" primary>
-              {t("Open the x-ray")}
+            <Go href={over ? "/radar" : "/xray"} primary>
+              {over ? t("Open the radar") : t("Open the x-ray")}
             </Go>
-            <Go href={X_URL}>{t("Follow the trial on X")}</Go>
+            <Go href={X_URL}>{over ? t("Follow us on X") : t("Follow the trial on X")}</Go>
           </div>
         </div>
 
