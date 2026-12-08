@@ -924,6 +924,8 @@ export const ZH: Record<string, string> = {
   "graded · not scored": "已打分 · 不计分",
   "grades after the first night": "第一晚过后出分",
   "graduated": "已毕业",
+  "{n} looked this hour": "近一小时 {n} 人查看",
+  "People who opened this x-ray in the last hour: site, extension and bot, one count per person, scripts left out.": "近一小时打开此透视的人数：网站、扩展和机器人，每人只计一次，不含脚本。",
   "Caller Truth · pump.fun callouts · each one followed for 24 hours": "喊单真相 · pump.fun 喊单 · 每一条跟踪 24 小时",
   "What happened": "喊单之后",
   "after the call.": "发生了什么。",

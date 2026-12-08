@@ -614,7 +614,7 @@ export function Terminal({ r, market, span = "x-s8", head = null }: { r: XRayRep
   };
   const moves: Array<[string, number | null | undefined]> = [["5m", market?.m5 ?? moveOver(300)], ["1h", market?.h1 ?? moveOver(3600)], ["24h", market?.h24]];
   // Small balances keep their decimals: a curve holding 0.118 SOL is not "0 SOL".
-  const amt = (v: number) => (v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : String(Math.round(v)));
+  const amt = (v: number) => (v === 0 ? "0" : v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : String(Math.round(v)));
   const reserve = f?.graduated ? (f.poolSol != null ? `${amt(f.poolSol)} ${unitOf(r.mint)}` : null) : f?.curveSol != null ? `${amt(f.curveSol)} ${unitOf(r.mint)}` : null;
   const strip = (
     <header className="x-th">
@@ -631,6 +631,12 @@ export function Terminal({ r, market, span = "x-s8", head = null }: { r: XRayRep
             <span>{venue}</span>
             <span className="x-tdot" />
             <span>{ageOf(r)}</span>
+            {(r.eyes ?? 0) >= 2 && (
+              <>
+                <span className="x-tdot" />
+                <span title={t("People who opened this x-ray in the last hour: site, extension and bot, one count per person, scripts left out.")}>{t("{n} looked this hour", { n: r.eyes! })}</span>
+              </>
+            )}
             {f?.graduated && (
               <>
                 <span className="x-tdot" />

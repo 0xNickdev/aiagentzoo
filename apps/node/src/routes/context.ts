@@ -22,6 +22,7 @@ import type { Radar } from "../chain/radar.ts";
 import type { RadarRecord } from "../chain/radar-record.ts";
 import type { GuestHouse } from "../guests.ts";
 import type { X402Lane } from "../x402.ts";
+import { Eyes } from "../eyes.ts";
 
 /** A first-seconds wallet that sniped this many launches in two days is a bot: its transfers are its float, not a launch's proceeds. */
 const BOT_SNIPES = 150;
@@ -198,6 +199,9 @@ export function createRouteContext(options: ServerOptions, serverAddress: () => 
 
   // How much the X-Ray is actually used, by day: calls served and the distinct callers that made them (hashed, never the raw address).
   const h12 = (v: string) => { let h = 0x811c9dc5; for (let i = 0; i < v.length; i++) { h ^= v.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16); };
+  // Who looked at a coin in the last hour, as hashes: the x-ray header says how many people are on it.
+  const eyes = new Eyes();
+  setInterval(() => eyes.prune(), 10 * 60_000).unref();
   const usage = {
     mem: new Map<string, { xrays: number; checks: number; callers: Set<string>; by: Record<string, { xrays: number; checks: number }>; who: Record<string, [number, number]> }>(),
     dirty: new Set<string>(),
@@ -301,6 +305,8 @@ export function createRouteContext(options: ServerOptions, serverAddress: () => 
     outflowsOf,
     streams,
     usage,
+    eyes,
+    h12,
     cache,
     serverAddress,
   };

@@ -181,7 +181,7 @@ export async function pickLive(north: string): Promise<StoryData | null> {
     const checks = await Promise.all(mints.slice(i, i + 5).map((m) => get(`${north}/v1/check/${m}`).catch(() => null)));
     for (const ck of checks) {
       if (!ck?.odds || !Number.isFinite(ck.odds.run) || (ck.facts?.earlyWallets ?? 0) < 2) continue;
-      const x = await get(`${north}/v1/xray/${ck.mint}`, 15000).catch(() => null);
+      const x = await get(`${north}/v1/xray/${ck.mint}?peek=1`, 15000).catch(() => null);
       const s = x && fromXray(x);
       if (s) return s;
     }

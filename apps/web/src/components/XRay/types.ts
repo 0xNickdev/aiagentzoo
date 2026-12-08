@@ -162,6 +162,8 @@ export interface XRayReport {
   mentions?: Array<{ handle: string; url: string; postAt: number }>;
   /** What this reader may open: the tier the node served the report at, and its rate limits. */
   access?: Access;
+  /** Distinct people who opened this x-ray in the last hour (site, extension, bot); sent only when two or more. */
+  eyes?: number;
 }
 
 export interface Access {

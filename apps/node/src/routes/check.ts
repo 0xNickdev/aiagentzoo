@@ -39,7 +39,7 @@ export function recordNote(recordedAt: number, createdAt: number): string {
 const dayOf = (at: number) => `${new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC`;
 
 export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: ServerResponse, url: URL, path: string): Promise<boolean> {
-  const { enclosure, history, opGraph, x402, checkGate, holderGate, deepGate, holderDeepGate, keyGate, holding, preferHistory, kept, shills, withCabal, usage, cache } = ctx;
+  const { enclosure, history, opGraph, x402, checkGate, holderGate, deepGate, holderDeepGate, keyGate, holding, preferHistory, kept, shills, withCabal, usage, eyes, h12, cache } = ctx;
   // The pre-trade check agents call before buying a pump.fun token: no model, answers in milliseconds.
   if (req.method === "GET" && path === "/v1/check/record") {
     if (tape.lastEventAt === 0) return json(res, 404, { error: "this node does not read the chain; use the north node" });
@@ -99,6 +99,15 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     const from = String(req.headers.origin ?? req.headers.referer ?? "");
     const source = wallet ? "key" : from.startsWith("chrome-extension://") ? "extension" : /zooaiagency\.com|localhost/.test(from) ? "web" : "api";
     void usage.bump(deep, caller, chain, source);
+    // A person opening the x-ray: on the site, in the extension, with a holder's key, or through the bot (which passes on
+    // a hash of the chat that asked). The bare API is not a person, a light check is not a look (the extension runs one
+    // on every post it shows), and a page reading a coin for its own story says peek=1.
+    const tgViewer = peer ? String(req.headers["x-zoo-viewer"] ?? "").slice(0, 32) : "";
+    const looks = Boolean(xrayOf) && url.searchParams.get("peek") !== "1";
+    const viewer = !looks ? null : tgViewer ? `tg|${tgViewer}` : source !== "api" && !peer ? `${source === "key" ? "key" : "ip"}|${h12(caller)}` : null;
+    if (viewer) eyes.see(mint, viewer);
+    const eyesNow = eyes.count(mint);
+    const seen = eyesNow >= 2 ? { eyes: eyesNow } : {};
     const stream = { live: tape.connected && Date.now() - tape.lastEventAt < 60_000, lastEventSecAgo: Math.round((Date.now() - tape.lastEventAt) / 1000) };
     let found = tape.token(mint);
     // Older than the tape: the long memory has what it saw of the token, as it stood when last written.
@@ -118,7 +127,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
         res.setHeader("cache-control", "no-store");
         res.setHeader("retry-after", String(Math.min(30, Math.max(2, etaSec))));
         const note = s.state === "reading" ? `reading this coin from the chain, about ${etaSec} s` : "the chain reader is busy with other coins, try again in about 30 s";
-        return json(res, 202, { mint, chain, reading: true, etaSec, note, stream, access: tier });
+        return json(res, 202, { mint, chain, reading: true, etaSec, note, stream, access: tier, ...seen });
       }
     }
     const birth = found ? tape.birthOf(mint) : null;
@@ -229,8 +238,8 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
       const mine = pools()!.view().pools.find((p) => p.pool === listed.row.pool)?.read ?? null;
       const poolView = { pool: listed.row.pool, volumeUsd: listed.row.volumeUsd, buyers: listed.row.buyers, sellers: listed.row.sellers, solIn: r.solIn, openedAt: r.openedAt, trades: r.trades, sample: r.sample, taken: r.taken, creatorPools: mine?.creatorPools ?? 1, creatorTaken: mine?.creatorTaken ?? 0 };
       const direct = poolCheck(mint, { symbol: listed.row.symbol, solIn: r.solIn, taken: r.taken, sample: r.sample, otherTaken: Math.max(0, poolView.creatorTaken - (r.taken ? 1 : 0)) }, { stream, chain });
-      if (checkOf) return json(res, 200, { ...direct, outsideStream: true, createdAt: r.openedAt, pool: poolView, access: tier });
-      return json(res, 200, { mint, chain, symbol: listed.row.symbol, name: "", creator: r.creator, createdAt: r.openedAt, check: direct, early: [], creatorRecord: null, devHistory: null, funding: null, bundle: { wallets: [], funding: null }, socials: [], outsideStream: true, pool: poolView, access: tier });
+      if (checkOf) return json(res, 200, { ...direct, outsideStream: true, createdAt: r.openedAt, pool: poolView, access: tier, ...seen });
+      return json(res, 200, { mint, chain, symbol: listed.row.symbol, name: "", creator: r.creator, createdAt: r.openedAt, check: direct, early: [], creatorRecord: null, devHistory: null, funding: null, bundle: { wallets: [], funding: null }, socials: [], outsideStream: true, pool: poolView, access: tier, ...seen });
     }
     // Launched before the stream's window: read where it came from, who holds it now and its dev's kept record,
     // only for a full X-Ray (or ?holders=1), which has its own rate limit, so plain checks cost no RPC calls.
@@ -250,7 +259,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
           funded = lineage.view(origin.creator);
           if (!funded) lineage.enqueue(origin.creator, true);
         }
-        if (checkOf) return json(res, 200, { ...outside, ...(image ? { image } : {}), outsideStream: true, createdAt: origin.createdAt, access: tier });
+        if (checkOf) return json(res, 200, { ...outside, ...(image ? { image } : {}), outsideStream: true, createdAt: origin.createdAt, access: tier, ...seen });
         return json(res, 200, {
           mint,
           chain,
@@ -266,13 +275,13 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
           bundle: { wallets: [], funding: null },
           socials: [],
           outsideStream: true,
-          access: tier,
+          access: tier, ...seen,
         });
       }
     }
     // The launch time beside the facts, so the dev's sell seconds read as clock times (the marsh compares them with posts).
     const launchedAt = found?.createdAt ?? past?.createdAt;
-    if (checkOf) return json(res, 200, { ...check, ...(launchedAt ? { createdAt: launchedAt } : {}), ...(image ? { image } : {}), ...memory, ...born, access: tier });
+    if (checkOf) return json(res, 200, { ...check, ...(launchedAt ? { createdAt: launchedAt } : {}), ...(image ? { image } : {}), ...memory, ...born, access: tier, ...seen });
     if (past) {
       const bundle = await bundleP;
       timing();
@@ -291,7 +300,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
         socials: linked,
         ticker: history ? history.ticker(past.symbol, mint) : null,
         ...memory,
-        access: tier,
+        access: tier, ...seen,
       });
     }
     if (!found) {
@@ -319,7 +328,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
       socials: linked,
       ticker: history ? history.ticker(found.symbol, mint) : null,
       ...born,
-      access: tier,
+      access: tier, ...seen,
     });
   }
   return false;

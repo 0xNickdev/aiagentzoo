@@ -588,10 +588,17 @@ export function startTelegram(opts: TelegramOptions): () => void {
   };
   const send = (chat: number, text: string, keyboard?: Keyboard, extra: Record<string, unknown> = {}) =>
     call("sendMessage", { chat_id: chat, text, parse_mode: "HTML", disable_web_page_preview: true, ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}), ...extra }).catch(() => null);
-  const north = async <T>(path: string): Promise<T | null> => {
+  // Which Telegram user asked, as a hash only: north counts the people looking at a coin, never who they are.
+  const viewerOf = (id: number | undefined) => {
+    const v = `tg:${id ?? 0}`;
+    let h = 0x811c9dc5;
+    for (let i = 0; i < v.length; i++) { h ^= v.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return { "x-zoo-viewer": (h >>> 0).toString(16) };
+  };
+  const north = async <T>(path: string, headers?: Record<string, string>): Promise<T | null> => {
     if (!opts.northUrl) return null;
     try {
-      const r = await f(`${opts.northUrl}${path}`, { signal: AbortSignal.timeout(8_000) });
+      const r = await f(`${opts.northUrl}${path}`, { signal: AbortSignal.timeout(8_000), ...(headers ? { headers } : {}) });
       return r.ok ? ((await r.json()) as T) : null;
     } catch {
       return null;
@@ -620,7 +627,7 @@ export function startTelegram(opts: TelegramOptions): () => void {
       const claimsP = opts.marshUrl
         ? f(`${opts.marshUrl}/v1/claims/${mint}`, { signal: AbortSignal.timeout(9_000) }).then((r) => (r.ok ? (r.json() as Promise<Claims>) : null)).catch(() => null)
         : Promise.resolve(null);
-      const r = await f(`${opts.northUrl}/v1/xray/${mint}`, { signal: AbortSignal.timeout(12_000) });
+      const r = await f(`${opts.northUrl}/v1/xray/${mint}`, { signal: AbortSignal.timeout(12_000), headers: viewerOf(chat) });
       if (r.status === 404) {
         // Not a token the stream saw: perhaps it is a creator's wallet.
         const d = await north<CreatorRecord>(`/v1/chain/creator/${mint}`);
@@ -816,7 +823,7 @@ export function startTelegram(opts: TelegramOptions): () => void {
       const line = r.recent[0] ? launchLine(r.recent[0]) : "";
       return void send(chat, [`<b>${T("Dev {w}", { w: short(r.wallet) })}</b> · ${creatorLine(r)}`, line ? `${T("last:")} $${esc(r.recent[0]!.symbol)} · ${line}` : ""].filter(Boolean).join("\n"), full(`d-${address}`), reply);
     }
-    const x = await north<XRayReply & { reading?: boolean; etaSec?: number }>(`/v1/xray/${address}`);
+    const x = await north<XRayReply & { reading?: boolean; etaSec?: number }>(`/v1/xray/${address}`, viewerOf(msg.from?.id ?? chat));
     if (x?.reading) return void send(chat, T("Reading this coin from the chain, about {n} s. Ask again then: from now on it is followed live.", { n: String(Math.max(2, Math.min(60, x.etaSec ?? 20))) }), undefined, reply);
     if (!x) return void send(chat, T("Not a launch the stream saw in the last two days (pump.fun, LaunchLab, Meteora, Raydium)."), undefined, reply);
     const c = x.check;
