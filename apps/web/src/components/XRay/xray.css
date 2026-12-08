@@ -580,3 +580,7 @@
 .x-trw i.x-d { border-color: #4a2626; }
 /* A phone: the cap goes, and only the wallet's worst tag stays. */
 @media (max-width: 520px) { .x-trr { grid-template-columns: 34px 34px 56px minmax(0, 1fr); gap: 10px; font-size: 11.5px; } .x-trr > :nth-child(4) { display: none; } .x-trw i + i { display: none; } }
+.x-tlines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.x-tlines li { color: var(--fg-2); font-size: 13px; line-height: 1.45; padding-left: 12px; border-left: 2px solid var(--line-2); }
+.x-tlines li.x-d { color: var(--fg); border-left-color: var(--danger); }
+.x-tlines li.x-w { color: var(--fg); border-left-color: var(--warn); }

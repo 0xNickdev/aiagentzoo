@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { chainOf, unitOf } from "../../chain";
 import { pick, t, tChain } from "../../i18n";
+import { traceLines } from "./traceLine";
 import { pctFine, short } from "../../format";
 import { money } from "../../outcome";
 import { BOT_URL } from "../../links";
@@ -1009,118 +1010,31 @@ export function FirstPanel({ r, go, full, selected, onSelect }: Ctx & { full?: b
 
 /* ------------------------------------------------------------------ funding trace */
 
-const BUYER_AT: Array<[number, number]> = [
-  [120, 72],
-  [112, 222],
-  [362, 74],
-  [390, 196],
-];
-
-/**
- * The money around the dev on one small map. Known: the dev and the wallets that bought first. Behind the deep check:
- * who funded each of them and where the SOL went, drawn as dashed "?" nodes until it is open; never invented.
- */
-export function TraceGraph({ r, deep, onSol }: { r: XRayReport; deep: boolean; onSol?: () => void }) {
-  const dev: [number, number] = [240, 146];
-  const buyers = [...r.early].sort((a, b) => a.afterSec - b.afterSec).slice(0, 3);
-  const fund = r.funding;
-  const funderLabel = fund?.funder ? (fund.funderService ? t("{x} launcher", { x: fund.funderService }) : fund.funderLabel ?? (fund.funderIsHot ? t("an exchange") : short(fund.funder))) : fund ? t("no funder found") : t("not traced yet");
-  const dots: ReactNode[] = [];
-  for (let gx = 16; gx < 480; gx += 16) for (let gy = 16; gy < 300; gy += 16) dots.push(<circle key={`${gx}-${gy}`} cx={gx} cy={gy} r={0.7} fill="#1c2420" />);
-  const label = (x: number, y: number, s: string, c: string, key: string) => (
-    <text key={key} x={x} y={y} textAnchor="middle" fill={c} fontSize={11} fontFamily="Geist Mono, monospace">
-      {s}
-    </text>
-  );
-  const q = (x: number, y: number, key: string) => (
-    <g key={key}>
-      <circle cx={x} cy={y} r={10} fill="#030504" stroke="#3a4640" strokeDasharray="2 3" />
-      {label(x, y + 4, "?", "#7d8681", `${key}l`)}
-    </g>
-  );
-  const fp: [number, number] = [240, 40];
-  const sol: [number, number] = [352, 252];
+/** The trace's finding, a line or two: the first thing the panel says, open to everyone; the map and the names are the deep check. */
+export function TraceLines({ r }: { r: XRayReport }) {
+  const lines = traceLines(r);
+  if (!lines.length) return <p className="x-note">{t("Not traced yet. It is queued: open this again in a minute.")}</p>;
   return (
-    <div className="x-graph">
-      <svg viewBox="0 0 480 300" preserveAspectRatio="xMidYMid meet" role="img" aria-label={deep ? t("The dev, who funded them and the first buyers") : t("The dev and the first buyers are known; who funded them unlocks with a deep check")}>
-        <g>{dots}</g>
-        <g fill="none" strokeWidth={1.2}>
-          {buyers.map((b, i) => {
-            const [x, y] = BUYER_AT[i];
-            return <path key={b.wallet} data-x="edge" pathLength={1} d={`M${dev[0]} ${dev[1]} Q ${(dev[0] + x) / 2} ${dev[1] - 16} ${x} ${y}`} stroke="#4a5a52" />;
-          })}
-          {!deep &&
-            buyers.map((b, i) => {
-              const [x, y] = BUYER_AT[i];
-              const fx = x + (x < 240 ? -70 : 70);
-              const fy = y + (i === 1 ? 40 : -30);
-              return <path key={`f${b.wallet}`} d={`M${x} ${y} L ${fx} ${fy}`} stroke="#2a332e" strokeDasharray="3 4" />;
-            })}
-          {deep && fund?.funder ? <path data-x="edge" pathLength={1} d={`M${dev[0]} ${dev[1]} L ${fp[0]} ${fp[1] + 8}`} stroke="#e8a23a" /> : <path d={`M${dev[0]} ${dev[1]} L ${fp[0]} ${fp[1] + 10}`} stroke="#2a332e" strokeDasharray="3 4" />}
-          <path d={`M${dev[0]} ${dev[1]} Q 300 210 ${sol[0] - 4} ${sol[1] - 6}`} stroke={deep ? "#4a5a52" : "#2a332e"} strokeDasharray={deep ? undefined : "3 4"} />
-        </g>
-        <g>
-          {!deep &&
-            buyers.map((b, i) => {
-              const [x, y] = BUYER_AT[i];
-              return q(x + (x < 240 ? -70 : 70), y + (i === 1 ? 40 : -30), `q${b.wallet}`);
-            })}
-          {buyers.map((b, i) => {
-            const [x, y] = BUYER_AT[i];
-            const name = whoOf(b) ?? short(b.wallet);
-            return (
-              <g key={`n${b.wallet}`}>
-                <circle cx={x} cy={y} r={5} fill="#e6e9e7" />
-                {label(x, y - 12, name.length > 14 ? `${name.slice(0, 13)}…` : name, "#aab2ad", `bl${b.wallet}`)}
-              </g>
-            );
-          })}
-          {deep && fund?.funder ? (
-            <g>
-              <circle cx={fp[0]} cy={fp[1]} r={6} fill="#e8a23a" />
-              {label(fp[0] + 0, fp[1] - 12, t("funded by {x}", { x: funderLabel }), "#e8a23a", "fl")}
-            </g>
-          ) : deep ? (
-            <g>
-              <circle cx={fp[0]} cy={fp[1]} r={6} fill="none" stroke="#3a4640" />
-              {label(fp[0], fp[1] - 12, funderLabel, "#7d8681", "fl")}
-            </g>
-          ) : (
-            q(fp[0], fp[1], "qf")
-          )}
-          {deep ? (
-            <g onClick={onSol} style={{ cursor: onSol ? "pointer" : undefined }}>
-              <circle cx={sol[0]} cy={sol[1]} r={6} fill="none" stroke="#f4f5f4" />
-              {label(sol[0], sol[1] + 22, t("where the SOL went →"), "#f4f5f4", "sl")}
-            </g>
-          ) : (
-            <>
-              {q(sol[0], sol[1], "qs")}
-              {label(sol[0], sol[1] + 26, t("where the SOL went"), "#7d8681", "sl")}
-            </>
-          )}
-          <circle cx={dev[0]} cy={dev[1]} r={14} fill="none" stroke="#ff5a4f" strokeOpacity={0.35} />
-          <circle cx={dev[0]} cy={dev[1]} r={7} fill="#ff5a4f" />
-          {label(dev[0], dev[1] + 28, t("dev {a}", { a: short(r.creator) }), "#ff5a4f", "dl")}
-        </g>
-      </svg>
-    </div>
+    <ul className="x-tlines">
+      {lines.map((l) => (
+        <li key={l.text} className={l.tone === "n" ? "" : `x-${l.tone}`}>
+          {l.text}
+        </li>
+      ))}
+    </ul>
   );
 }
 
 export function TracePanel({ r, access, go, unlock, span = "x-s4" }: Ctx & { span?: string }) {
   const free = useFreeDeepCheck(r.mint);
-  const fund = r.funding;
-  const known = 1 + Math.min(3, r.early.length);
   return (
     <Pn id="deep" span={span} title={t("Funding trace")} tag={access.deep ? undefined : t("Pro")} meta={access.deep ? t("who paid the dev") : t("deep check")}>
-      <TraceGraph r={r} deep={access.deep} onSol={() => go("sol")} />
+      <TraceLines r={r} />
       <div className="x-cap">
         {access.deep ? (
           <>
             <div>
-              <b>{fund?.funder ? (fund.funderIsHot || fund.funderService ? t("Funded from {x}", { x: fund.funderService ?? fund.funderLabel ?? t("an exchange") }) : t("Funder paid {n} other creators", { n: fund.siblings.length })) : fund ? t("No funding transfer found") : t("Not traced yet")}</b>
-              <span>{fund?.funder && !fund.funderIsHot ? t("{l} launches · {d} dumps between them in 48 h", { l: fund.siblingLaunches48h, d: fund.siblingDumped48h }) : t("the dev wallet's own transfers")}</span>
+              <span>{t("Wallets, the other creators and where the SOL went, on one map.")}</span>
             </div>
             <button type="button" className="x-mbtn" onClick={() => go("trace")}>
               {t("Open the map")}
@@ -1129,8 +1043,7 @@ export function TracePanel({ r, access, go, unlock, span = "x-s4" }: Ctx & { spa
         ) : (
           <>
             <div>
-              <b>{t("{n} wallets known, funders locked", { n: known })}</b>
-              <span>{free.message ? t(free.message) : t("1 free deep check a week, opens soon")}</span>
+              <span>{free.message ? t(free.message) : t("Which wallets, the other creators and where the SOL went: deep check, 1 free a week soon.")}</span>
             </div>
             <button type="button" className="x-mbtn" onClick={unlock}>
               {t("Unlock")}

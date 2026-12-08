@@ -14,7 +14,7 @@ import { usdShort } from "./Market";
 import { insideOf, timingOf } from "./Calls";
 import { Dossier } from "./Dossier";
 import { ClaimsPanel } from "./Claims";
-import { DevPanel, FirstPanel, ProPanel, SetupPanel, TraceGraph, TracePanel } from "./Panels";
+import { DevPanel, FirstPanel, ProPanel, SetupPanel, TraceLines, TracePanel } from "./Panels";
 import { Kv, LockRow, Pn, type Ctx } from "./ui";
 import { useFreeDeepCheck } from "./access";
 
@@ -452,7 +452,7 @@ function Locked({ x, title, what, graph }: { x: Ctx; title: string; what: string
     <>
       <Pn span="x-s8" title={title} tag={t("Pro")} meta={t("deep check")}>
         <div className="x-lock">
-          {graph && <TraceGraph r={x.r} deep={false} />}
+          {graph && <TraceLines r={x.r} />}
           <LockRow text={what} onUnlock={x.unlock} label={t("Free deep check")} />
           <DeepNote />
         </div>
@@ -470,6 +470,7 @@ export function TraceSection(x: Ctx) {
   return (
     <>
       <Pn span="x-s5" title={t("Who paid for the creator")} meta={evm(r) ? where(r) : t("traced on Solana")}>
+        <TraceLines r={r} />
         {!fund && <p className="x-note">{evm(r) ? t("Not traced on {chain}: the zoo reads {venue}'s launches and trades there, not wallet transfers yet.", { chain: where(r), venue: venueOfChain(r.mint) }) : t("Not traced yet. It is queued: open this again in a minute.")}</p>}
         {fund && !fund.funder && <p className="x-note">{t("No funding transfer in the creator's recent history.")}</p>}
         {fund?.funder && (
