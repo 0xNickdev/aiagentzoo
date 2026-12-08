@@ -638,7 +638,17 @@ export class Adopter {
       where = curve;
     }
     const opening: Pick<Where, "kind" | "venue"> = w.kind === "pumpswap" ? { kind: "curve" } : w.poolVenue ? { kind: "curve", venue: w.venue } : w;
-    const first = (await this.walk(where, until)).oldest;
+    const curveWalk = await this.walk(where, until);
+    let first = curveWalk.oldest;
+    // A pool opened straight on PumpSwap has no pump.fun curve behind it: the pool's own first transaction is its
+    // opening, and whoever signed it opened the coin's market.
+    let fromPool = false;
+    // Only when the curve has no transactions at all: a busy curve that ran past the page limit is still a pump.fun
+    // launch, and its pool was opened by pump.fun's migration, not by the dev.
+    if (!first && !curveWalk.newest.length && w.kind === "pumpswap" && where !== w.pool) {
+      first = (await this.walk(w.pool, until)).oldest;
+      fromPool = first !== null;
+    }
     let found: Parameters<PumpTape["fillOpening"]>[1] = {};
     if (first) {
       const tx = await patient(() => this.getTx(first.signature), this.backoffMs);
@@ -652,7 +662,7 @@ export class Adopter {
     }
     const born = Date.now() < until ? await firstSeen(mint, (m, p) => patient(() => this.rpc(m, p), this.backoffMs), 2) : null;
     this.tape.fillOpening(mint, { ...found, ...(born ? { mintCreatedAt: born.at } : {}) });
-    this.log(`adopt ${mint}: opening ${found.creator ? `by ${found.creator}` : "not found"}`);
+    this.log(`adopt ${mint}: opening ${found.creator ? `by ${found.creator}${fromPool ? " (pool opened on PumpSwap, no curve)" : ""}` : "not found"}`);
   }
 
   /** An account's signatures, newest first, in pages of 250: the first page is its recent trades, the last its opening. */
