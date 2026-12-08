@@ -58,32 +58,44 @@ const MONEY: Record<string, bigint> = {
  * One pace for every funding read on this node: the history RPC refuses bursts (429), and a refused read is a buyer
  * left untraced. Calls start at most FUNDING_RPS a second, FUNDING_PARALLEL at once.
  */
-const RPS = Number(process.env.FUNDING_RPS) || 8;
-const PARALLEL = Number(process.env.FUNDING_PARALLEL) || 4;
-let nextStart = 0;
-let running = 0;
-const waiting: Array<() => void> = [];
-async function paced<T>(fn: () => Promise<T>): Promise<T> {
-  if (running >= PARALLEL) await new Promise<void>((r) => waiting.push(r));
-  running += 1;
+/** A queue of reads on one RPC key, paced to what the key allows. */
+export interface Lane {
+  url: string;
+  rps: number;
+  parallel: number;
+  nextStart: number;
+  running: number;
+  waiting: Array<() => void>;
+}
+const lane = (url: string, rps: number, parallel: number): Lane => ({ url, rps, parallel, nextStart: 0, running: 0, waiting: [] });
+/** The background tracers' lane. */
+const BACKGROUND = lane(RPC, Number(process.env.FUNDING_RPS) || 8, Number(process.env.FUNDING_PARALLEL) || 4);
+/**
+ * What a person waits on (the x-ray's money trail of the biggest buyers): its own key when XRAY_RPC_URL is set, so it
+ * never queues behind the background tracers.
+ */
+export const XRAY_LANE: Lane = process.env.XRAY_RPC_URL ? lane(process.env.XRAY_RPC_URL, Number(process.env.XRAY_RPS) || 20, Number(process.env.XRAY_PARALLEL) || 8) : BACKGROUND;
+async function paced<T>(q: Lane, fn: () => Promise<T>): Promise<T> {
+  if (q.running >= q.parallel) await new Promise<void>((r) => q.waiting.push(r));
+  q.running += 1;
   try {
     const now = Date.now();
-    const at = Math.max(now, nextStart);
-    nextStart = at + 1000 / RPS;
+    const at = Math.max(now, q.nextStart);
+    q.nextStart = at + 1000 / q.rps;
     if (at > now) await new Promise((r) => setTimeout(r, at - now));
     return await fn();
   } finally {
-    running -= 1;
-    waiting.shift()?.();
+    q.running -= 1;
+    q.waiting.shift()?.();
   }
 }
 
 /** An RPC call that tells a failure (rate limit, timeout) apart from an empty answer. */
-async function call<T>(method: string, params: unknown[], fetchFn: typeof fetch): Promise<{ ok: true; result: T | null } | { ok: false; err: string }> {
+async function call<T>(method: string, params: unknown[], fetchFn: typeof fetch, q: Lane = BACKGROUND): Promise<{ ok: true; result: T | null } | { ok: false; err: string }> {
   let err = "";
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const r = await paced(() => fetchFn(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(8_000) }));
+      const r = await paced(q, () => fetchFn(q.url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(8_000) }));
       if (r.status === 429 || r.status >= 500) throw new Error(`http ${r.status}`);
       const body = (await r.json()) as { result?: T; error?: { code?: number; message?: string } };
       // Method not found or bad params is an answer; anything else (a rate limit inside a 200) is worth asking again.
@@ -158,10 +170,10 @@ const keepWhole = (wallet: string, list: Sig[]) => {
 };
 /** Transactions do not change once confirmed: each is read once, by the funder read and the top-up read alike. */
 const txs = new Map<string, ParsedTx>();
-async function readTx(signature: string, fetchFn: typeof fetch): Promise<{ ok: true; result: ParsedTx | null } | { ok: false; err: string }> {
+async function readTx(signature: string, fetchFn: typeof fetch, q: Lane = BACKGROUND): Promise<{ ok: true; result: ParsedTx | null } | { ok: false; err: string }> {
   const hit = txs.get(signature);
   if (hit) return { ok: true, result: hit };
-  const r = await call<ParsedTx>("getTransaction", [signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 1 }], fetchFn);
+  const r = await call<ParsedTx>("getTransaction", [signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 1 }], fetchFn, q);
   if (r.ok && r.result) {
     txs.set(signature, r.result);
     if (txs.size > 20_000) txs.delete(txs.keys().next().value!);
@@ -169,12 +181,12 @@ async function readTx(signature: string, fetchFn: typeof fetch): Promise<{ ok: t
   return r;
 }
 
-export async function readFunder(wallet: string, fetchFn: typeof fetch): Promise<FunderRead> {
+export async function readFunder(wallet: string, fetchFn: typeof fetch, q: Lane = BACKGROUND): Promise<FunderRead> {
   // The funding is the wallet's first transfer in, so read back to the very start of its history:
   // a serial launcher's latest pages are all launches, its funding sits under them.
   let sigs: Sig[] = [];
   // Helius answers oldest-first in one call; any other RPC falls back to paging back through the history.
-  const first = await call<{ data?: Sig[] }>("getTransactionsForAddress", [wallet, { sortOrder: "asc", limit: 8, transactionDetails: "signatures" }], fetchFn);
+  const first = await call<{ data?: Sig[] }>("getTransactionsForAddress", [wallet, { sortOrder: "asc", limit: 8, transactionDetails: "signatures" }], fetchFn, q);
   if (first.ok && first.result?.data?.length) {
     sigs = first.result.data;
     if (sigs.length < 8) keepWhole(wallet, sigs);
@@ -184,7 +196,7 @@ export async function readFunder(wallet: string, fetchFn: typeof fetch): Promise
     let done = false;
     let pages = 0;
     for (let page = 0; page < 8; page++) {
-      const got = await call<Sig[]>("getSignaturesForAddress", [wallet, { limit: 1000, ...(before ? { before } : {}) }], fetchFn);
+      const got = await call<Sig[]>("getSignaturesForAddress", [wallet, { limit: 1000, ...(before ? { before } : {}) }], fetchFn, q);
       if (!got.ok) return { funder: null, why: "rpc", err: got.err };
       const list = got.result ?? [];
       if (!list.length) {
@@ -209,7 +221,7 @@ export async function readFunder(wallet: string, fetchFn: typeof fetch): Promise
   const firstAt = typeof sigs[0]!.blockTime === "number" ? sigs[0]!.blockTime * 1000 : undefined;
   const age = firstAt != null ? { firstAt } : {};
   // Oldest first: the funding is nearly always the first or second transaction, so those two are read before the rest.
-  const get = (list: Sig[]) => Promise.all(list.map(({ signature }) => readTx(signature, fetchFn)));
+  const get = (list: Sig[]) => Promise.all(list.map(({ signature }) => readTx(signature, fetchFn, q)));
   const txs = await get(sigs.slice(0, 2));
   if (!txs.some((t) => t.ok && fundingIn(t.result, wallet))) txs.push(...(await get(sigs.slice(2, 6))));
   let failed = "";
@@ -228,19 +240,19 @@ export async function readFunder(wallet: string, fetchFn: typeof fetch): Promise
  * Who topped `wallet` up just before it bought (at `at`, ms): the three transactions before the buy, nearest first. A
  * wallet first funded from an exchange can still be filled by one hand right before it buys.
  */
-export async function readTopUp(wallet: string, at: number, fetchFn: typeof fetch): Promise<FunderRead> {
+export async function readTopUp(wallet: string, at: number, fetchFn: typeof fetch, q: Lane = BACKGROUND): Promise<FunderRead> {
   const t = Math.floor(at / 1000);
   // Read whole already, and after the buy: the history up to the buy is all there.
   const known = whole.get(wallet);
   const fresh = known && (known[known.length - 1]?.blockTime ?? 0) >= t ? [...known].reverse() : null;
   let before: string | undefined;
   for (let page = 0; page < 2; page++) {
-    const got = fresh ? ({ ok: true, result: fresh } as const) : await call<Sig[]>("getSignaturesForAddress", [wallet, { limit: 100, ...(before ? { before } : {}) }], fetchFn);
+    const got = fresh ? ({ ok: true, result: fresh } as const) : await call<Sig[]>("getSignaturesForAddress", [wallet, { limit: 100, ...(before ? { before } : {}) }], fetchFn, q);
     if (!got.ok) return { funder: null, why: "rpc", err: got.err };
     const list = got.result ?? [];
     const prior = list.filter((x) => !x.err && x.blockTime != null && x.blockTime <= t);
     if (prior.length || list.length < 100 || fresh) {
-      const near = await Promise.all(prior.slice(0, 3).map(({ signature }) => readTx(signature, fetchFn)));
+      const near = await Promise.all(prior.slice(0, 3).map(({ signature }) => readTx(signature, fetchFn, q)));
       let failed = "";
       for (const x of near) {
         if (!x.ok) {

@@ -6,7 +6,7 @@
  * were paid by one owner.
  */
 import { exchangeOf, launcherOf } from "./exchanges.ts";
-import { fundersEnabled, readFunder, readTopUp, type FunderRead } from "./funders.ts";
+import { fundersEnabled, readFunder, readTopUp, XRAY_LANE, type FunderRead } from "./funders.ts";
 
 /**
  * The 24 biggest buyers: the first 12 followed 4 hops back, the next 12 two (a hand spread thin still sits among them).
@@ -54,7 +54,7 @@ const funders = new Map<string, FunderRead>();
 const cachedFunder: Funder = async (w) => {
   const hit = funders.get(w);
   if (hit) return hit;
-  const f = await readFunder(w, fetch);
+  const f = await readFunder(w, fetch, XRAY_LANE);
   if (f.why !== "rpc") funders.set(w, f);
   if (funders.size > 50_000) funders.delete(funders.keys().next().value!);
   return f;
@@ -65,7 +65,7 @@ const cachedTopUp: TopUp = async (w, at) => {
   const k = `${w}:${at}`;
   const hit = topUps.get(k);
   if (hit) return hit;
-  const f = await readTopUp(w, at, fetch);
+  const f = await readTopUp(w, at, fetch, XRAY_LANE);
   if (f.why !== "rpc") topUps.set(k, f);
   if (topUps.size > 50_000) topUps.delete(topUps.keys().next().value!);
   return f;
