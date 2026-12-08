@@ -29,11 +29,12 @@ export { oddsOutsideOf } from "../chain/live-odds.ts";
 
 /** The pre-trade check and the X-Ray, its track record and holder keys. */
 /** A kept record stops where the record stops: a green on it says nothing about what came after. */
-export function recordNote(recordedAt: number, createdAt: number): string {
+export function recordNote(recordedAt: number, createdAt: number, why?: string | null): string {
   const day = new Date(recordedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
   const h = Math.max(0, (recordedAt - createdAt) / 3_600_000);
   const after = h < 48 ? `${Math.max(1, Math.round(h))} h` : `${Math.round(h / 24)} days`;
-  return `trades here stop at our record of ${day}, ${after} after launch: anything later is not in this check`;
+  // Why it is not read live now, when the live read said (a pool against WBTC, no pool found): the reader asks "why old?".
+  return `trades here stop at our record of ${day}, ${after} after launch: anything later is not in this check${why ? `. Not read live: ${why}` : ""}`;
 }
 
 /** A moment as the notes say it: day, month, hour and minute in UTC. */
@@ -116,12 +117,14 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     // Not on the tape: read from the chain now and followed live from here on. What the long memory kept of its launch
     // (creator, launch time, first wallets, bundle) is handed over and kept: it is better than a rebuild.
     let memo: typeof past = null;
+    let missedWhy: string | null = null;
     if (!found && adoption.current) {
       const s = await adoption.current.ensure(mint, deep ? 6_000 : 2_500, past ? { creator: past.creator, createdAt: past.createdAt, name: past.name, symbol: past.symbol } : undefined);
       if (s.state === "tracked") {
         found = tape.token(mint);
         if (found) [memo, past] = [past, null];
       } else if (past) {
+        if (s.state === "missed") missedWhy = s.reason;
         // Still reading, or missed: the memory answers now, the live state follows on the next ask.
       } else if (s.state === "reading" || s.state === "busy") {
         const etaSec = s.state === "reading" ? s.etaSec : 30;
@@ -231,7 +234,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     if (deep && found && !check.pending?.length) noteDeepRead(mint, check.verdict, check.reasons[0] ?? null);
     res.setHeader("cache-control", "no-store");
     const memory = past ? { fromHistory: true, historySince: history!.since(), recordedAt: past.recordedAt } : {};
-    if (past) check.notes.unshift(recordNote(past.recordedAt, past.createdAt));
+    if (past) check.notes.unshift(recordNote(past.recordedAt, past.createdAt, missedWhy));
     const image = socials.image(mint);
     if (!image) socials.want(mint);
     // A pool opened straight on PumpSwap that the node read from its own transactions: no launch on record, the pool is the record.
