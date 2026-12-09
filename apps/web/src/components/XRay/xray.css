@@ -600,3 +600,13 @@
   /* Text links keep their look; the space a finger hits grows around them. */
   .x-more, .x-pb .x-link { display: inline-flex; align-items: center; min-height: 40px; }
 }
+/* The odds as the headline where the verdict word cannot separate (caution, no red flags). */
+.x-vodds { align-items: flex-end; }
+.x-vodds h1 { color: var(--fg); font-variant-numeric: tabular-nums; }
+.x-vodds h1 small { font-size: 0.5em; margin-left: 2px; color: var(--fg-3); letter-spacing: 0; }
+.x-vodds h1.x-low { color: var(--fg-4); }
+.x-vodds span { color: var(--fg-3); font-size: 12.5px; line-height: 1.45; padding-bottom: 4px; }
+.x-vflags { margin: 0 0 10px; font-size: 13px; font-weight: 500; color: var(--fg-3); display: flex; align-items: center; gap: 7px; }
+.x-vflags::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--fg-4); flex: none; }
+.x-vflags.x-w { color: var(--warn); } .x-vflags.x-w::before { background: var(--warn); }
+.x-vflags.x-up { color: var(--lit); } .x-vflags.x-up::before { background: var(--lit); }

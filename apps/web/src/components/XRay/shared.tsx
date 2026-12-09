@@ -86,6 +86,16 @@ export const VWORD: Record<string, { w: string; long?: boolean }> = {
 /** Clean so far but its launch is still being read back: said as reading, since the launch can turn it red. */
 export const stillReading = (c: { verdict: string; pending?: string[] }) => c.verdict === "pass" && Boolean(c.pending?.includes("launch"));
 
+/**
+ * The odds as the headline: on caution and no red flags, where the word cannot separate (caution is on almost every
+ * coin with buyers; the run odds rank launches far better). Null for avoid (hard stops keep their word), a launch still
+ * being read, odds already settled, or a graduated coin.
+ */
+export const oddsLead = (c: XRayReport["check"]) => {
+  const o = c.odds;
+  return o && Number.isFinite(o.run) && !o.settled && !c.facts?.graduated && (c.verdict === "caution" || c.verdict === "pass") && !stillReading(c) ? o : null;
+};
+
 export const TONE: Record<Verdict, { label: string; color: string }> = {
   avoid: { label: "AVOID", color: "#ff5a4f" },
   caution: { label: "CAUTION", color: "#e8a23a" },

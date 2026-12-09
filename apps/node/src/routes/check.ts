@@ -231,7 +231,7 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
       }
     }
     // The feed shows what the x-ray found, not the milder read it made before holders and funders were in.
-    if (deep && found && !check.pending?.length) noteDeepRead(mint, check.verdict, check.reasons[0] ?? null);
+    if (deep && found && !check.pending?.length) noteDeepRead(mint, check.verdict, check.reasons);
     res.setHeader("cache-control", "no-store");
     const memory = past ? { fromHistory: true, historySince: history!.since(), recordedAt: past.recordedAt } : {};
     if (past) check.notes.unshift(recordNote(past.recordedAt, past.createdAt, missedWhy));

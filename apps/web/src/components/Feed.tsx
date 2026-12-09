@@ -27,6 +27,8 @@ interface Coin {
   /** Coinbase-style label from the check: the volume is wallets selling back what they bought, or bump bots. */
   artificialVolume?: { pct: number | null; bumps: number } | null;
   reason: string | null;
+  /** Reasons worse than what most coins with buyers carry; absent from an older node. */
+  flags?: number;
   /** Other launches by the same wallet folded into this row on this board. */
   more?: number;
   buyers: number;
@@ -173,8 +175,54 @@ function Pic({ c }: { c: Coin }) {
   );
 }
 
+/**
+ * The odds a trader on this board asks: the first line above its cap with the freshest read, else minute five's run
+ * odds. They lead the row: caution is on almost every coin with buyers, the odds tell them apart.
+ */
+function oddsOf(c: Coin): { text: string; title: string } | null {
+  const n = c.odds?.next;
+  if (n && (n.read === "now" || Date.now() - c.createdAt < ODDS_KEPT_MS))
+    return {
+      text: t("{p}% to pass {c}", { p: oddsPct(n.p), c: n.capUsd !== null ? usd(n.capUsd) : `${n.capSol} SOL` }),
+      title: n.read === "now" ? t("from where the curve stands now") : n.read === "early" ? t("an early read, before minute five") : t("as read at minute five"),
+    };
+  if (c.odds && Number.isFinite(c.odds.run) && c.odds.next === undefined) return { text: t("{p}% to pass 85 SOL", { p: oddsPct(c.odds.run) }), title: t("as read at minute five") };
+  return null;
+}
+
+/** Beside the odds: what is worse than usual on this coin, as a count; the reason itself is under the row. */
+function Flags({ c }: { c: Coin }) {
+  if (c.verdict === "pass")
+    return (
+      <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border border-lit-edge px-1.5 text-[11.5px] font-medium text-lit">
+        <span className="h-1.5 w-1.5 rounded-full bg-lit" />
+        {t("no red flags")}
+      </span>
+    );
+  const n = c.flags;
+  if (n === undefined)
+    return (
+      <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border border-[#4a3a22] px-1.5 text-[11.5px] font-medium text-warn">
+        <span className="h-1.5 w-1.5 rounded-full bg-warn" />
+        {t("caution")}
+      </span>
+    );
+  return n > 0 ? (
+    <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border border-[#4a3a22] px-1.5 text-[11.5px] font-medium text-warn" title={t("worse than what most coins with buyers carry")}>
+      <span className="h-1.5 w-1.5 rounded-full bg-warn" />
+      {n === 1 ? t("1 flag") : t("{n} flags", { n })}
+    </span>
+  ) : (
+    <span className="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border border-line-2 px-1.5 text-[11.5px] text-fg-2" title={t("a dev who sold, a sniper ring or a sold launch bundle: what most coins with buyers carry")}>
+      <span className="h-1.5 w-1.5 rounded-full bg-[#59605c]" />
+      {t("usual flags")}
+    </span>
+  );
+}
+
 function Row({ c, solUsd, amount, onState }: { c: Coin; solUsd: number | null; amount: string; onState: (m: string | null) => void }) {
   const pass = c.verdict === "pass";
+  const odds = oddsOf(c);
   const capUsd = c.capSol !== null && solUsd ? c.capSol * solUsd : null;
   // The cap it first showed up at: the reference once it has moved. Left out while it still reads the same.
   const shownUsd = c.shownCapSol != null && solUsd ? c.shownCapSol * solUsd : null;
@@ -216,17 +264,19 @@ function Row({ c, solUsd, amount, onState }: { c: Coin; solUsd: number | null; a
         {swapEnabled() && <Buy coin={c} amount={amount} onState={onState} />}
       </div>
       <div className="mt-2.5 flex items-center gap-2.5">
-        <span className={`inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border px-1.5 text-[11.5px] font-medium ${pass ? "border-lit-edge text-lit" : "border-[#4a3a22] text-warn"}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${pass ? "bg-lit" : "bg-warn"}`} />
-          {pass ? t("no red flags") : t("caution")}
-          {c.odds?.next && (c.odds.next.read === "now" || Date.now() - c.createdAt < ODDS_KEPT_MS) ? (
-            <span className="font-normal text-fg-2" title={c.odds.next.read === "now" ? t("from where the curve stands now") : c.odds.next.read === "early" ? t("an early read, before minute five") : t("as read at minute five")}>
-              · {t("{p}% to pass {c}", { p: oddsPct(c.odds.next.p), c: c.odds.next.capUsd !== null ? usd(c.odds.next.capUsd) : `${c.odds.next.capSol} SOL` })}
+        {odds ? (
+          <>
+            <span className="inline-flex h-5 shrink-0 items-center rounded-[4px] border border-line-2 px-1.5 text-[11.5px] font-medium text-white tabular-nums" title={odds.title}>
+              {odds.text}
             </span>
-          ) : c.odds && Number.isFinite(c.odds.run) && c.odds.next === undefined ? (
-            <span className="font-normal text-fg-2">· {t("{p}% to pass 85 SOL", { p: oddsPct(c.odds.run) })}</span>
-          ) : null}
-        </span>
+            <Flags c={c} />
+          </>
+        ) : (
+          <span className={`inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border px-1.5 text-[11.5px] font-medium ${pass ? "border-lit-edge text-lit" : "border-[#4a3a22] text-warn"}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${pass ? "bg-lit" : "bg-warn"}`} />
+            {pass ? t("no red flags") : t("caution")}
+          </span>
+        )}
         {c.more ? (
           <span className="inline-flex h-5 shrink-0 items-center rounded-[4px] border border-line-2 px-1.5 text-[11.5px] text-fg-2 tabular-nums" title={t("This wallet has {n} more launches on this board, folded into its newest", { n: c.more })}>
             {t("+{n} from this wallet", { n: c.more })}

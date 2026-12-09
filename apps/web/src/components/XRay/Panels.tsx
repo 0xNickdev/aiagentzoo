@@ -10,7 +10,7 @@ import Swap from "../Swap";
 import { factorsOf } from "../Factors";
 import { KIND, kindOf } from "../XRayRadar";
 import type { Early, XRayReport } from "./types";
-import { ageOf, capOf, launchUnread, NORTH, openingMin, READING_TONE, splitReasons, stillReading, TONE, venueLabel, VWORD } from "./shared";
+import { ageOf, capOf, launchUnread, NORTH, openingMin, oddsLead, READING_TONE, splitReasons, stillReading, TONE, venueLabel, VWORD } from "./shared";
 import { usdShort } from "./Market";
 import { TERMINALS, TradeOnEvm } from "./Trade";
 import { drawXRay } from "./shareCard";
@@ -103,6 +103,12 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
   // A volume farm over the last day of an older coin: said first, a label only (the verdict does not move on it).
   if (f?.recentVolume?.farm) badges.unshift({ k: t("Volume farm {p}%", { p: Math.round(f.recentVolume.roundTripShare * 100) }), tone: "w" });
   const shown = badges.slice(0, f?.artificialVolume ? 3 : 4);
+  // The odds lead where the verdict cannot separate: caution is on almost every coin with buyers, so its word says
+  // little; the run odds rank launches far better (lab AUC 0.77). Avoid keeps its word: those are the hard stops.
+  const lead = oddsLead(c);
+  const split = lead && c.verdict === "caution" ? splitReasons(c.reasons) : null;
+  const worseN = split ? split.story.length + split.worse.length : 0;
+  const below = lead ? lead.run < (lead.average ?? AVG) : false;
   const readings = c.reasons.length + notes.length;
   const fit = c.odds?.fit ? new Date(c.odds.fit).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : null;
   const foot = [
@@ -118,11 +124,30 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
           <span>{c.odds?.at === "5min" ? t("at 5 min") : c.odds ? t("early read") : ageOf(r)}</span>
         </div>
         <BirthNote r={r} />
-        <div className="x-vword">
-          <h1 data-x="vword" className={vw.long ? "x-long" : ""} style={{ color: tone.color }}>
-            {t(vw.w)}
-          </h1>
-        </div>
+        {lead ? (
+          <>
+            <div className="x-vword x-vodds">
+              <h1 data-x="vword" className={below ? "x-low" : ""}>
+                {oddsPct(lead.run)}
+                <small>%</small>
+              </h1>
+              <span>
+                {t("to pass {s}", { s: capOf(GRAD_SOL, lead.solUsd) })}
+                <br />
+                {lead.vsAverage > 0 ? `${lead.vsAverage < 0.1 ? "<0.1" : lead.vsAverage}× ${t("the average launch")}` : ""}
+              </span>
+            </div>
+            <p className={`x-vflags ${c.verdict === "pass" ? "x-up" : worseN ? "x-w" : ""}`}>
+              {c.verdict === "pass" ? t("No red flags") : worseN === 1 ? t("1 flag worse than usual") : worseN ? t("{n} flags worse than usual", { n: worseN }) : t("Only what most coins with buyers carry")}
+            </p>
+          </>
+        ) : (
+          <div className="x-vword">
+            <h1 data-x="vword" className={vw.long ? "x-long" : ""} style={{ color: tone.color }}>
+              {t(vw.w)}
+            </h1>
+          </div>
+        )}
         {first && <p className="x-lede">{lede ? first : marked(tChain(first))}</p>}
         {(shown.length > 0 || f?.artificialVolume) && (
           <div className="x-badges">
@@ -167,7 +192,7 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
       </section>
       {c.odds && (
         <section className="x-rblk" aria-label={t("Odds")}>
-          <OddsLine r={r} />
+          <OddsLine r={r} lead={Boolean(lead)} />
         </section>
       )}
       {children}
@@ -305,7 +330,7 @@ function useLabBin(p: number | undefined) {
 }
 
 /** Beside the chart: the odds in one block at the foot of the verdict, a bar against the average launch. */
-function OddsLine({ r }: { r: XRayReport }) {
+function OddsLine({ r, lead }: { r: XRayReport; lead?: boolean }) {
   const o = r.check.odds;
   if (!o) return null;
   const avg = o.average ?? AVG;
@@ -320,10 +345,10 @@ function OddsLine({ r }: { r: XRayReport }) {
         <span>{o.at === "5min" ? t("Odds at minute 5") : t("Odds so far")}</span>
         <span>{t("to pass {s}", { s: capOf(GRAD_SOL, o.solUsd) })}</span>
       </div>
-      <div className="x-on">
+      {!lead && <div className="x-on">
         <b className={below ? "x-d" : ""}>{oddsPct(o.run)}%</b>
         <span>{o.vsAverage > 0 ? `${o.vsAverage < 0.1 ? "<0.1" : o.vsAverage}× ${t("the average launch")}` : ""}</span>
-      </div>
+      </div>}
       <div className="x-obar" aria-hidden="true">
         <i style={{ width: `${pos(o.run) * 100}%` }} className={below ? "x-d" : ""} />
         <em style={{ left: `${pos(avg) * 100}%` }} />
@@ -1197,7 +1222,7 @@ export function SharePanel({ r, span = "x-s4" }: { r: XRayReport; span?: string 
     void drawXRay(canvas.current, r).then(() => setPng(canvas.current!.toDataURL("image/png")));
   }, [r]);
   const c = r.check;
-  const tweet = encodeURIComponent([`x-rayed $${sym(r)}: ${TONE[c.verdict].label.toLowerCase()}.`, c.reasons[0] ?? "", "", `see who you're buying from: zooaiagency.com/xray?mint=${r.mint}`].filter((x, i) => i !== 1 || x).join("\n"));
+  const tweet = encodeURIComponent([`x-rayed $${sym(r)}: ${shareLead(c)}.`, c.reasons[0] ?? "", "", `see who you're buying from: zooaiagency.com/xray?mint=${r.mint}`].filter((x, i) => i !== 1 || x).join("\n"));
   return (
     <Pn span={span} title={t("Share or watch")} meta={t("the bot pings when the dev sells")}>
       <canvas ref={canvas} hidden />
@@ -1229,4 +1254,11 @@ function BirthNote({ r }: { r: XRayReport }) {
       {b.mintCreatedAt ? t("Coin created {c}, pool opened {p}.", { c: whenOf(b.mintCreatedAt), p: whenOf(b.poolOpenedAt) }) : b.adopted ? t("Pool opened {p}.", { p: whenOf(b.poolOpenedAt) }) : ""}
     </p>
   );
+}
+
+/** The share card's first words: the odds and the verdict where the odds lead, else the verdict. */
+function shareLead(c: XRayReport["check"]): string {
+  const o = oddsLead(c);
+  const word = TONE[c.verdict].label.toLowerCase();
+  return o ? `${oddsPct(o.run)}% to pass ${capOf(GRAD_SOL, o.solUsd)}, ${word}` : word;
 }
