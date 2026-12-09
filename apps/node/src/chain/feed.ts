@@ -19,12 +19,17 @@ const DEEP_KEPT_MS = 30 * 60_000;
 const deepReads = new Map<string, { verdict: string; reason: string | null; flags: number; at: number }>();
 export function noteDeepRead(mint: string, verdict: string, reasons: string[], now = Date.now()) {
   deepReads.delete(mint);
-  deepReads.set(mint, { verdict, reason: reasons[0] ?? null, flags: worseThanUsual(reasons), at: now });
+  deepReads.set(mint, { verdict, reason: leadReason(reasons), flags: worseThanUsual(reasons), at: now });
   if (deepReads.size > 2_000) for (const [m, r] of deepReads) if (now - r.at > DEEP_KEPT_MS || deepReads.size > 2_000) deepReads.delete(m); else break;
 }
 function worseThanUsual(reasons: string[]) {
   const s = splitReasons(reasons);
   return s.story.length + s.worse.length;
+}
+/** The row's one line: the coin's story or what is worse than usual first, as the x-ray's lede, else the first reason. */
+function leadReason(reasons: string[]) {
+  const s = splitReasons(reasons);
+  return s.story[0] ?? s.worse[0] ?? reasons[0] ?? null;
 }
 function deepReadOf(mint: string, now: number) {
   const r = deepReads.get(mint);
@@ -67,7 +72,7 @@ export function feedBody(now = Date.now(), prefer?: (rec: CreatorRecord | null, 
       ...(image ? { image } : {}),
       verdict: deeperCaution ? "caution" : check.verdict,
       score: check.score,
-      reason: deeperCaution ? deep.reason : (check.reasons[0] ?? null),
+      reason: deeperCaution ? deep.reason : leadReason(check.reasons),
       // Reasons worse than what most coins with buyers carry (a dev who sold, a sniper ring, a sold launch bundle):
       // what tells two caution coins apart, said as a count beside the odds.
       flags: deeperCaution ? deep.flags : worseThanUsual(check.reasons),
