@@ -231,7 +231,8 @@ function Proof({ record }: { record: CheckRecord | null }) {
 
 function Live({ coins, live }: { coins: FeedCoin[]; live: boolean }) {
   const now = useNow(5_000);
-  const rows = coins.slice(0, 8);
+  // One coin per name: four copycat $Patchups in a row read like a broken list, not a live one.
+  const rows = coins.filter((c, i) => coins.findIndex((o) => o.symbol.toLowerCase() === c.symbol.toLowerCase()) === i).slice(0, 8);
   const hasOdds = rows.some((c) => c.odds && Number.isFinite(c.odds.run));
   return (
     <>

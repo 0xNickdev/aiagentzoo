@@ -1036,6 +1036,7 @@ export const ZH: Record<string, string> = {
   "{d} d": "{d} 天",
   "The list, the volume and the buyer and seller counts are GeckoTerminal's. Everything else is read from each pool's own transactions. Passed around is a draw of 60 trades at random: a trade counts when one wallet's bag lands in another wallet inside a single transaction and the pool ends where it started, which is a sell and a buy of the same tokens signed together. Emptied means the wallet that opened the pool took at least half of its opening SOL back out in one transaction. SOL out includes whatever that wallet's own wallets put in, so it is not a profit figure. Pools older than three days are listed with their volume only.": "榜单、成交量和买卖家数量来自 GeckoTerminal，其余都读自每个池子自己的交易。对倒是随机抽 60 笔交易：同一笔交易里一个钱包的筹码落到另一个钱包、池子前后不变，就算一笔，也就是同一批代币的一卖一买被一起签名。撤空指开池钱包在一笔交易里撤走了至少一半的开池 SOL。撤出的 SOL 包含该钱包自己的钱包投入的部分，所以不是利润数字。开池超过三天的池子只列出成交量。",
   "first seen at {c}": "首次出现时 {c}",
+  "first seen at": "首次出现时",
   "guest": "访客",
   "guests, wings and track records": "访客、馆区和战绩",
   "hash-chained": "哈希链",
@@ -3156,4 +3157,9 @@ export const ZH: Record<string, string> = {
   "A peak is not an exit: these say how often a coin got there, not what a trade made.": "峰值不是卖点：这里说的是币多常涨到那里，不是一笔交易赚了多少。",
   "Those launches, best peak": "这些发行的最高峰值",
   "{c} · {n} of {l} passed {p}": "{c} · {l} 个里有 {n} 个超过 {p}",
+  "At confirmation": "确认时",
+  "At signal": "信号时",
+  "not graduated": "未毕业",
+  "Details": "详情",
+  "Show {n} more": "再显示 {n} 个",
 };

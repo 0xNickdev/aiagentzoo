@@ -251,7 +251,13 @@ function Row({ c, solUsd, amount, onState }: { c: Coin; solUsd: number | null; a
             <span className="flex-1" />
           </>
         )}
-        {moved && <span className="min-w-0 truncate text-[11.5px] text-faint">{t("first seen at {c}", { c: usd(shownUsd!) })}</span>}
+        {/* Short of room, the words give way and the number stays: never a cut "fi" or "$...". */}
+        {moved && (
+          <span className="flex min-w-0 items-baseline gap-1 text-[11.5px] text-faint" title={t("first seen at {c}", { c: usd(shownUsd!) })}>
+            <span className="min-w-0 truncate">{t("first seen at")}</span>
+            <span className="shrink-0 tabular-nums">{usd(shownUsd!)}</span>
+          </span>
+        )}
       </div>
       {!pass && c.reason && <p className="mt-2 line-clamp-2 text-[12px] leading-snug text-fg-2">{tChain(c.reason)}</p>}
     </motion.a>

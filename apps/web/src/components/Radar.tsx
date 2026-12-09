@@ -174,6 +174,7 @@ export function RadarLive() {
   const [tg, setTg] = useState<{ code: string } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
+  const [pastShown, setPastShown] = useState(30);
   const [said, setSaid] = useState("");
   /** Holders can look at the minute-five candidates, before the minute-20 confirmation. */
   const [early, setEarly] = useState(false);
@@ -375,9 +376,14 @@ export function RadarLive() {
             <p className="px-3.5 py-8 text-center text-[12.5px] leading-[1.55] text-faint">{t("Nothing older than two hours yet.")}</p>
           ) : cards ? (
             <div>
-              {past.slice(0, 150).map((s) => (
+              {past.slice(0, pastShown).map((s) => (
                 <PastCard key={s.mint} s={s} />
               ))}
+              {past.length > pastShown && pastShown < 150 && (
+                <button type="button" onClick={() => setPastShown((n) => n + 30)} className="w-full border-t border-line px-3.5 py-3 text-center text-[12.5px] text-fg-2 hover:text-white">
+                  {t("Show {n} more", { n: Math.min(30, Math.min(past.length, 150) - pastShown) })}
+                </button>
+              )}
             </div>
           ) : (
           <div className="overflow-x-auto">
@@ -621,12 +627,18 @@ function Card({ s, spark }: { s: Signal; spark?: Array<[number, number]> }) {
 
 /** A history row as a card for a narrow column: the same six facts, two to a line. */
 function PastCard({ s }: { s: Signal }) {
-  const fact = (k: string, v: string) => (
-    <span className="flex min-w-0 justify-between gap-2">
-      <span className="text-faint">{k}</span>
-      <span className="truncate text-fg-2 tabular-nums">{v}</span>
+  // Three numbers in a row, the tags under them; the reasons and the exit guide fold away. A phone scrolled through
+  // 150 of these fully open was 48,000 pixels of the same exit guide.
+  const num = (k: string, v: string, x?: string) => (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <span className="truncate text-[11px] text-faint">{k}</span>
+      <span className="truncate text-fg-2 tabular-nums">
+        {v}
+        {x ? <span className="text-faint"> · {x}</span> : null}
+      </span>
     </span>
   );
+  const why = s.organic?.lines.length || s.stops?.length || s.stage === "confirmed";
   return (
     <div className="flex flex-col gap-2 border-b border-line px-3.5 py-3 text-[12.5px] last:border-0">
       <div className="flex items-baseline gap-2">
@@ -634,17 +646,33 @@ function PastCard({ s }: { s: Signal }) {
           ${s.symbol}
         </a>
         <Tier s={s} />
-        <span className="ml-auto text-faint tabular-nums">{t("{a} ago", { a: ago(when(s)) })}</span>
+        <span className="ml-auto shrink-0 text-faint tabular-nums">{t("{a} ago", { a: ago(when(s)) })}</span>
       </div>
-      <div className="grid grid-cols-1 gap-y-1">
-        {fact(t(s.stage === "confirmed" ? "Cap at confirmation" : "Cap at signal"), sol(s.capAtSignal))}
-        {fact(t("Highest after"), s.outcome ? `${sol(s.outcome.peakCap)} · ${times(s.outcome.peakX)}` : "-")}
-        {fact(t("Now"), s.capNow == null ? "-" : `${sol(s.capNow)} · ${times(s.xNow)}${s.drained ? ` · ${t("pool drained")}` : ""}`)}
-        {fact(t("Graduated"), s.outcome ? t(s.outcome.graduated ? "yes" : "no") : "-")}
-        {s.organic ? fact(t("Buying"), t(TAG[s.organic.tag])) : null}
+      <div className="grid grid-cols-3 gap-2">
+        {num(t(s.stage === "confirmed" ? "At confirmation" : "At signal"), sol(s.capAtSignal))}
+        {num(t("Highest after"), s.outcome ? sol(s.outcome.peakCap) : "-", s.outcome ? times(s.outcome.peakX) : undefined)}
+        {num(t("Now"), s.capNow == null ? "-" : sol(s.capNow), s.capNow == null ? undefined : times(s.xNow))}
       </div>
-      {s.organic ? <p className="text-[12px] text-dim">{s.organic.lines.map((r) => tChain(r)).join(" · ")}</p> : null}
-      <StopsExit s={s} />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-dim">
+        {s.outcome ? <span>{t(s.outcome.graduated ? "graduated" : "not graduated")}</span> : null}
+        {s.drained ? <span className="text-danger">{t("pool drained")}</span> : null}
+        {s.organic ? (
+          <span>
+            <span className="text-faint">{t("Buying")}: </span>
+            <OrganicTag s={s} />
+          </span>
+        ) : null}
+      </div>
+      {why ? (
+        <details className="group text-[12px]">
+          <summary className="cursor-pointer list-none text-faint hover:text-fg-2">
+            <span className="group-open:hidden">{t("Details")} ▸</span>
+            <span className="hidden group-open:inline">{t("Details")} ▾</span>
+          </summary>
+          {s.organic ? <p className="mt-1.5 text-dim">{s.organic.lines.map((r) => tChain(r)).join(" · ")}</p> : null}
+          <StopsExit s={s} />
+        </details>
+      ) : null}
     </div>
   );
 }
