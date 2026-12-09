@@ -285,7 +285,8 @@ function parseRaydium(tx: LaunchpadTx, ts: number): PumpEvent[] {
     const isBuy = sol > 0;
     const user = venue === "raydium" ? a[a.length - (isBuy ? 2 : 3)] : a[tx.mints.get(a[4] ?? "") === mint ? 4 : 5];
     const wallet = venue === "raydium" ? a[a.length - 1] : a[0];
-    out.push({ kind: "trade", venue, mint, user: tx.owners.get(user ?? "") ?? wallet ?? "", isBuy, sol: Math.abs(sol), tokens, ts, curveSol: null, pool });
+    const poolSol = tx.after.has(solVault) ? tx.after.get(solVault)! * per : undefined;
+    out.push({ kind: "trade", venue, mint, user: tx.owners.get(user ?? "") ?? wallet ?? "", isBuy, sol: Math.abs(sol), tokens, ts, curveSol: null, pool, ...(poolSol !== undefined ? { poolSol } : {}) });
   }
   return out;
 }
@@ -343,7 +344,8 @@ function parseVaultPools(tx: LaunchpadTx, ts: number): PumpEvent[] {
     if (!sol || !tokens) continue;
     const isBuy = sol > 0;
     const user = tx.owners.get(a[isBuy ? p.output : p.input] ?? "") ?? a[p.payer] ?? "";
-    out.push({ kind: "trade", venue: p.venue, mint, user, isBuy, sol: Math.abs(sol), tokens, ts, curveSol: null, pool });
+    const poolSol = tx.after.has(solVault) ? tx.after.get(solVault)! * per : undefined;
+    out.push({ kind: "trade", venue: p.venue, mint, user, isBuy, sol: Math.abs(sol), tokens, ts, curveSol: null, pool, ...(poolSol !== undefined ? { poolSol } : {}) });
   }
   return out;
 }

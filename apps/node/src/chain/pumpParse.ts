@@ -54,7 +54,7 @@ export type PumpEvent =
     }
   /** venue: set on a trade in a Raydium or DAMM pool, which counts only for a coin launched there or graduated into that pool. */
   /** creatorFee: SOL the trade paid the coin's creator, from pump.fun's event; absent on older events and other launchpads. */
-  | { kind: "trade"; mint: string; sol: number; tokens: number; isBuy: boolean; user: string; ts: number; curveSol: number | null; signers?: string[]; venue?: Venue; creatorFee?: number; pool?: string }
+  | { kind: "trade"; mint: string; sol: number; tokens: number; isBuy: boolean; user: string; ts: number; curveSol: number | null; signers?: string[]; venue?: Venue; creatorFee?: number; pool?: string; /** A pool trade: SOL (or its quote, in SOL) left in the pool after it. */ poolSol?: number }
   | { kind: "complete"; mint: string }
   /** A PumpSwap pool against SOL was created for this token: it graduated. */
   /** venue: a launchpad coin's migration into a Raydium or DAMM pool, which it trades in from then on. */

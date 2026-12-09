@@ -176,6 +176,11 @@ interface Buyer {
   peak?: number;
 }
 
+/**
+ * Whether a coin's trade amounts are SOL. A pump.fun curve paired with another token reports that token's amounts;
+ * Meteora's and LaunchLab's curves and every pool are read in SOL at the quote's price, whatever they trade against.
+ */
+const inSol = (t: Pick<Tracked, "quote" | "venue">) => !t.quote || Boolean(t.venue);
 const notePeak = (b: Buyer) => {
   const pos = (b.tok ?? 0) - (b.sold ?? 0);
   if (pos > (b.peak ?? 0)) b.peak = pos;
@@ -226,6 +231,8 @@ interface Tracked {
   supply?: number;
   /** The Raydium AMM v4 or CPMM pool a launch straight into Raydium opened; never one of the PumpSwap pools. */
   rayPool?: string;
+  /** When the pool's SOL was last read from a Raydium or Meteora pool trade, so a read-back never winds it back. */
+  poolSolAt?: number;
   /**
    * A LaunchLab or Meteora coin's pool after graduation (Raydium AMM v4 or CPMM, or DAMM v2) and its program: the
    * migration's pool, its trades counted as this coin's, followed like a Raydium launch's pool.
@@ -719,7 +726,7 @@ export class PumpTape {
     if (!k) return [];
     const hits: Array<{ t: Tracked; exact: boolean }> = [];
     for (const t of this.tokens.values()) {
-      if (t.quote) continue;
+      if (!inSol(t)) continue;
       const s = (t.symbol ?? "").toLowerCase();
       if (s === k) hits.push({ t, exact: true });
       else if (s.startsWith(k) || (k.length >= 3 && (t.name ?? "").toLowerCase().includes(k))) hits.push({ t, exact: false });
@@ -732,7 +739,7 @@ export class PumpTape {
   /** A coin's minute candles of the cap in SOL, oldest first: [minute (s), open, high, low, close, SOL traded]. */
   barsOf(mint: string): Array<[number, number, number, number, number, number]> | null {
     const t = this.tokens.get(mint);
-    if (!t || t.quote) return null;
+    if (!t || !inSol(t)) return null;
     const b = t.bars ?? [];
     const out: Array<[number, number, number, number, number, number]> = [];
     for (let i = 0; i < b.length; i += 6) out.push([b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!, b[i + 4]!, b[i + 5]!]);
@@ -1327,8 +1334,8 @@ export class PumpTape {
       t.cfCurve = (t.cfCurve ?? 0) + (ev.creatorFee ?? ev.sol * CURVE_CREATOR_FEE);
     }
     this.noteBundle(t, ev.user, ev.tokens, ev.sol, ev.isBuy, slot);
-    if (this.onFill && !t.quote && this.unit === "SOL") this.onFill(ev.user, t.mint, ev.sol, ev.isBuy, ev.ts || now);
-    if (!t.quote) this.noteCap(t, ev.sol, ev.tokens, ev.ts, ev.user, ev.isBuy);
+    if (this.onFill && inSol(t) && this.unit === "SOL") this.onFill(ev.user, t.mint, ev.sol, ev.isBuy, ev.ts || now);
+    if (inSol(t)) this.noteCap(t, ev.sol, ev.tokens, ev.ts, ev.user, ev.isBuy);
     if (ev.ts - t.createdAt <= 15 * 60_000) t.trades15m += 1;
     // Five minutes in, the early and churn numbers are written down once, for the check's record.
     // Only a trade between 5 and 10 minutes in can stand for "five minutes in": a token first traded later (or one
@@ -1366,12 +1373,12 @@ export class PumpTape {
       } else if (t.createSlot !== null && slot !== undefined && slot - t.createSlot <= BUNDLE_SLOTS) {
         t.launchBuys.set(ev.user, (t.launchBuys.get(ev.user) ?? 0) + ev.tokens);
       }
-      if (!t.quote) {
+      if (inSol(t)) {
         if (ev.sol > (t.maxBuy ?? 0)) t.maxBuy = ev.sol;
         if (ev.sol < TINY_BUY_SOL) t.tinyBuys = (t.tinyBuys ?? 0) + 1;
       }
       // Paired with another token, the amount is in that token, not SOL: no whale call on it.
-      if (!t.quote && ev.sol >= WHALE_SOL) this.emit(now, "whale", t, `+${ev.sol.toFixed(1)} ${this.unit} buy`, tx);
+      if (inSol(t) && ev.sol >= WHALE_SOL) this.emit(now, "whale", t, `+${ev.sol.toFixed(1)} ${this.unit} buy`, tx);
     } else {
       t.sells += 1;
       t.solOut += ev.sol;
@@ -1390,6 +1397,12 @@ export class PumpTape {
       t.curveAt = ev.ts;
     }
     if (t.ring) t.ring.push(ev.ts - t.createdAt, ev.user, ev.isBuy, ev.sol, ev.tokens, t.curveSol !== null && !t.quote && !t.venue ? curvePrice(t.curveSol) : ev.tokens > 0 ? ev.sol / ev.tokens : 0);
+    // A trade in the coin's own Raydium or Meteora pool says how much SOL the pool holds now; the latest one stands.
+    if (ev.poolSol !== undefined && ev.pool && (ev.pool === t.gradPool || ev.pool === t.rayPool) && ev.ts >= (t.poolSolAt ?? 0)) {
+      t.poolSol = ev.poolSol;
+      t.poolSolAt = ev.ts;
+      t.poolPeak = Math.max(t.poolPeak ?? 0, ev.poolSol);
+    }
   }
 
   /** The market cap this trade's price puts on the token, in SOL; dust trades say nothing about the price. */
@@ -1488,7 +1501,7 @@ export class PumpTape {
    */
   callLook(mint: string): { capSol: number | null; state: "alive" | "dead" | "between"; dumpedAt: number | null } | null {
     const t = this.tokens.get(mint);
-    if (!t || t.quote) return null;
+    if (!t || !inSol(t)) return null;
     // On pump.fun's curve the cap follows from the SOL in it; anywhere else the last trade says it.
     const capSol = !t.graduated && !t.venue ? curveCapOf(t.curveSol ?? 0) : (t.capNow ?? null);
     let state: "alive" | "dead" | "between" = "between";
@@ -1644,7 +1657,7 @@ export class PumpTape {
     if (ev.creatorFee === undefined) t.cfEst = true;
     t.cfPool = (t.cfPool ?? 0) + (ev.creatorFee ?? ev.sol * POOL_CREATOR_FEE);
     this.noteBundle(t, ev.user, ev.tokens, ev.sol, ev.isBuy, slot);
-    if (this.onFill && !t.quote && this.unit === "SOL") this.onFill(ev.user, t.mint, ev.sol, ev.isBuy, ev.ts || now);
+    if (this.onFill && inSol(t) && this.unit === "SOL") this.onFill(ev.user, t.mint, ev.sol, ev.isBuy, ev.ts || now);
     this.noteCap(t, ev.sol, ev.tokens, ev.ts, ev.user, ev.isBuy);
     if (t.ring && ev.tokens > 0) t.ring.push(ev.ts - t.createdAt, ev.user, ev.isBuy, ev.sol, ev.tokens, ev.sol / ev.tokens);
     // Trades on a side pool still count, but only the main pool says how much SOL is left.
@@ -2241,7 +2254,7 @@ export class PumpTape {
     const at = t.launchRead?.at;
     if (at) Object.assign(e, { earlyHeld: at.earlyHeld, washShare: at.washShare });
     // Unless its pool after graduation is followed (a SOL pair): then its trades there are on the tape too.
-    if (t.venue && t.graduated && !(t.gradPool && !t.quote)) {
+    if (t.venue && t.graduated && !(t.gradPool && inSol(t))) {
       const { earlyHeld: _held, ...rest } = e;
       return rest;
     }
@@ -2310,7 +2323,7 @@ export class PumpTape {
       bundlers: at ? at.bundlers : (t.bundlers?.size ?? 0),
       bundlersHeld: round(Math.min(1, bundleHeld / supplyOf(t))),
       bundlersPeak: round(Math.min(1, bundlePeak / supplyOf(t))),
-      bundledSol: t.quote ? null : round(at ? at.bundledSol : (t.bundledSol ?? 0)),
+      bundledSol: !inSol(t) ? null : round(at ? at.bundledSol : (t.bundledSol ?? 0)),
       // A pinned coin was read whole from its launch, bundles included; so was an adopted coin whose launch was read.
       // An adopted coin whose launch was not: from the oldest trade read back.
       bundlesSince: t.adopted ? (lr ? null : (t.readFrom ?? t.adoptedAt ?? null)) : t.createdAt >= this.bundleSince || this.pinned.has(t.mint) ? null : this.bundleSince,
@@ -2363,7 +2376,7 @@ export class PumpTape {
       dumpedAfterMin: t.dumpedAt === null ? null : Math.max(0, Math.round((t.dumpedAt - t.createdAt) / 60_000)),
       dumpedAfterSec: t.dumpedAt === null ? null : Math.max(0, Math.round((t.dumpedAt - t.createdAt) / 1000)),
       // In SOL only: a coin quoted in another token (LaunchLab, Meteora DBC) counts in that token, not SOL.
-      devTookSol: !t.quote && t.devIn !== undefined && t.devOut !== undefined && t.devOut > 0 ? Math.round((t.devOut - t.devIn) * 100) / 100 : null,
+      devTookSol: inSol(t) && t.devIn !== undefined && t.devOut !== undefined && t.devOut > 0 ? Math.round((t.devOut - t.devIn) * 100) / 100 : null,
       leftHolding: t.heldAtDump ?? null,
       alive: this.aliveNow(t),
       graduated: t.graduated,
@@ -2636,7 +2649,7 @@ export class PumpTape {
   /** The shape of a coin's curve buys so far: its largest single buy and the share of buys under 0.05 SOL. */
   buyShape(mint: string): { maxBuySol: number | null; tinyBuyShare: number | null } {
     const t = this.tokens.get(mint);
-    if (!t || t.quote || !t.buys) return { maxBuySol: null, tinyBuyShare: null };
+    if (!t || !inSol(t) || !t.buys) return { maxBuySol: null, tinyBuyShare: null };
     return { maxBuySol: Math.round((t.maxBuy ?? 0) * 1000) / 1000, tinyBuyShare: Math.round(((t.tinyBuys ?? 0) / t.buys) * 1000) / 1000 };
   }
 

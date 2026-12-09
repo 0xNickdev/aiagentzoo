@@ -1670,6 +1670,33 @@ test("LaunchLab and Meteora's curve are read from real mainnet transactions: the
   assert.equal(tape.token(create.mint, now)!.creator, "GDEUpEgzz3w6uff4pLAHjt94QdaWnn5jWaehU2G7yruo");
 });
 
+test("a DAMM v2 pool against WBTC, from a real mainnet transaction: read in SOL at WBTC's price once the pool is followed", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { fromRpc, parseLaunchpads } = await import("../src/chain/launchpads.ts");
+  const { fromBase58 } = await import("../src/chain/pump.ts");
+  const { setSolUsd } = await import("../src/chain/price.ts");
+  const { followQuotePool, setQuoteUsd } = await import("../src/chain/quotes.ts");
+  const fixtures = JSON.parse(readFileSync(new URL("./fixtures/launchpads.json", import.meta.url), "utf8")) as Array<{ what: string; tx: any }>;
+  const parse = () => parseLaunchpads(fromRpc(fixtures.find((f) => f.what === "damm:wbtc")!.tx, fromBase58), 0) as any[];
+  const pool = "91b1aAtR5vYuc1EDYcAWQg8gvFWbdLCKpLzKFZQp3nPE";
+  const WBTC = "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh";
+  // Not followed: no SOL side, nothing read.
+  assert.equal(parse().length, 0);
+  setSolUsd(100);
+  setQuoteUsd(WBTC, 90_000);
+  followQuotePool(pool, WBTC, (async () => new Response("{}")) as typeof fetch);
+  const [buy] = parse();
+  assert.equal(buy.venue, "damm");
+  assert.equal(buy.pool, pool);
+  assert.equal(buy.isBuy, true);
+  assert.equal(buy.mint, "3WYmcE3JC61otswaiD1nJw9zg8etxtrYWHRqsxm8ETCH");
+  // 0.00001864 WBTC in at $90,000 with SOL at $100.
+  assert.ok(Math.abs(buy.sol - 0.016776) < 0.0001);
+  // The pool's WBTC side after the trade, 0.20258721 WBTC, in SOL.
+  assert.ok(Math.abs(buy.poolSol - 182.3285) < 0.01);
+  setSolUsd(null);
+});
+
 test("a coin launched straight into a Raydium pool, from real mainnet transactions: the opener, then buys and sells", async () => {
   const { readFileSync } = await import("node:fs");
   const { fromRpc, LAUNCHLAB_PROGRAM, parseLaunchpads } = await import("../src/chain/launchpads.ts");
