@@ -1620,6 +1620,15 @@ test("LaunchLab and Meteora's curve are read from real mainnet transactions: the
   const { fromBase58, PumpTape } = await import("../src/chain/pump.ts");
   const fixtures = JSON.parse(readFileSync(new URL("./fixtures/launchpads.json", import.meta.url), "utf8")) as Array<{ what: string; tx: any }>;
   const parse = (what: string, ts = 0) => parseLaunchpads(fromRpc(fixtures.find((f) => f.what === what)!.tx, fromBase58), ts) as any[];
+  const { setSolUsd } = await import("../src/chain/price.ts");
+  const { setQuoteUsd } = await import("../src/chain/quotes.ts");
+  // Both LaunchLab curves trade against a token other than SOL: unpriced, their trades are not read at all.
+  setSolUsd(null);
+  assert.equal(parse("ll:sell").filter((e) => e.kind === "trade").length, 0);
+  // Priced, their amounts are read in SOL at that token's price.
+  setSolUsd(100);
+  setQuoteUsd("ysPp2Bt2j2UQu2tZwtSJz7JxyrmQ8GJcNJE5NyDoS5a", 1);
+  setQuoteUsd("4sWNB8zGWHkh6UnmwiEtzNxL4XrN7uK9tosbESbJFfVs", 0.5);
 
   // LaunchLab, a token with a 1% transfer fee: the seller paid 3,013,119 from their account, the curve got 1% less.
   const [sell] = parse("ll:sell");
@@ -1628,12 +1637,16 @@ test("LaunchLab and Meteora's curve are read from real mainnet transactions: the
   assert.equal(sell.user, "CogH8XVFdLBkYpdJH8CHoJKrBZxwuU95LFvQCeWYbm6N");
   assert.equal(sell.mint, "F69v8Ah1uTejFJwUDzZFoJkkH3J1QmDeEyJzvaTK2KLV");
   assert.ok(Math.abs(sell.tokens - 3_013_119.18) < 0.01);
+  // 19.92 of a $1 token at SOL $100, not 19.92 SOL.
+  assert.ok(Math.abs(sell.sol - 0.1992) < 0.0001);
   // Paired with a token other than SOL: no curve in SOL.
   assert.equal(sell.curveSol, null);
   const [buy] = parse("ll:buy");
   assert.equal(buy.isBuy, true);
   assert.equal(buy.user, "9mNmRTg3BLRtXrsM3pxAvqEFU5uh9ZtrVU6jDAf6gfhs");
   assert.ok(Math.abs(buy.tokens - 9_506_726.22) < 0.01);
+  assert.ok(Math.abs(buy.sol - 4.9034) < 0.001);
+  setSolUsd(null);
 
   // Meteora: the launch, then the first buy, routed through a temporary account closed in the same transaction.
   const [create] = parse("dbc:create", 1_000);

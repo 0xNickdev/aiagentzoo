@@ -80,7 +80,8 @@ export function dexReadOf(p: Pair, now = Date.now()): DexRead {
     priceUsd: num(p.priceUsd),
     mcapUsd: num(p.marketCap ?? p.fdv),
     liquidityUsd: num(p.liquidity?.usd),
-    poolSol: num(p.quoteToken?.address === WSOL ? p.liquidity?.quote : p.liquidity?.base),
+    // The SOL side of the pool; a pool against WBTC or USDC has none.
+    poolSol: num(p.quoteToken?.address === WSOL ? p.liquidity?.quote : p.baseToken?.address === WSOL ? p.liquidity?.base : null),
     buys24h: num(p.txns?.h24?.buys),
     sells24h: num(p.txns?.h24?.sells),
     at: now,

@@ -7,6 +7,7 @@ import { DAMM_V2_PROGRAM, DBC_PROGRAM, fromYellowstone, LAUNCHLAB_PROGRAM, parse
 import { type PrintableTx, signersOf, toolPrintOf } from "./fingerprint.ts";
 import { base58, fromBase58, parsePumpLogs, PUMP_AMM_PROGRAM, PUMP_PROGRAM, type PumpEvent, type Venue } from "./pumpParse.ts";
 import type { PumpTape } from "./pump.ts";
+import { quotePools } from "./quotes.ts";
 
 export interface StreamOptions {
   url: string;
@@ -303,7 +304,9 @@ export function startRelayFeed(t: PumpTape, { url, token, log = console.log, pos
     const byAddress = (p: { venue?: Venue }) => p.venue === "damm" || p.venue === "dlmm";
     const pools = list.filter((p) => !byAddress(p)).map((p) => p.pool);
     const damm = list.filter(byAddress).map((p) => p.pool);
-    await fetch(`${url}/follow`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ pools, damm }), signal: AbortSignal.timeout(8_000) }).catch(() => null);
+    // A pool against WBTC or USDC: the relay reads its trades in SOL only when it knows the quote.
+    const quotes = quotePools(list.map((p) => p.pool));
+    await fetch(`${url}/follow`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ pools, damm, quotes }), signal: AbortSignal.timeout(8_000) }).catch(() => null);
   };
   t.followRaydium = (pool, _now, venue) => void tellRelay([{ pool, ...(venue ? { venue } : {}) }]);
   const run = async () => {

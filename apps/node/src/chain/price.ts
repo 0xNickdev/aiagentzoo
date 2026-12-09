@@ -15,7 +15,15 @@ const state: Record<Unit, { usd: number | null; at: number; pending: boolean }> 
   ETH: { usd: null, at: 0, pending: false },
 };
 
-async function refresh(unit: Unit): Promise<void> {
+const asked: Partial<Record<Unit, Promise<void>>> = {};
+
+/** One fetch at a time per unit: a second caller waits on the one in flight. */
+function refresh(unit: Unit): Promise<void> {
+  asked[unit] ??= fetchPrice(unit).finally(() => delete asked[unit]);
+  return asked[unit]!;
+}
+
+async function fetchPrice(unit: Unit): Promise<void> {
   const s = state[unit];
   if (s.pending) return;
   s.pending = true;
@@ -40,6 +48,14 @@ export function unitUsd(unit: Unit, now = Date.now()): number | null {
 
 export function solUsd(now = Date.now()): number | null {
   return unitUsd("SOL", now);
+}
+
+/** SOL's price, waiting for the first answer when none came yet (at most the fetch's own 5 s). */
+export async function solUsdReady(): Promise<number | null> {
+  const now = solUsd();
+  if (now !== null) return now;
+  await refresh("SOL");
+  return state.SOL.usd;
 }
 
 /** For tests. */

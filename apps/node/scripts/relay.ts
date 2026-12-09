@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type ServerResponse } from "node:http";
 import { type PumpEvent, startPumpStream, type StreamSink } from "../src/chain/pump.ts";
+import { followQuotePool } from "../src/chain/quotes.ts";
 
 const TOKEN = process.env.ZOO_RELAY_TOKEN;
 const GRPC_TOKEN = process.env.SHYFT_GRPC_TOKEN;
@@ -71,7 +72,11 @@ createServer((req, res) => {
     req.on("end", () => {
       let n = 0;
       try {
-        const asked = JSON.parse(body) as { pools?: unknown; damm?: unknown };
+        const asked = JSON.parse(body) as { pools?: unknown; damm?: unknown; quotes?: unknown };
+        const isKey = (x: unknown): x is string => typeof x === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x);
+        // Pools against another token than SOL (WBTC, USDC): their trades are read in SOL at that token's price.
+        if (asked.quotes && typeof asked.quotes === "object")
+          for (const [pool, quote] of Object.entries(asked.quotes).slice(0, 2_000)) if (isKey(pool) && isKey(quote)) followQuotePool(pool, quote);
         // Raydium pools, and DAMM v2 pools (a Meteora curve's graduation), which go on a lane of their own.
         for (const [list, venue] of [[asked.pools, undefined], [asked.damm, "damm"]] as const) {
           for (const p of Array.isArray(list) ? list.slice(0, 20_000) : []) {

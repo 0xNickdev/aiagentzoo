@@ -1,5 +1,5 @@
 import { base58, type PumpEvent, Reader, type Venue, WSOL } from "./pumpParse.ts";
-import { quoteOfPool, solPerQuote } from "./quotes.ts";
+import { quoteOfPool, solPerCurveQuote, solPerQuote } from "./quotes.ts";
 
 /**
  * The other launchpads on Solana, read the same way as pump.fun: Raydium LaunchLab (bonk.fun and the platforms built
@@ -430,19 +430,22 @@ export function parseLaunchpads(tx: LaunchpadTx, ts: number): PumpEvent[] {
           const status = body.b8();
           const mint = ctx.accounts[ctx.role.mint]!;
           const quote = ctx.accounts[ctx.role.quote]!;
+          // A curve against USD1, USDC or WBTC: its amounts are that token's, read in SOL at its price now.
+          const per = quote === WSOL ? 1 : solPerCurveQuote(quote);
           const side = sideOf(ctx.role, ctx.accounts, isBuy);
           const q = 10 ** dec(quote, 9);
           const b = 10 ** dec(mint, 6);
-          out.push({
-            kind: "trade",
-            mint,
-            user: side.owner,
-            isBuy,
-            sol: Number(isBuy ? amountIn : amountOut) / q,
-            tokens: moved(side.account, Number(isBuy ? amountOut : amountIn) / b),
-            ts,
-            curveSol: quote === WSOL ? Number(quoteAfter) / q : null,
-          });
+          if (per !== null)
+            out.push({
+              kind: "trade",
+              mint,
+              user: side.owner,
+              isBuy,
+              sol: (Number(isBuy ? amountIn : amountOut) / q) * per,
+              tokens: moved(side.account, Number(isBuy ? amountOut : amountIn) / b),
+              ts,
+              curveSol: quote === WSOL ? Number(quoteAfter) / q : null,
+            });
           // Migrate: the curve filled and the pool moves to Raydium.
           if (status === 1) out.push({ kind: "complete", mint });
         }
@@ -472,6 +475,8 @@ export function parseLaunchpads(tx: LaunchpadTx, ts: number): PumpEvent[] {
           const isBuy = direction === 1;
           const mint = ctx.accounts[ctx.role.mint]!;
           const quote = ctx.accounts[ctx.role.quote]!;
+          const per = quote === WSOL ? 1 : solPerCurveQuote(quote);
+          if (per === null) continue;
           const side = sideOf(ctx.role, ctx.accounts, isBuy);
           const q = 10 ** dec(quote, 9);
           const b = 10 ** dec(mint, 6);
@@ -480,7 +485,7 @@ export function parseLaunchpads(tx: LaunchpadTx, ts: number): PumpEvent[] {
             mint,
             user: side.owner,
             isBuy,
-            sol: Number(isBuy ? inIncludingFee : output) / q,
+            sol: (Number(isBuy ? inIncludingFee : output) / q) * per,
             tokens: moved(side.account, Number(isBuy ? output : inIncludingFee) / b),
             ts,
             curveSol: quote === WSOL ? Number(quoteReserve) / q : null,
