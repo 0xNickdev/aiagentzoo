@@ -306,7 +306,14 @@ export function startRelayFeed(t: PumpTape, { url, token, log = console.log, pos
     const damm = list.filter(byAddress).map((p) => p.pool);
     // A pool against WBTC or USDC: the relay reads its trades in SOL only when it knows the quote.
     const quotes = quotePools(list.map((p) => p.pool));
-    await fetch(`${url}/follow`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ pools, damm, quotes }), signal: AbortSignal.timeout(8_000) }).catch(() => null);
+    const body = JSON.stringify({ pools, damm, quotes });
+    // Told right after a restart, while north catches up on the backlog, the call can time out: asked again, then said.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const r = await fetch(`${url}/follow`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+      if (r?.ok) return;
+      await new Promise((ok) => setTimeout(ok, 15_000 * 2 ** attempt));
+    }
+    log(`[chain] relay: could not tell it of ${list.length} pools`);
   };
   t.followRaydium = (pool, _now, venue) => void tellRelay([{ pool, ...(venue ? { venue } : {}) }]);
   const run = async () => {
