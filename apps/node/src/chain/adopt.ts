@@ -2,6 +2,7 @@ import { DAMM_V2_PROGRAM, DBC_POOL_AUTHORITY, DBC_PROGRAM, DLMM_PROGRAM, fromRpc
 import { firstSeen, programAddress, readPoolMeta } from "./poolMeta.ts";
 import { base58, fromBase58, parsePumpLogs, PUMP_AMM_PROGRAM, PUMP_PROGRAM, type PumpEvent, type Venue } from "./pumpParse.ts";
 import type { DexRead, PumpTape } from "./pump.ts";
+import { ensureQuotePool } from "./quotes.ts";
 
 /**
  * A coin asked about that launched before the stream watched: found and read from the chain on demand, then kept on
@@ -117,6 +118,8 @@ export interface Where {
   curve?: string;
   listedAt: number | null;
   dex?: DexRead;
+  /** The pool trades the coin against this token, not SOL: its trades are read in SOL at that token's price now. */
+  quoteMint?: string;
 }
 
 /** Which program owns an account, and so what it is. */
@@ -180,15 +183,25 @@ export async function findPool(mint: string, rpc: Rpc, fetchFn: typeof fetch = f
     const listed = (Array.isArray(pairs) ? pairs : []).filter((p) => p.pairAddress).sort((a, b) => (b.liquidity?.usd ?? 0) - (a.liquidity?.usd ?? 0));
     let side: Where | null = null;
     let notSol: string | null = null;
-    for (const p of [...listed.filter(isSol).slice(0, 4), ...listed.filter((p) => !isSol(p)).slice(0, 2)]) {
+    // A SOL pool goes first unless it is a sliver next to the coin's real market (a $90 SOL pool beside $18K in WBTC).
+    const deepest = listed[0]?.liquidity?.usd ?? 0;
+    const solFirst = listed.filter((p) => isSol(p) && (p.liquidity?.usd ?? 0) >= deepest * 0.2);
+    const order = [...solFirst.slice(0, 4), ...listed.filter((p) => !solFirst.includes(p)).slice(0, 4)];
+    for (const p of order) {
       const o = await ownerOf(p.pairAddress!, rpc);
       const what = o ? OWNERS[o.owner] : undefined;
       if (!what) continue;
+      let quote: string | undefined;
       if (what.kind === "raydium" && !isSol(p)) {
-        notSol ??= (p.quoteToken?.address === mint ? p.baseToken : p.quoteToken)?.symbol || "another token";
-        continue;
+        // Against USDC, WBTC or a tokenized stock: read in SOL at that token's price, when it has one.
+        const other = p.quoteToken?.address === mint ? p.baseToken : p.quoteToken;
+        if (!other?.address || !(await ensureQuotePool(p.pairAddress!, other.address, fetchFn))) {
+          notSol ??= other?.symbol || "another token";
+          continue;
+        }
+        quote = other.address;
       }
-      const w: Where = { ...what, pool: p.pairAddress!, listedAt: p.pairCreatedAt ?? null, dex: dexReadOf(p) };
+      const w: Where = { ...what, pool: p.pairAddress!, listedAt: p.pairCreatedAt ?? null, dex: dexReadOf(p), ...(quote ? { quoteMint: quote } : {}) };
       // A DAMM pool may be a Meteora coin's graduation, a Raydium pool a LaunchLab coin's.
       const grad = what.kind === "raydium" && what.venue !== "dlmm" ? await graduatedFrom(mint, w, rpc) : null;
       if (grad) return { ...w, ...grad };

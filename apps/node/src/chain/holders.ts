@@ -1,4 +1,5 @@
 import { isOnCurve } from "./curve.ts";
+import { quoteOfPool, solPerQuote } from "./quotes.ts";
 import { rpc as historyRpc } from "./funders.ts";
 import { fromBase58 } from "./pump.ts";
 /**
@@ -137,13 +138,17 @@ export const holdersEnabled = () => Boolean(RPC());
 /** The SOL a PumpSwap pool holds right now, from its wrapped-SOL vault: the tape only knows the last trade it saw. */
 export async function poolSolOf(pool: string, f: typeof fetch = fetch): Promise<number | null> {
   if (!RPC()) return null;
+  // A pool against USDC or WBTC the x-ray follows: its quote side, in SOL at that token's price now.
+  const quote = quoteOfPool(pool);
+  const per = quote ? solPerQuote(quote) : 1;
+  if (per === null) return null;
   const r = await rpc<{ value: Array<{ account: { data: { parsed: { info: { tokenAmount: { uiAmount: number | null } } } } } }> }>(
     "getTokenAccountsByOwner",
-    [pool, { mint: "So11111111111111111111111111111111111111112" }, { encoding: "jsonParsed" }],
+    [pool, { mint: quote ?? "So11111111111111111111111111111111111111112" }, { encoding: "jsonParsed" }],
     f,
   );
   if (!r?.value?.length) return null;
-  return r.value.reduce((n, a) => n + (a.account.data.parsed.info.tokenAmount.uiAmount ?? 0), 0);
+  return r.value.reduce((n, a) => n + (a.account.data.parsed.info.tokenAmount.uiAmount ?? 0), 0) * per;
 }
 
 const rightsCache = new Map<string, { at: number; rights: TokenRights | null }>();

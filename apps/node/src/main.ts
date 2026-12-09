@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Enclosure, FeedLedger, HttpTransport, PeerDirectory, PublicLog } from "@aiagentzoo/sdk";
 import { nightWatch } from "./agents/nightWatch.ts";
 import { loadConfig } from "./config.ts";
+import { keepQuotePools } from "./chain/quotes.ts";
 import { GuestHouse } from "./guests.ts";
 import { startTelegram } from "./telegram.ts";
 import { startWatchdog } from "./watchdog.ts";
@@ -172,6 +173,8 @@ if (config.role === "north") {
   // With a Helius key its launch is read too, oldest first: up to ADOPT_LAUNCH_TXS transactions (3,000 by default, 10
   // credits per 100, so about 300 credits a coin at most).
   const launchUrl = historyUrl();
+  // Pools against USDC, WBTC or a tokenized stock the x-ray adopted: still read in SOL after a restart.
+  keepQuotePools(join(config.dataDir, "quote-pools.json"));
   adoption.current = new Adopter(tape, {
     rpc: (method, params) => rpcRead(method, params),
     ...(launchUrl ? { history: historyRpc(launchUrl, fetch, (m) => console.log(`[${config.id}] launch read: ${m}`)), launchTxs: Number(process.env.ADOPT_LAUNCH_TXS) || 3_000 } : {}),

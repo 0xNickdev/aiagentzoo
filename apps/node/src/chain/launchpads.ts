@@ -1,4 +1,5 @@
 import { base58, type PumpEvent, Reader, type Venue, WSOL } from "./pumpParse.ts";
+import { quoteOfPool, solPerQuote } from "./quotes.ts";
 
 /**
  * The other launchpads on Solana, read the same way as pump.fun: Raydium LaunchLab (bonk.fun and the platforms built
@@ -271,11 +272,14 @@ function parseRaydium(tx: LaunchpadTx, ts: number): PumpEvent[] {
     if (!isSwap || !pool || !authority || done.has(pool)) continue;
     done.add(pool);
     const vaults = a.filter((x) => tx.owners.get(x) === authority);
-    const solVault = vaults.find((v) => tx.mints.get(v) === WSOL);
-    const tokenVault = vaults.find((v) => tx.mints.get(v) !== WSOL);
-    if (!solVault || !tokenVault) continue;
+    // Against SOL, or against another token in a pool the x-ray adopted: that side is read in SOL at its price now.
+    const quote = quoteOfPool(pool) ?? WSOL;
+    const per = quote === WSOL ? 1 : solPerQuote(quote);
+    const solVault = vaults.find((v) => tx.mints.get(v) === quote);
+    const tokenVault = vaults.find((v) => tx.mints.get(v) !== quote);
+    if (!solVault || !tokenVault || per === null) continue;
     const mint = tx.mints.get(tokenVault)!;
-    const sol = delta(solVault);
+    const sol = delta(solVault) * per;
     const tokens = Math.abs(delta(tokenVault));
     if (!sol || !tokens) continue;
     const isBuy = sol > 0;
@@ -328,11 +332,13 @@ function parseVaultPools(tx: LaunchpadTx, ts: number): PumpEvent[] {
     if (!pool || done.has(pool) || a.length <= p.payer) continue;
     done.add(pool);
     const [va, vb] = [a[p.vaults[0]]!, a[p.vaults[1]]!];
-    const solVault = tx.mints.get(va) === WSOL ? va : tx.mints.get(vb) === WSOL ? vb : null;
+    const quote = quoteOfPool(pool) ?? WSOL;
+    const per = quote === WSOL ? 1 : solPerQuote(quote);
+    const solVault = tx.mints.get(va) === quote ? va : tx.mints.get(vb) === quote ? vb : null;
     const tokenVault = solVault === va ? vb : va;
-    if (!solVault || !tx.mints.has(tokenVault)) continue;
+    if (!solVault || !tx.mints.has(tokenVault) || per === null) continue;
     const mint = tx.mints.get(tokenVault)!;
-    const sol = delta(solVault);
+    const sol = delta(solVault) * per;
     const tokens = Math.abs(delta(tokenVault));
     if (!sol || !tokens) continue;
     const isBuy = sol > 0;

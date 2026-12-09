@@ -5,6 +5,9 @@ import { findPool, readLaunch } from "../src/chain/adopt.ts";
 import { DAMM_V2_PROGRAM, DLMM_PROGRAM, fromRpc, parseLaunchpads } from "../src/chain/launchpads.ts";
 import { PUMP_AMM_PROGRAM, PumpTape } from "../src/chain/pump.ts";
 import { fromBase58 } from "../src/chain/pumpParse.ts";
+import { setSolUsd } from "../src/chain/price.ts";
+import { quoteOfPool, setQuoteUsd, solPerQuote, USDC } from "../src/chain/quotes.ts";
+const WBTC = "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh";
 import { raydiumFollower } from "../src/chain/stream.ts";
 
 /**
@@ -82,6 +85,16 @@ test("findPool: a Meteora pool is taken when it is the coin's only SOL pool, nev
   let why = "";
   assert.equal(await findPool(MET, rpc, dex([pair(WBTC_POOL, 109_000, "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", "WBTC")]), (r) => (why = r)), null);
   assert.match(why, /only against WBTC/);
+
+  // Once WBTC has a price, the same pool is read, in SOL at that price; a $90 SOL sliver does not win over it.
+  setSolUsd(150);
+  setQuoteUsd(WBTC, 100_000);
+  const SLIVER = DLMM_POOL;
+  const wbtc = await findPool(MET, rpc, dex([pair(WBTC_POOL, 109_000, WBTC, "WBTC"), pair(SLIVER, 90)]));
+  assert.deepEqual([wbtc?.venue, wbtc?.pool, wbtc?.quoteMint], ["damm", WBTC_POOL, WBTC]);
+  assert.equal(quoteOfPool(WBTC_POOL), WBTC);
+  assert.ok(Math.abs(solPerQuote(WBTC)! - 100_000 / 150) < 1e-6);
+  assert.ok(Math.abs(solPerQuote(USDC)! - 1 / 150) < 1e-9);
 });
 
 test("a coin minted on its own and living in a DLMM pool: its launch is the mint's first transaction, no launch block claimed", async () => {
