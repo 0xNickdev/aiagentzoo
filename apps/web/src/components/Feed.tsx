@@ -272,10 +272,7 @@ function Row({ c, solUsd, amount, onState }: { c: Coin; solUsd: number | null; a
             <Flags c={c} />
           </>
         ) : (
-          <span className={`inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[4px] border px-1.5 text-[11.5px] font-medium ${pass ? "border-lit-edge text-lit" : "border-[#4a3a22] text-warn"}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${pass ? "bg-lit" : "bg-warn"}`} />
-            {pass ? t("no red flags") : t("caution")}
-          </span>
+          <Flags c={c} />
         )}
         {c.more ? (
           <span className="inline-flex h-5 shrink-0 items-center rounded-[4px] border border-line-2 px-1.5 text-[11.5px] text-fg-2 tabular-nums" title={t("This wallet has {n} more launches on this board, folded into its newest", { n: c.more })}>
