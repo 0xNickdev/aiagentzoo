@@ -108,7 +108,7 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
   const lead = oddsLead(c);
   const split = lead && c.verdict === "caution" ? splitReasons(c.reasons) : null;
   const worseN = split ? split.story.length + split.worse.length : 0;
-  const below = lead ? lead.run < (lead.average ?? AVG) : false;
+  const below = lead?.vs != null && lead.vs < 1;
   const readings = c.reasons.length + notes.length;
   const fit = c.odds?.fit ? new Date(c.odds.fit).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : null;
   const foot = [
@@ -128,13 +128,13 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
           <>
             <div className="x-vword x-vodds">
               <h1 data-x="vword" className={below ? "x-low" : ""}>
-                {oddsPct(lead.run)}
+                {oddsPct(lead.p)}
                 <small>%</small>
               </h1>
               <span>
-                {t("to pass {s}", { s: capOf(GRAD_SOL, lead.solUsd) })}
+                {t("to pass {s}", { s: lead.cap })}
                 <br />
-                {lead.vsAverage > 0 ? `${lead.vsAverage < 0.1 ? "<0.1" : lead.vsAverage}× ${t("the average launch")}` : ""}
+                {lead.vs !== null ? `${lead.vs < 0.1 ? "<0.1" : lead.vs < 10 ? lead.vs.toFixed(1) : Math.round(lead.vs)}× ${t("the average launch")}` : t("from where the curve stands now")}
               </span>
             </div>
             <p className={`x-vflags ${c.verdict === "pass" ? "x-up" : worseN ? "x-w" : ""}`}>
@@ -192,7 +192,7 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
       </section>
       {c.odds && (
         <section className="x-rblk" aria-label={t("Odds")}>
-          <OddsLine r={r} lead={Boolean(lead)} />
+          <OddsLine r={r} lead={c.odds.next?.capSol === GRAD_SOL && Boolean(lead)} />
         </section>
       )}
       {children}
@@ -1260,5 +1260,5 @@ function BirthNote({ r }: { r: XRayReport }) {
 function shareLead(c: XRayReport["check"]): string {
   const o = oddsLead(c);
   const word = TONE[c.verdict].label.toLowerCase();
-  return o ? `${oddsPct(o.run)}% to pass ${capOf(GRAD_SOL, o.solUsd)}, ${word}` : word;
+  return o ? `${oddsPct(o.p)}% to pass ${o.cap}, ${word}` : word;
 }

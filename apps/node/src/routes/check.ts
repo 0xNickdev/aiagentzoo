@@ -12,7 +12,7 @@ import { checkToken, oddsRunNote, outsideCheck, poolCheck } from "../chain/check
 import { pools } from "./pools.ts";
 import { tagAll } from "../chain/tags.ts";
 import { originOf } from "../chain/origin.ts";
-import { liveOdds } from "../chain/live-odds.ts";
+import { capNowSol, liveOdds, oddsAbove } from "../chain/live-odds.ts";
 import { solUsd } from "../chain/price.ts";
 import { FREE_DEEP_PER_MIN, FREE_PER_MIN, HOLDER_DEEP_PER_MIN, HOLDER_PER_MIN, issueKey, keyFrom, walletOfKey } from "../chain/keys.ts";
 import { HOLDER_MIN, isHolder, TOKEN_MINT } from "../holders.ts";
@@ -200,7 +200,8 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     if (found) {
       const odds = liveOdds(mint, Date.now(), found);
       if (odds) {
-        check.odds = odds;
+        // The same line the feed's row says: the first above its cap now, never one it already passed.
+        check.odds = { ...odds, next: oddsAbove(odds, capNowSol(mint, found.facts), odds.solUsd ?? null)[0] ?? null };
         const runs = oddsRunNote(check.verdict, odds.vsAverage);
         if (runs) check.notes.unshift(runs);
       }

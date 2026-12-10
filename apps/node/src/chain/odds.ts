@@ -125,6 +125,8 @@ export interface Odds {
    * not yet, after `ageMin` minutes. The odds stay for the record of what they said.
    */
   settled?: { ran: true; peakSol: number; afterMin: number } | { ran: false; ageMin: number };
+  /** The first line above its cap now, with the freshest read (live-odds.ts oddsAbove); null past the last line. */
+  next?: { capSol: number; capUsd: number | null; p: number; read: "now" | "5min" | "early" } | null;
   /** The dev's side, once known: they dumped after minute five, or an hour on they still had not. */
   devSettled?: { dumped: boolean; ageMin: number };
   fit: string;

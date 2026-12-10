@@ -88,12 +88,16 @@ export const stillReading = (c: { verdict: string; pending?: string[] }) => c.ve
 
 /**
  * The odds as the headline: on caution and no red flags, where the word cannot separate (caution is on almost every
- * coin with buyers; the run odds rank launches far better). Null for avoid (hard stops keep their word), a launch still
- * being read, odds already settled, or a graduated coin.
+ * coin with buyers; the run odds rank launches far better). The line is the first one above its cap now, as in the
+ * feed, never one it already passed. Null for avoid (hard stops keep their word), a launch still being read, and a coin
+ * past its first hour: the odds are a forecast for that hour only. `vs` is against the average launch, minute five's.
  */
-export const oddsLead = (c: XRayReport["check"]) => {
+export const oddsLead = (c: XRayReport["check"]): { p: number; cap: string; vs: number | null } | null => {
   const o = c.odds;
-  return o && Number.isFinite(o.run) && !o.settled && !c.facts?.graduated && (c.verdict === "caution" || c.verdict === "pass") && !stillReading(c) ? o : null;
+  const n = o?.next;
+  if (!o || !n || (c.verdict !== "caution" && c.verdict !== "pass") || stillReading(c) || (c.facts?.ageMin ?? Infinity) >= 60) return null;
+  const base = n.capSol === 85 ? (o.average ?? 0.027) : o.ladder?.find((l) => l.capSol === n.capSol)?.base;
+  return { p: n.p, cap: capOf(n.capSol, o.solUsd), vs: n.read !== "now" && base ? n.p / base : null };
 };
 
 export const TONE: Record<Verdict, { label: string; color: string }> = {

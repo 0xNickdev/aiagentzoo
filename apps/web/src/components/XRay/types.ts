@@ -36,6 +36,8 @@ export interface Odds {
   devSettled?: { dumped: boolean; ageMin: number };
   /** Today's SOL price, sent with the odds so caps read in dollars. */
   solUsd?: number;
+  /** The first line above its cap now, with the freshest read: the same one the feed's row says. Null past the last. */
+  next?: { capSol: number; capUsd: number | null; p: number; read: "now" | "5min" | "early" } | null;
   /** The same minute-five read for higher caps (SOL): the chance the cap passes each after minute five. */
   ladder?: Array<{ capSol: number; p: number; base: number }>;
   /** Minutes 10 to 30: the chance to pass each line from where the curve stands now (a line passed reads passed). */
