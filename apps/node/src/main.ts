@@ -50,6 +50,7 @@ import { isHolder } from "./holders.ts";
 import { setCrowd, setCto, setWebhooks } from "./routes/radar.ts";
 import { type HardFacts, transferShareOf } from "./chain/radar.ts";
 import { RadarV2, type V2Row } from "./chain/radar-v2.ts";
+import { V2HistoryReader } from "./chain/radar-v2-reader.ts";
 import type { RadarRecord } from "./chain/radar-record.ts";
 import { earlyCallsAt, startCallers } from "./routes/calls.ts";
 import { startPools } from "./routes/pools.ts";
@@ -244,6 +245,7 @@ if (config.role === "north") {
       .then((n) => n && console.log(`[${config.id}] lab: ${n} minute-five readings backfilled`))
       .catch((e: Error) => console.log(`[${config.id}] lab backfill failed: ${e.message}`));
     let labBusy = false;
+    const labDecided = new Set<string>();
     const labTick = async () => {
       if (labBusy) return;
       labBusy = true;
@@ -251,10 +253,21 @@ if (config.role === "north") {
         const now = Date.now();
         const usd = solUsd();
         let queued = 0;
+        for (const mint of labDecided) if (tape.createdAtOf(mint) === null) labDecided.delete(mint);
         if (usd) {
+          let n = 0;
           for (const mint of tape.mints()) {
+            // A tick walks two days of launches: the loop is handed back every few hundred, and a launch decided once
+            // (queued, sampled out or not read at minute five) is not read again.
+            if (++n % 300 === 0) await new Promise<void>((r) => setImmediate(r));
+            if (labDecided.has(mint)) continue;
             const born = tape.createdAtOf(mint);
-            if (born === null || now - born < LAB.minAgeMs || now - born > LAB.maxAgeMs || lab.has(mint)) continue;
+            if (born === null || now - born < LAB.minAgeMs) continue;
+            if (now - born > LAB.maxAgeMs || lab.has(mint)) {
+              labDecided.add(mint);
+              continue;
+            }
+            labDecided.add(mint);
             const creator = tape.netTokensOf(mint).creator;
             if (!creator) continue;
             const read = tape.oddsInputs(mint, oddsOutsideOf(mint, creator, lineage.funderOf(creator) ?? null), now);
@@ -400,7 +413,7 @@ if (config.role === "north") {
           }
         }
         try {
-          radarV2?.consider(row as unknown as V2Row, info);
+          if (radarV2 && v2History) void radarV2.considerWith(row as unknown as V2Row, info, v2History.history).catch((error: Error) => console.log(`[${config.id}] radar v2 not scored: ${error.message}`));
         } catch (error) {
           console.log(`[${config.id}] radar v2 not scored: ${(error as Error).message}`);
         }
@@ -503,6 +516,7 @@ const radarV2 = config.role === "north" && history
       return f.graduated ? tape.capNow(mint) : curveCap(f.curveSol);
     })
   : null;
+const v2History = radarV2 ? new V2HistoryReader(join(config.dataDir, "history.db")) : null;
 const stopHistory = history ? startHistory(history, tape, { funderOf: (c) => lineage.funderOf(c), log: (m) => console.log(`[${config.id}] ${m}`) }) : null;
 // The operator graph: launch wallets tied on chain across launches, built in the background worker from the long memory;
 // this thread only reads it. Every trader's SOL in and out per coin gathers here and is written there; once a day the

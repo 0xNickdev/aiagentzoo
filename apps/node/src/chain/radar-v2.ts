@@ -230,10 +230,31 @@ export class RadarV2 {
       return null;
     }
     if (x.min !== 20) return null;
+    const r5 = this.take20(x, info);
+    if (!r5) return null;
+    return this.score(r5, x, info, this.history(x.mint, now), now);
+  }
+
+  /**
+   * The same, with the long-memory half read elsewhere (radar-v2-reader.ts: its own thread and connection): a coin's
+   * early buyers include bots with tens of thousands of launches, and their counts held the event loop a second a pick.
+   */
+  async considerWith(x: V2Row, info: { symbol: string; skip?: boolean }, historyOf: (mint: string, now: number) => Promise<V2History | null>, now = Date.now()): Promise<V2Pick | null> {
+    if (x.min !== 20) return this.consider(x, info, now);
+    const r5 = this.take20(x, info);
+    if (!r5) return null;
+    return this.score(r5, x, info, await historyOf(x.mint, now), now);
+  }
+
+  /** A 20-minute reading's own 5-minute one, taken once; null when it is not scored. */
+  private take20(x: V2Row, info: { skip?: boolean }): V2Row | null {
     const r5 = this.m5.get(x.mint);
     this.m5.delete(x.mint);
     if (!r5 || x.graduated || info.skip) return null;
-    const h = this.history(x.mint, now);
+    return r5;
+  }
+
+  private score(r5: V2Row, x: V2Row, info: { symbol: string }, h: V2History | null, now: number): V2Pick | null {
     if (!h) return null;
     const { z, p } = scoreV2(this.model, featuresV2(r5, x, h));
     if (p < this.model.threshold) return null;

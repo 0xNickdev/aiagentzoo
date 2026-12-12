@@ -1726,13 +1726,28 @@ export class PumpTape {
     });
     const list = [...this.tokens.values()];
     yield '{"v":1,"tokens":[';
-    for (let i = 0; i < list.length; i += size) {
-      const part = list.slice(i, i + size).map((t) => ({ ...t, last: undefined, crew: undefined, tape: undefined, recent: undefined, recentFrom: undefined, buyers: [...t.buyers].map(([w, b]) => [w, slim(b)]), moreBuyers: t.moreBuyers ? [...t.moreBuyers] : undefined, launchBuys: [...t.launchBuys], bundlers: t.bundlers ? [...t.bundlers] : undefined, bpend: undefined, bslot: undefined, bars: t.bars?.map((v, j) => (j % 6 === 0 ? v : Number(v.toPrecision(5)))) }));
+    // A piece ends at `size` tokens or at about 20k buyers, whichever comes first: one busy coin holds tens of thousands.
+    for (let i = 0, end = 0; i < list.length; i = end) {
+      let weight = 0;
+      end = i;
+      while (end < list.length && end - i < size && (end === i || weight < 20_000)) weight += list[end++]!.buyers.size + 1;
+      const part = list.slice(i, end).map((t) => ({ ...t, last: undefined, crew: undefined, tape: undefined, recent: undefined, recentFrom: undefined, buyers: [...t.buyers].map(([w, b]) => [w, slim(b)]), moreBuyers: t.moreBuyers ? [...t.moreBuyers] : undefined, launchBuys: [...t.launchBuys], bundlers: t.bundlers ? [...t.bundlers] : undefined, bpend: undefined, bslot: undefined, bars: t.bars?.map((v, j) => (j % 6 === 0 ? v : Number(v.toPrecision(5)))) }));
       // The array's own brackets come off: the pieces are joined into one array in the file.
       yield (i ? "," : "") + JSON.stringify(part).slice(1, -1);
     }
-    const rest = JSON.stringify({ launchesBy: [...this.launchesBy], recent: this.recent, seen: this.seen, bundleSince: this.bundleSince, feedSince: this.feedSince, prints: [...this.prints].filter(([k]) => this.byPrint.has(k)), cosigners: this.operators.snapshot() });
-    yield `],${rest.slice(1)}`;
+    // The rest, each long list in pieces too.
+    const pieces = function* (key: string, arr: unknown[], first = false): Generator<string> {
+      yield `${first ? "" : ","}"${key}":[`;
+      for (let i = 0; i < arr.length; i += 5_000) yield (i ? "," : "") + JSON.stringify(arr.slice(i, i + 5_000)).slice(1, -1);
+      yield "]";
+    };
+    yield "],";
+    yield* pieces("launchesBy", [...this.launchesBy], true);
+    yield* pieces("recent", this.recent);
+    yield* pieces("prints", [...this.prints].filter(([k]) => this.byPrint.has(k)));
+    yield* pieces("cosigners", this.operators.snapshot());
+    const rest = JSON.stringify({ seen: this.seen, bundleSince: this.bundleSince, feedSince: this.feedSince });
+    yield `,${rest.slice(1)}`;
   }
 
   load(json: string, now = Date.now()): number {
@@ -2607,17 +2622,40 @@ export class PumpTape {
     const why = { dumped: 0, serial: 0, bundle: 0 };
     // The newer signals, each on its own, as they stood five minutes in, for tokens still trading by then.
     const signals = { stillTrading: side(), insidersHold25: side(), churn30: side(), bumped3: side(), creatorCrew2: side(), ring3: side() };
+    // Each creator's launches once, oldest first, as plain numbers: a serial creator's thousands were mapped and
+    // filtered again for every one of them (4 s a build).
+    const byCreator = new Map<string, Array<{ c: number; d: number }>>();
+    for (const o of this.tokens.values()) {
+      let list = byCreator.get(o.creator);
+      if (!list) byCreator.set(o.creator, (list = []));
+      list.push({ c: o.createdAt, d: o.dumped && o.dumpedAt !== null ? o.dumpedAt : Infinity });
+    }
+    for (const list of byCreator.values()) list.sort((a, b) => a.c - b.c);
+    const firstAtOrAfter = (list: Array<{ c: number }>, x: number) => {
+      let lo = 0;
+      let hi = list.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (list[mid]!.c < x) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
     for (const t of this.tokens.values()) {
       const age = now - t.createdAt;
       // The record is pump.fun's: its dead and alive lines are pump.fun's curve and PumpSwap pool.
       if (age < DAY_MS || age > KEEP_MS || t.quote || t.venue) continue;
       const at = t.createdAt + atMin * 60_000;
       const dumpedEarly = t.dumped && t.dumpedAt !== null && t.dumpedAt <= at;
-      const before = (this.byCreator.get(t.creator) ?? [])
-        .map((m) => this.tokens.get(m))
-        .filter((o): o is Tracked => Boolean(o) && o!.mint !== t.mint && o!.createdAt < at && at - o!.createdAt <= KEEP_MS);
-      const dumpedBefore = before.filter((o) => o.dumped && o.dumpedAt !== null && o.dumpedAt <= at).length;
-      const serial = dumpedBefore >= 3 && dumpedBefore / (before.length + 1) >= 0.5;
+      // The creator's other launches before the reading (this one is among them: it opened before minute five).
+      const list = byCreator.get(t.creator)!;
+      const lo = firstAtOrAfter(list, at - KEEP_MS);
+      const hi = firstAtOrAfter(list, at);
+      let dumpedBefore = 0;
+      for (let i = lo; i < hi; i++) if (list[i]!.d <= at) dumpedBefore++;
+      if (dumpedEarly) dumpedBefore--;
+      const beforeN = hi - lo - 1;
+      const serial = dumpedBefore >= 3 && dumpedBefore / (beforeN + 1) >= 0.5;
       const bundle = t.createSlot !== null && t.launchBuys.size >= 3 && [...t.launchBuys.values()].reduce((a, b) => a + b, 0) / supplyOf(t) >= 0.15;
       let outcome: "dead" | "alive" | "between" | "unread" = "unread";
       if (t.graduated) {

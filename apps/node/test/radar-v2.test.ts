@@ -82,3 +82,19 @@ test("v2 reads history point in time, picks over the threshold and writes the en
   assert.equal(v2.consider({ ...top.m20, min: 20, graduated: true }, { symbol: "X" }), null);
   assert.equal(v2.consider({ ...top.m20, min: 3 }, { symbol: "X" }), null);
 });
+
+test("v2 with the history read off-thread scores the same pick as the in-thread read", async () => {
+  const top = rows[0]!;
+  const v2 = new RadarV2(null, null, () => 500, V2, () => {});
+  const off = async () => top.h;
+  assert.equal(await v2.considerWith({ ...top.r5, min: 5 }, { symbol: "X" }, off), null);
+  const pick = await v2.considerWith({ ...top.m20, min: 20 }, { symbol: "X" }, off);
+  const inThread = new RadarV2(null, null, () => 500, V2, () => {});
+  inThread.history = () => top.h;
+  inThread.consider({ ...top.r5, min: 5 }, { symbol: "X" });
+  const same = inThread.consider({ ...top.m20, min: 20 }, { symbol: "X" });
+  assert.ok(pick && same);
+  assert.equal(pick.p, same.p);
+  // The 5-minute reading is used once: a second 20-minute one is not scored.
+  assert.equal(await v2.considerWith({ ...top.m20, min: 20 }, { symbol: "X" }, off), null);
+});
