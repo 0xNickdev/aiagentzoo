@@ -36,7 +36,9 @@ interface Signal {
   confirmedAt?: number;
   capAt5?: number;
   upX?: number;
-  outcome?: { peakCap: number; peakX: number; graduated: boolean };
+  outcome?: { peakCap: number; peakX: number; graduated: boolean; peakAfterEntry?: number };
+  /** The real entry 30 s after the confirmation: the cap then, and the average cap a 0.5 and a 2 SOL buy paid. */
+  entry?: { at: number; cap: number | null; capPaid: { "0.5": number | null; "2": number | null } };
   /** The organic label from the minute-20 reading: a label only, nothing is hidden by it. */
   organic?: { tag: "organic" | "mixed" | "pumped" | "botted"; lines: string[] };
   /** The hard stops that rejected it at minute 20. */
@@ -63,6 +65,12 @@ const StopsExit = ({ s }: { s: Signal }) =>
   ) : null;
 /** When a signal counts as fired: its confirmation, or minute five for a candidate. */
 const when = (s: Signal) => s.confirmedAt ?? s.at;
+/** The cap a 0.5 SOL buy paid 30 s after the confirmation, and its best multiple after; null before the entry was read. */
+const paid = (s: Signal) => s.entry?.capPaid["0.5"] ?? null;
+const fromEntry = (s: Signal) => {
+  const p = paid(s);
+  return p && s.outcome?.peakAfterEntry != null ? s.outcome.peakAfterEntry / p : null;
+};
 interface Tally {
   n: number;
   x2: number;
@@ -75,7 +83,12 @@ interface RadarBody {
   delayMin: number;
   state?: "sign-in" | "holders";
   model: { frozenAt: number };
-  stats: { settledAfterHours: number; days: number; all: Tally };
+  stats: {
+    settledAfterHours: number;
+    days: number;
+    all: Tally;
+    entry?: { delaySec: number; buy05: { n: number; x2: number; x5: number; medianPeakX: number | null }; buy2: { n: number; x2: number; medianPeakX: number | null }; medianEntryOverSignal: number | null };
+  };
   today?: { scored: number; signals: number; lastSignalAt?: number | null };
   signals: Signal[];
   /** The minute-five candidates, for holders who ask with ?stage=early. */
@@ -253,6 +266,8 @@ export function RadarLive() {
     };
   }, [sparkKey]);
   const past = list.filter((s) => now - when(s) >= LIVE_MS);
+  // The real-entry columns appear once a signal in the history has one (recorded from 12 Dec 2026).
+  const withEntry = past.some((s) => paid(s) != null);
   const best = (data?.signals ?? [])
     .filter((s) => s.outcome && now - when(s) < 24 * 3_600_000)
     .sort((a, b) => (b.outcome?.peakX ?? 0) - (a.outcome?.peakX ?? 0))[0];
@@ -372,6 +387,7 @@ export function RadarLive() {
 
         <Panel title={t("Results of confirmed signals")} meta={t(showEarly ? "how each coin moved after its signal" : "how each coin moved after confirmation")} className="lg:col-span-12" bodyClass="p-0">
           {!showEarly && <ConfirmedRecord rec={record} />}
+          {!showEarly && data?.stats.entry && data.stats.entry.buy05.n > 0 ? <EntryRecord e={data.stats.entry} /> : null}
           {data && !past.length ? (
             <p className="px-3.5 py-8 text-center text-[12.5px] leading-[1.55] text-faint">{t("Nothing older than two hours yet.")}</p>
           ) : cards ? (
@@ -387,7 +403,7 @@ export function RadarLive() {
             </div>
           ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-[12.5px]">
+            <table className={`w-full ${withEntry ? "min-w-[880px]" : "min-w-[720px]"} text-left text-[12.5px]`}>
               <thead className="text-[11.5px] text-faint">
                 <tr className="border-b border-line">
                   <th className="px-3.5 py-2 font-normal">{t("Coin")}</th>
@@ -395,6 +411,8 @@ export function RadarLive() {
                   <th className="px-3.5 py-2 font-normal">{t("Tier")}</th>
                   <th className="px-3.5 py-2 text-right font-normal">{t(showEarly ? "Cap at signal" : "Cap at confirmation")}</th>
                   <th className="px-3.5 py-2 text-right font-normal">{t("Highest after")}</th>
+                  {withEntry && <th className="px-3.5 py-2 text-right font-normal" title={t("A 0.5 SOL buy 30 s after the confirmation, with its price impact")}>{t("Real entry")}</th>}
+                  {withEntry && <th className="px-3.5 py-2 text-right font-normal">{t("Best from entry")}</th>}
                   <th className="px-3.5 py-2 text-right font-normal">{t("Now")}</th>
                   <th className="px-3.5 py-2 text-right font-normal">{t("Graduated")}</th>
                   <th className="px-3.5 py-2 font-normal">{t("Buying")}</th>
@@ -412,6 +430,8 @@ export function RadarLive() {
                     <td className="px-3.5 py-2 text-dim">{stageNote(s) ?? t(tierWord(s.tier))}</td>
                     <td className="px-3.5 py-2 text-right text-fg-2">{sol(s.capAtSignal)}</td>
                     <td className="px-3.5 py-2 text-right text-fg-2">{s.outcome ? `${sol(s.outcome.peakCap)} · ${times(s.outcome.peakX)}` : "-"}</td>
+                    {withEntry && <td className="px-3.5 py-2 text-right text-fg-2">{sol(paid(s))}</td>}
+                    {withEntry && <td className="px-3.5 py-2 text-right text-fg-2">{times(fromEntry(s))}</td>}
                     <td className="px-3.5 py-2 text-right text-fg-2">{s.capNow == null ? "-" : `${sol(s.capNow)} · ${times(s.xNow)}${s.drained ? ` · ${t("pool drained")}` : ""}`}</td>
                     <td className="px-3.5 py-2 text-right text-fg-2">{s.outcome ? t(s.outcome.graduated ? "yes" : "no") : "-"}</td>
                     <td className="px-3.5 py-2" title={s.organic?.lines.map((r) => tChain(r)).join(" · ")}>{s.organic ? <OrganicTag s={s} /> : <span className="text-faint">-</span>}</td>
@@ -625,6 +645,26 @@ function Card({ s, spark }: { s: Signal; spark?: Array<[number, number]> }) {
   );
 }
 
+/** The settled record again from a real entry: what a buyer who read the confirmation and bought 30 s later got. */
+function EntryRecord({ e }: { e: NonNullable<RadarBody["stats"]["entry"]> }) {
+  const b = e.buy05;
+  const pct = (k: number) => `${Math.round((k / Math.max(b.n, 1)) * 100)}%`;
+  const moved = e.medianEntryOverSignal != null ? Math.round((e.medianEntryOverSignal - 1) * 1000) / 10 : null;
+  return (
+    <p className="max-w-[100ch] border-b border-line px-3.5 py-3 text-[13px] leading-[1.6] text-fg-2">
+      {t("From a real entry, a 0.5 SOL buy {s} s after the confirmation with its price impact: {n} settled signals, {x2} reached 2x, {x5} reached 5x, median best {m}.", {
+        s: e.delaySec,
+        n: b.n.toLocaleString("en-US"),
+        x2: pct(b.x2),
+        x5: pct(b.x5),
+        m: times(b.medianPeakX),
+      })}{" "}
+      {moved != null ? t("In those {s} s the cap moved {d}% (median).", { s: e.delaySec, d: moved > 0 ? `+${moved}` : `${moved}` }) : null}{" "}
+      <span className="text-dim">{t("Fees are not counted. Recorded from 12 Dec 2026; older signals have no real entry.")}</span>
+    </p>
+  );
+}
+
 /** A history row as a card for a narrow column: the same six facts, two to a line. */
 function PastCard({ s }: { s: Signal }) {
   // Three numbers in a row, the tags under them; the reasons and the exit guide fold away. A phone scrolled through
@@ -655,6 +695,13 @@ function PastCard({ s }: { s: Signal }) {
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-dim">
         {s.outcome ? <span>{t(s.outcome.graduated ? "graduated" : "not graduated")}</span> : null}
+        {paid(s) ? (
+          <span className="tabular-nums">
+            <span className="text-faint">{t("Real entry")}: </span>
+            {sol(paid(s))}
+            {fromEntry(s) != null ? ` · ${t("best {x} from it", { x: times(fromEntry(s)) })}` : ""}
+          </span>
+        ) : null}
         {s.drained ? <span className="text-danger">{t("pool drained")}</span> : null}
         {s.organic ? (
           <span>

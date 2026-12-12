@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { confirms, curveCap, FROZEN, featuresOf, judge, type MarkRow, Radar } from "../src/chain/radar.ts";
+import { confirms, curveCap, entryAt, FROZEN, featuresOf, judge, type MarkRow, Radar } from "../src/chain/radar.ts";
 import { RecordBuilder } from "../src/chain/radar-record.ts";
 
 const rows = JSON.parse(readFileSync(new URL("./fixtures/radar-marks.json", import.meta.url), "utf8")) as Array<{ x: MarkRow; prior: { n: number; g: number }; early: number[] }>;
@@ -262,4 +262,52 @@ test("a coin the model passed over is a signal on the minute-20 rule alone, tier
   back.load(at20 + M);
   assert.equal(back.signals(at20 + M)[0]?.tier, "rule");
   assert.equal(back.signals(at20 + M)[0]?.stage, "confirmed");
+});
+
+test("a live confirmation takes its real entry 30 s later, priced for a 0.5 and a 2 SOL buy, and is graded from it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "radar-entry-"));
+  const file = join(dir, "radar.jsonl");
+  const db = memory(pick);
+  const c5 = curveCap(pick.x.curveSol);
+  let market = { cap: c5 * 1.5 as number | null, poolSol: null as number | null };
+  const later: Array<[() => void, number]> = [];
+  const radar = new Radar(file, db, FROZEN, () => market, (fn, ms) => later.push([fn, ms]));
+  const s = radar.consider(pick.x, { symbol: "RUN" }, pick.x.at)!;
+  const at20 = pick.x.at + 15 * M;
+  radar.consider({ ...pick.x, min: 20, at: at20, curveSol: solFor(c5 * 1.5), creatorSoldPct: 10 }, { symbol: "RUN" }, at20);
+  assert.equal(s.stage, "confirmed");
+  assert.equal(later.length, 1);
+  assert.equal(later[0]![1], 30_000);
+  // The coin moved up 10% in those 30 s: the entry is the cap then, not the signal's.
+  market = { cap: c5 * 1.65, poolSol: null };
+  // What the scheduled call does, at the fixture's own clock.
+  radar.takeEntry(pick.x.mint, at20 + 30_000);
+  const e = s.entry!;
+  assert.equal(e.venue, "curve");
+  assert.ok(Math.abs(e.cap! - c5 * 1.65) < 0.1);
+  // Curve depth is its virtual SOL: a 2 SOL buy pays more than a 0.5 SOL one, both above the cap.
+  assert.ok(e.capPaid["2"]! > e.capPaid["0.5"]! && e.capPaid["0.5"]! > e.cap!);
+  assert.ok(Math.abs(e.capPaid["2"]! / e.cap! - (e.depth! + 2) / e.depth!) < 0.01);
+  // Once only.
+  assert.equal(radar.takeEntry(pick.x.mint), null);
+
+  // A peak before the entry is not the buyer's: only what comes after counts.
+  radar.refresh(() => ({ cap: c5 * 4, graduated: false }), e.at + M);
+  assert.equal(s.outcome?.peakAfterEntry, Math.round(c5 * 40) / 10);
+  const back = new Radar(file, db);
+  back.load(e.at + H);
+  const again = back.signals(e.at + H)[0]!;
+  assert.deepEqual(again.entry, e);
+  assert.equal(again.outcome?.peakAfterEntry, s.outcome?.peakAfterEntry);
+  const st = back.stats(at20 + 25 * H).entry;
+  assert.equal(st.buy05.n, 1);
+  assert.equal(st.buy05.medianPeakX, Math.round((s.outcome!.peakAfterEntry! / e.capPaid["0.5"]!) * 10) / 10);
+});
+
+test("an entry into a pool is priced on the pool's SOL side; an unread cap stays unread", () => {
+  const e = entryAt(1, { cap: 1000, poolSol: 100 });
+  assert.equal(e.venue, "pool");
+  assert.equal(e.capPaid["2"], 1020);
+  assert.equal(e.capPaid["0.5"], 1005);
+  assert.deepEqual(entryAt(1, null).capPaid, { "0.5": null, "2": null });
 });

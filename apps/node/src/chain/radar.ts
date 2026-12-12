@@ -205,6 +205,40 @@ export interface Outcome {
   capAt2h?: number | null;
   capAt6h?: number | null;
   capAt24h?: number | null;
+  /** The highest cap seen after the real entry (30 s past the confirmation), SOL. Added 12 Dec. */
+  peakAfterEntry?: number;
+}
+
+/** A real buyer's entry: the confirmation goes out, a person reads it and buys this long after. */
+export const ENTRY_DELAY_MS = 30_000;
+/** The buy sizes the record prices: a small and a normal trader's buy, in SOL. */
+export const ENTRY_SIZES = [0.5, 2] as const;
+
+/**
+ * The entry a buyer got: the cap 30 s after the confirmation and what a buy of 0.5 and 2 SOL moved the price then.
+ * Price impact only, from the depth at that moment (the pump.fun curve's virtual SOL, or the pool's SOL side): a
+ * constant-product buy of X into depth D pays on average (D + X) / D of the price before it. Fees are not in it.
+ */
+export interface Entry {
+  at: number;
+  cap: number | null;
+  /** SOL depth the buy went into (virtual SOL on the curve, the pool's SOL side once graduated); null when unread. */
+  depth: number | null;
+  venue: "curve" | "pool" | null;
+  /** The average-price cap a 0.5 and a 2 SOL buy got, SOL: cap x (depth + size) / depth. */
+  capPaid: { "0.5": number | null; "2": number | null };
+}
+
+/** Virtual SOL in a pump.fun curve at a given cap: curveCap inverted. */
+export const curveDepthAt = (cap: number) => Math.sqrt(cap * 32.19);
+
+export function entryAt(at: number, m: { cap: number | null; poolSol: number | null } | null): Entry {
+  const cap = m?.cap ?? null;
+  if (cap === null || !(cap > 0)) return { at, cap: null, depth: null, venue: null, capPaid: { "0.5": null, "2": null } };
+  const venue = m!.poolSol != null && m!.poolSol > 0 ? "pool" : "curve";
+  const depth = venue === "pool" ? m!.poolSol! : curveDepthAt(cap);
+  const paid = (x: number) => r1((cap * (depth + x)) / depth);
+  return { at, cap: r1(cap), depth: r1(depth), venue, capPaid: { "0.5": paid(0.5), "2": paid(2) } };
 }
 
 /** The checkpoints after the signal at which the cap is written down once. */
@@ -421,6 +455,8 @@ export interface Signal {
   stopsRead?: boolean;
   /** Exit size at the confirmation: SOL (and dollars) sellable under 5% price impact. */
   exit?: { sol: number; usd: number | null };
+  /** The real entry, 30 s after a live confirmation (12 Dec on); absent on older and backfilled confirmations. */
+  entry?: Entry;
 }
 
 const DAY = 24 * 3_600_000;
@@ -516,7 +552,10 @@ export class Radar {
   /** The tape's pool market now, for a coin that graduated before its minute-20 reading (the curve says nothing then). */
   private readonly capNow: Market | null;
 
-  constructor(file: string | null, db: DatabaseSync | null, frozen: Frozen = FROZEN, capNow: Market | null = null) {
+  private readonly later: (fn: () => void, ms: number) => unknown;
+
+  constructor(file: string | null, db: DatabaseSync | null, frozen: Frozen = FROZEN, capNow: Market | null = null, later: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms).unref()) {
+    this.later = later;
     this.file = file;
     this.db = db;
     this.frozen = frozen;
@@ -539,10 +578,15 @@ export class Radar {
         if (s) {
           s.outcome = { peakCap: x.peakCap, peakX: x.peakX, graduated: x.graduated, checkedAt: x.checkedAt };
           for (const [k] of CAP_AFTER) if (x[k] !== undefined) s.outcome[k] = x[k];
+          if (x.peakAfterEntry !== undefined) s.outcome.peakAfterEntry = x.peakAfterEntry;
         }
       } else if (x.kind === "stage") {
         const s = this.byMint.get(x.mint);
         if (s) applyStage(s, x);
+      } else if ((x as { kind?: string }).kind === "entry") {
+        const e = x as unknown as Entry & { mint: string };
+        const s = this.byMint.get(e.mint);
+        if (s) s.entry = { at: e.at, cap: e.cap, depth: e.depth, venue: e.venue, capPaid: e.capPaid };
       } else if ((x as { kind?: string }).kind === "quality") {
         const q = x as unknown as { mint: string; q: WalletQuality };
         const s = this.byMint.get(q.mint);
@@ -786,7 +830,10 @@ export class Radar {
     applyStage(s, line);
     this.append(line);
     // Only a live confirmation goes out: a backfill after a restart re-reads old stages and must not resend them.
-    if (ok && live) this.emit(s, "confirmed");
+    if (ok && live) {
+      this.emit(s, "confirmed");
+      this.later(() => this.takeEntry(s.mint), ENTRY_DELAY_MS);
+    }
     return ok ? s : null;
   }
 
@@ -812,6 +859,21 @@ export class Radar {
     let n = 0;
     for (const x of rows) if (this.confirm(x, false)) n++;
     return n;
+  }
+
+  /** The real entry of a confirmed signal, read off the tape 30 s after the confirmation, once, with a line in the file. */
+  takeEntry(mint: string, now = Date.now()): Entry | null {
+    const s = this.byMint.get(mint);
+    if (!s || s.stage !== "confirmed" || s.entry) return null;
+    let m: ReturnType<Market> = null;
+    try {
+      m = this.capNow?.(mint) ?? null;
+    } catch {
+      /* unread: the line says so */
+    }
+    s.entry = entryAt(now, m);
+    this.append({ kind: "entry", mint, ...s.entry });
+    return s.entry;
   }
 
   /** Called when a signal fires: the minute-five candidate, and the minute-20 confirmation. Set by main (webhooks). */
@@ -860,6 +922,16 @@ export class Radar {
       if (h?.cap_peak != null && h.cap_peak_at != null && h.cap_peak_at > from && h.cap_peak > peak) peak = h.cap_peak;
       if (h?.graduated_at != null && h.graduated_at > from) graduated = true;
       const next: Outcome = { peakCap: r1(peak), peakX: r1(peak / Math.max(sig.capAtSignal, 1e-9)), graduated, checkedAt: now };
+      // From the real entry on, its own peak: what came in the 30 s before it is no gain a buyer could have had.
+      let afterEntry = o.peakAfterEntry;
+      const e = sig.entry;
+      if (e && e.cap !== null && now >= e.at) {
+        let pe = Math.max(afterEntry ?? e.cap, e.cap);
+        if (live?.cap != null && live.cap > pe) pe = live.cap;
+        if (h?.cap_peak != null && h.cap_peak_at != null && h.cap_peak_at > e.at && h.cap_peak > pe) pe = h.cap_peak;
+        afterEntry = r1(pe);
+        next.peakAfterEntry = afterEntry;
+      }
       let marked = false;
       for (const [k, h] of CAP_AFTER) {
         if (o[k] !== undefined) next[k] = o[k];
@@ -869,7 +941,7 @@ export class Radar {
           marked = true;
         }
       }
-      const changed = !sig.outcome || marked || next.peakCap !== o.peakCap || next.graduated !== o.graduated;
+      const changed = !sig.outcome || marked || next.peakCap !== o.peakCap || next.graduated !== o.graduated || next.peakAfterEntry !== o.peakAfterEntry;
       sig.outcome = next;
       if (changed) this.append({ kind: "outcome", mint: sig.mint, ...next });
     }
@@ -902,7 +974,17 @@ export class Radar {
         medianPeakX: peaks.length ? peaks[Math.floor(peaks.length / 2)]! : null,
       };
     };
-    return { settledAfterHours: SETTLED_MS / 3_600_000, days: KEEP_MS / DAY, all: by(), strong: by("strong"), watch: by("watch"), rule: by("rule") };
+    // The same settled signals from the real entry: a 0.5 and a 2 SOL buy 30 s after the confirmation, to the peak after it.
+    const real = (size: "0.5" | "2") => {
+      const xs = done
+        .filter((s) => s.entry?.capPaid[size] && s.outcome!.peakAfterEntry !== undefined)
+        .map((s) => s.outcome!.peakAfterEntry! / s.entry!.capPaid[size]!)
+        .sort((a, b) => a - b);
+      return { n: xs.length, x2: xs.filter((x) => x >= 2).length, x5: xs.filter((x) => x >= 5).length, medianPeakX: xs.length ? r1(xs[Math.floor(xs.length / 2)]!) : null };
+    };
+    const moved = done.filter((s) => s.entry?.cap).map((s) => s.entry!.cap! / s.capAtSignal).sort((a, b) => a - b);
+    const entry = { delaySec: ENTRY_DELAY_MS / 1000, buy05: real("0.5"), buy2: real("2"), medianEntryOverSignal: moved.length ? Math.round(moved[Math.floor(moved.length / 2)]! * 1000) / 1000 : null };
+    return { settledAfterHours: SETTLED_MS / 3_600_000, days: KEEP_MS / DAY, all: by(), strong: by("strong"), watch: by("watch"), rule: by("rule"), entry };
   }
 }
 

@@ -3172,4 +3172,11 @@ export const ZH: Record<string, string> = {
   "usual flags": "常见信号",
   "worse than what most coins with buyers carry": "比大多数有买家的币更糟",
   "a dev who sold, a sniper ring or a sold launch bundle: what most coins with buyers carry": "开发者卖出、狙击团伙或已卖出的发行捆绑：大多数有买家的币都有",
+  "A 0.5 SOL buy 30 s after the confirmation, with its price impact": "确认后 30 秒买入 0.5 SOL，含价格冲击",
+  "Real entry": "真实入场",
+  "Best from entry": "入场后最高",
+  "From a real entry, a 0.5 SOL buy {s} s after the confirmation with its price impact: {n} settled signals, {x2} reached 2x, {x5} reached 5x, median best {m}.": "按真实入场计算（确认后 {s} 秒买入 0.5 SOL，含价格冲击）：{n} 个已结算信号，{x2} 达到 2 倍，{x5} 达到 5 倍，最高倍数中位数 {m}。",
+  "In those {s} s the cap moved {d}% (median).": "这 {s} 秒内市值变动 {d}%（中位数）。",
+  "Fees are not counted. Recorded from 12 Dec 2026; older signals have no real entry.": "不含手续费。自 2026 年 12 月 12 日起记录；更早的信号没有真实入场数据。",
+  "best {x} from it": "入场后最高 {x}",
 };
