@@ -90,6 +90,9 @@ export interface HistoryTotals {
   timeline?: LaunchCode[];
 }
 
+const TOTALS_KEEP_MS = 2 * 60_000;
+const TOTALS_KEEP_MAX = 20_000;
+
 export class HistoryStore {
   readonly db: DatabaseSync;
   private pending = new Map<string, HistoryRecord>();
@@ -358,8 +361,23 @@ export class HistoryStore {
     };
   }
 
-  /** Everything the store holds on a creator, back to its first day. */
-  creatorTotals(wallet: string): HistoryTotals | null {
+  /**
+   * Everything the store holds on a creator, back to its first day. Kept two minutes per wallet: the feed asks for every
+   * coin on its boards each build (every three seconds), and these five queries were 1.5 s of a 2 s build on north.
+   */
+  creatorTotals(wallet: string, now = Date.now()): HistoryTotals | null {
+    const had = this.totalsKept.get(wallet);
+    if (had && now - had.at < TOTALS_KEEP_MS) return had.v;
+    const v = this.creatorTotalsRead(wallet);
+    this.totalsKept.delete(wallet);
+    this.totalsKept.set(wallet, { at: now, v });
+    if (this.totalsKept.size > TOTALS_KEEP_MAX) this.totalsKept.delete(this.totalsKept.keys().next().value!);
+    return v;
+  }
+
+  private readonly totalsKept = new Map<string, { at: number; v: HistoryTotals | null }>();
+
+  private creatorTotalsRead(wallet: string): HistoryTotals | null {
     const w = this.s.walletRow!.get(wallet) as { id: number; launches: number; dumped: number } | undefined;
     if (!w || !w.launches) return null;
     return {

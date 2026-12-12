@@ -505,6 +505,9 @@ const RING_TOGETHER = 3;
 /** Sniping this many launches in two days makes a wallet a serial sniper. */
 const SERIAL_SNIPES = 10;
 
+/** How long a creator's two-day record is kept between asks (creator()). */
+const CREATOR_KEEP_MS = 5_000;
+
 export class PumpTape {
   private readonly tokens = new Map<string, Tracked>();
   /** Launches each wallet bought in the first seconds of, oldest first: rebuilt from the tokens on load, never saved. */
@@ -2349,8 +2352,22 @@ export class PumpTape {
     };
   }
 
-  /** A creator wallet's last two days: how often it launches, how often it dumps, and how fast. */
+  /**
+   * A creator wallet's last two days: how often it launches, how often it dumps, and how fast. Kept five seconds per
+   * wallet: a feed build asks for it on every row, and a farm wallet with hundreds of launches made each ask a walk.
+   */
   creator(wallet: string, now = Date.now()): CreatorRecord | null {
+    const had = this.creatorKept.get(wallet);
+    if (had && Math.abs(now - had.at) < CREATOR_KEEP_MS) return had.v;
+    if (this.creatorKept.size > 5_000) this.creatorKept.clear();
+    const v = this.creatorRead(wallet, now);
+    this.creatorKept.set(wallet, { at: now, v });
+    return v;
+  }
+
+  private readonly creatorKept = new Map<string, { at: number; v: CreatorRecord | null }>();
+
+  private creatorRead(wallet: string, now: number): CreatorRecord | null {
     const tokens = (this.byCreator.get(wallet) ?? []).map((m) => this.tokens.get(m)).filter((t): t is Tracked => Boolean(t));
     if (!tokens.length) return null;
     const all = tokens.map((t) => ({ mint: t.mint, symbol: t.symbol, createdAt: t.createdAt, ...this.outcomeOf(t) }));

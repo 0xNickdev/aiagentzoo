@@ -1,3 +1,4 @@
+import { track } from "../stalls.ts";
 import { checkToken } from "./check.ts";
 import { liveOdds, oddsAbove } from "./live-odds.ts";
 import { solUsd } from "./price.ts";
@@ -41,7 +42,18 @@ function deepReadOf(mint: string, now: number) {
   return r;
 }
 
+/** The last build, shared: the 15 s stamping timer, /v1/chain/feed and the live stream all read one build at most 3 s old. */
+let built: { at: number; withHistory: boolean; body: ReturnType<typeof buildFeed> } | null = null;
+export const FEED_FRESH_MS = 3_000;
+
 export function feedBody(now = Date.now(), prefer?: (rec: CreatorRecord | null, wallet: string) => CreatorRecord | null) {
+  if (built && now >= built.at && now - built.at < FEED_FRESH_MS && (built.withHistory || !prefer)) return built.body;
+  const body = track("feed build", () => buildFeed(now, prefer));
+  built = { at: now, withHistory: Boolean(prefer), body };
+  return body;
+}
+
+function buildFeed(now: number, prefer?: (rec: CreatorRecord | null, wallet: string) => CreatorRecord | null) {
   const c = tape.feedCandidates(now);
   const stream = { live: tape.live(now), lastEventSecAgo: Math.round((now - tape.lastEventAt) / 1000) };
   const row = (mint: string) => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { routeOf, StallWatch } from "../src/stalls.ts";
+import { routeOf, StallWatch, track } from "../src/stalls.ts";
 
 test("stalls: a late tick is a stall naming the requests open then, kept ten minutes for /health", () => {
   const logs: string[] = [];
@@ -23,4 +23,18 @@ test("stalls: a late tick is a stall naming the requests open then, kept ten min
 test("stalls: route names fold addresses and keep the path", () => {
   assert.equal(routeOf("GET", "/v1/chain/odds/7bPmJ6rozupE2dUaTYeRAaRfwSTRVeqXmjirS4tCpump"), "GET /v1/chain/odds/:id");
   assert.equal(routeOf("POST", "/v1/radar/webhooks"), "POST /v1/radar/webhooks");
+});
+
+test("stalls: background work run under track() is named when no request was open", () => {
+  const logs: string[] = [];
+  const w = new StallWatch((m) => logs.push(m));
+  const t0 = Date.now();
+  w.tick(t0);
+  const end = Date.now() + 150;
+  track("feed build", () => {
+    while (Date.now() < end);
+  });
+  const s = w.tick(Date.now() + 1_000);
+  assert.ok(s);
+  assert.match(s.open[0]!, /^feed build \d+ ms$/);
 });

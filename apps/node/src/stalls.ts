@@ -18,6 +18,20 @@ export interface Stall {
 /** A route as one name: long base58 or hex segments (mints, wallets, signatures) are folded, the query is dropped. */
 export const routeOf = (method: string, path: string) => `${method} ${path.replace(/\/[1-9A-HJ-NP-Za-km-z]{24,}|\/0x[0-9a-fA-F]{20,}/g, "/:id")}`;
 
+/** Background work by name, with when it ran: a stall with no request open says which of these held the thread. */
+const works: Array<{ label: string; from: number; to: number }> = [];
+
+/** Runs `fn` under a name the stall log can give when nothing else was open (a feed build, a radar refresh). */
+export function track<T>(label: string, fn: () => T): T {
+  const from = Date.now();
+  try {
+    return fn();
+  } finally {
+    works.push({ label, from, to: Date.now() });
+    if (works.length > 200) works.splice(0, works.length - 200);
+  }
+}
+
 export class StallWatch {
   private readonly openReqs = new Map<number, { route: string; at: number }>();
   private seq = 0;
@@ -56,7 +70,9 @@ export class StallWatch {
     this.stalls = this.stalls.filter((s) => now - s.at < STALL_KEEP_MS);
     if (late < STALL_LOG_MS) return null;
     // Live streams stay open for hours and hold nothing: only requests opened in the last minute are named.
-    const open = [...new Set([...this.openReqs.values()].filter((r) => now - r.at < 60_000).map((r) => r.route))].slice(0, 6);
+    const since = now - late - STALL_TICK_MS;
+    const ran = works.filter((w) => w.to >= since && w.to - w.from >= 100).map((w) => `${w.label} ${w.to - w.from} ms`);
+    const open = [...new Set([...ran, ...[...this.openReqs.values()].filter((r) => now - r.at < 60_000).map((r) => r.route)])].slice(0, 6);
     const s = { at: now, ms: late, open };
     this.stalls.push(s);
     if (this.stalls.length > 50) this.stalls.shift();

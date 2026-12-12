@@ -7,6 +7,7 @@ import { keepQuotePools } from "./chain/quotes.ts";
 import { GuestHouse } from "./guests.ts";
 import { startTelegram } from "./telegram.ts";
 import { startWatchdog, WATCHDOG_UA } from "./watchdog.ts";
+import { track } from "./stalls.ts";
 import { agentOfWeek, canyonStats, leaderboard, oddsRecord } from "./stats.ts";
 import { PassportIndex } from "./passport.ts";
 import { createNodeServer } from "./server.ts";
@@ -483,11 +484,12 @@ if (radar) {
   console.log(`[${config.id}] radar restaged: ${radar.restage()} graduated-before-20 confirmations back to candidates`);
   setInterval(() => {
     try {
-      radar.refresh((mint) => {
-        const f = tape.facts(mint);
+      track("radar refresh", () => radar.refresh((mint) => {
+        // Light: only the cap and the graduation are read here, not the crew walk (1.5 s a minute over every signal).
+        const f = tape.facts(mint, Date.now(), true);
         if (!f) return null;
         return { cap: f.graduated ? tape.capNow(mint) : curveCap(f.curveSol), graduated: Boolean(f.graduated) };
-      });
+      }));
     } catch (error) {
       console.log(`[${config.id}] radar not refreshed: ${(error as Error).message}`);
     }
