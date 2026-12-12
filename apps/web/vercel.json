@@ -132,6 +132,11 @@
     },
     {
       "source": "/xray",
+      "has": [{ "type": "query", "key": "mint" }],
+      "destination": "/api/xray-page"
+    },
+    {
+      "source": "/xray",
       "destination": "/xray.html"
     }
   ],
