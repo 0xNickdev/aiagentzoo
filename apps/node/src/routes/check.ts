@@ -101,8 +101,8 @@ export async function checkRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     // Where the call came from, for the usage count only: the site and the extension say so in Origin, a key is a holder, the rest is the bare API.
     const from = String(req.headers.origin ?? req.headers.referer ?? "");
     const source = wallet ? "key" : from.startsWith("chrome-extension://") ? "extension" : /zooaiagency\.com|localhost/.test(from) ? "web" : "api";
-    // The zoo's own watchdog checks a live coin every two minutes: not a user, not counted.
-    if (req.headers["user-agent"] !== WATCHDOG_UA) void usage.bump(deep, caller, chain, source);
+    // The zoo's own watchdog (a live coin every two minutes) and the x-ray page's summary for crawlers: not users, not counted.
+    if (req.headers["user-agent"] !== WATCHDOG_UA && req.headers["user-agent"] !== "zoo-page") void usage.bump(deep, caller, chain, source);
     // A person opening the x-ray: on the site, in the extension, with a holder's key, or through the bot (which passes on
     // a hash of the chat that asked). The bare API is not a person, a light check is not a look (the extension runs one
     // on every post it shows), and a page reading a coin for its own story says peek=1.

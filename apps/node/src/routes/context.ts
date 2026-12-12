@@ -105,8 +105,8 @@ export function createRouteContext(options: ServerOptions, serverAddress: () => 
   const checkGate = new RateGate(FREE_PER_MIN);
   // A creator's two days on the tape, unless the long memory has seen more of their launches: then its counts, back to
   // its first day. The two-day numbers stay in last48h; the check's own verdict still reads the two days.
-  const preferHistory = (rec: CreatorRecord | null, wallet: string) => {
-    const h = history?.creatorTotals(wallet);
+  const preferHistory = (rec: CreatorRecord | null, wallet: string, budget?: { left: number }) => {
+    const h = history?.creatorTotals(wallet, Date.now(), budget);
     if (!h || h.launches <= (rec?.launches48h ?? 0)) return rec;
     return {
       ...(rec ?? { wallet, launches24h: 0 }),

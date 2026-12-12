@@ -46,22 +46,25 @@ function deepReadOf(mint: string, now: number) {
 let built: { at: number; withHistory: boolean; body: ReturnType<typeof buildFeed> } | null = null;
 export const FEED_FRESH_MS = 3_000;
 
-export function feedBody(now = Date.now(), prefer?: (rec: CreatorRecord | null, wallet: string) => CreatorRecord | null) {
+export function feedBody(now = Date.now(), prefer?: (rec: CreatorRecord | null, wallet: string, budget?: { left: number }) => CreatorRecord | null) {
   if (built && now >= built.at && now - built.at < FEED_FRESH_MS && (built.withHistory || !prefer)) return built.body;
   const body = track("feed build", () => buildFeed(now, prefer));
   built = { at: now, withHistory: Boolean(prefer), body };
   return body;
 }
 
-function buildFeed(now: number, prefer?: (rec: CreatorRecord | null, wallet: string) => CreatorRecord | null) {
+function buildFeed(now: number, prefer?: (rec: CreatorRecord | null, wallet: string, budget?: { left: number }) => CreatorRecord | null) {
   const c = tape.feedCandidates(now);
   const stream = { live: tape.live(now), lastEventSecAgo: Math.round((now - tape.lastEventAt) / 1000) };
+  // At most 80 creators read from the long memory per build: right after a restart the cache is empty and reading every
+  // row's at once held north 29 s; the rest are read on the next builds, three seconds apart.
+  const budget = { left: 80 };
   const row = (mint: string) => {
     const t = tape.token(mint);
     if (!t) return null;
     // The creator's whole record from the long memory, as the x-ray reads it: a wallet that dumped 18 of 18 launches
     // since October can have only one or two in the last two days, and the feed must not call its new coin clean.
-    const found = prefer && t.creator ? { ...t, creatorRecord: prefer(t.creatorRecord, t.creator) } : t;
+    const found = prefer && t.creator ? { ...t, creatorRecord: prefer(t.creatorRecord, t.creator, budget) } : t;
     const check = checkToken(mint, found, { now, stream });
     if (check.verdict === "avoid" || check.verdict === "unknown") return null;
     const deep = deepReadOf(mint, now);

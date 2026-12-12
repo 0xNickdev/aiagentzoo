@@ -76,7 +76,6 @@ class UnionFind {
 
 export class CabalIndex {
   private readonly db: DatabaseSync;
-  private byWallet = new Map<string, number>();
   private list: Cabal[] = [];
   private building = false;
   builtAt = 0;
@@ -111,12 +110,16 @@ export class CabalIndex {
       }
     }
     this.list = list.sort((a, b) => b.dumped - a.dumped || b.launches - a.launches);
-    this.byWallet = new Map((this.db.prepare("SELECT wallet, cabal_id FROM cabal_wallets").all() as Array<{ wallet: string; cabal_id: number }>).map((r) => [r.wallet, Number(r.cabal_id)]));
   }
+
+  /** One wallet's cabal, by the table's key: loading every member into a map held north 3 s after each build. */
+  private ofStmt: ReturnType<DatabaseSync["prepare"]> | null = null;
 
   /** The cabal a wallet belongs to, if any. */
   of(wallet: string): number | null {
-    return this.byWallet.get(wallet) ?? null;
+    this.ofStmt ??= this.db.prepare("SELECT cabal_id FROM cabal_wallets WHERE wallet = ?");
+    const r = this.ofStmt.get(wallet) as { cabal_id: number } | undefined;
+    return r ? Number(r.cabal_id) : null;
   }
 
   get(id: number): Cabal | null {

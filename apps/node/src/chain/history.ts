@@ -365,9 +365,11 @@ export class HistoryStore {
    * Everything the store holds on a creator, back to its first day. Kept two minutes per wallet: the feed asks for every
    * coin on its boards each build (every three seconds), and these five queries were 1.5 s of a 2 s build on north.
    */
-  creatorTotals(wallet: string, now = Date.now()): HistoryTotals | null {
+  creatorTotals(wallet: string, now = Date.now(), budget?: { left: number }): HistoryTotals | null | undefined {
     const had = this.totalsKept.get(wallet);
     if (had && now - had.at < TOTALS_KEEP_MS) return had.v;
+    // A caller with a budget (a feed build) reads only so many from the store; past it, undefined: not read yet.
+    if (budget && budget.left-- <= 0) return undefined;
     const v = this.creatorTotalsRead(wallet);
     this.totalsKept.delete(wallet);
     this.totalsKept.set(wallet, { at: now, v });
