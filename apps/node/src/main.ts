@@ -27,6 +27,7 @@ import { oddsOutsideOf } from "./routes/check.ts";
 import { OddsRecord, setOddsRecord } from "./chain/odds-record.ts";
 import { LAB, Lab } from "./chain/lab.ts";
 import { labOf, setLab } from "./chain/lab-api.ts";
+import { LabReader, setLabReader } from "./chain/lab-reader.ts";
 import { hash32 } from "./chain/pumpHelpers.ts";
 import { oddsOf } from "./chain/odds.ts";
 import { type FundCluster, fundClusterOf } from "./chain/fund-clusters.ts";
@@ -234,6 +235,8 @@ if (config.role === "north") {
   if (process.env.COINGECKO_API_KEY) {
     const lab = new Lab(join(config.dataDir, "lab.db"), process.env.COINGECKO_API_KEY);
     setLab(lab);
+    // The page's reads (calibration, field, screener, backtest) on their own thread, so they never hold up the node.
+    setLabReader(new LabReader(join(config.dataDir, "lab.db")));
     // Once: the minute-five readings already in the marks file, from the lab's first launches on.
     void lab
       .backfillMarks(join(config.dataDir, "chain-marks.jsonl"), Date.UTC(2026, 10, 29))

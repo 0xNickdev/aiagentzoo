@@ -1,7 +1,19 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { RouteContext } from "./context.ts";
 import { clientIp, json, readJson, SOLANA_ADDRESS } from "./http.ts";
-import { backtest, calibration, DEFAULT_STRATEGY, labOf } from "../chain/lab-api.ts";
+import { type calibration, DEFAULT_STRATEGY, labOf } from "../chain/lab-api.ts";
+import { labReader } from "../chain/lab-reader.ts";
+
+/** The lab's calibration from the lab worker (kept ten minutes there), or null when this node has no lab or it failed. */
+async function labCalibration(): Promise<ReturnType<typeof calibration> | null> {
+  const r = labReader();
+  if (!r) return null;
+  try {
+    return JSON.parse(await r.ask({ fn: "calibration" })) as ReturnType<typeof calibration>;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * ZOO pre-trade MCP server (built Dec 2026 for the Long Tail AI Agents track): what a trading agent should know before
@@ -86,10 +98,8 @@ function impactOf(liquidityUsd: number | null, solUsd: number | null, sizeSol: n
 }
 
 /** How launches given odds like these did on CoinGecko's candles, from the Odds Lab. */
-function recordFor(p: number, line = 0) {
-  const lab = labOf();
-  if (!lab) return null;
-  const rung = calibration(lab).rungs[line];
+async function recordFor(p: number, line = 0) {
+  const rung = (await labCalibration())?.rungs[line];
   const b = rung?.bins.find((x) => p >= x.from && (p < x.to || x.to >= 1));
   if (!rung || !b) return null;
   return { lineSol: rung.capSol, oddsBand: [b.from, b.to], coins: b.coins, passed: b.actual, everyLaunchPassed: rung.base, auc: rung.auc, enough: b.coins >= 30 };
@@ -121,7 +131,7 @@ const TOOLS: Tool[] = [
       const size = Number(args.sizeSol ?? 0.5);
       const [check, market] = await Promise.all([checkOf(ctx.self, mint), marketOf(mint)]);
       const impact = market.listed ? impactOf(market.liquidityUsd, market.solUsd, size) : null;
-      const record = check?.odds ? recordFor(check.odds.run, 0) : null;
+      const record = check?.odds ? await recordFor(check.odds.run, 0) : null;
       const why: string[] = [];
       let decision: "refuse" | "caution" | "ok" = "ok";
       if (!check) {
@@ -192,9 +202,8 @@ const TOOLS: Tool[] = [
     description: `How our minute-five odds have done, graded on CoinGecko's onchain candles by the Odds Lab: per odds band, how many launches passed the line, the base rate and the AUC. ${lineDesc}`,
     inputSchema: { type: "object", properties: { line: { type: "integer", minimum: 0, maximum: 3, description: lineDesc } } },
     async run(args) {
-      const lab = labOf();
-      if (!lab) return { error: "the lab runs on north only" };
-      const c = calibration(lab);
+      const c = await labCalibration();
+      if (!c) return { error: "the lab runs on north only" };
       const k = Math.min(3, Math.max(0, Number(args.line ?? 1)));
       const r = c.rungs[k]!;
       return { source: c.source, launchesGraded: c.coins, notOnCoinGecko: c.notListed, lineSol: r.capSol, lineUsd: c.solUsd ? Math.round(r.capSol * c.solUsd) : null, everyLaunchPassed: r.base, auc: r.auc, bands: r.bins };
@@ -217,11 +226,11 @@ const TOOLS: Tool[] = [
       },
     },
     async run(args) {
-      const lab = labOf();
-      if (!lab) return { error: "the lab runs on north only" };
+      const reader = labReader();
+      if (!reader) return { error: "the lab runs on north only" };
       const num = (v: unknown, d: number, lo: number, hi: number) => (Number.isFinite(Number(v)) && v !== undefined ? Math.min(hi, Math.max(lo, Number(v))) : d);
       const tp = Array.isArray(args.takeProfit) ? (args.takeProfit as Array<{ x: number; part: number }>).filter((s) => s.x > 1 && s.part > 0).slice(0, 4) : [];
-      return backtest(lab, {
+      const s = {
         ...DEFAULT_STRATEGY,
         rung: num(args.line, 1, 0, 3),
         minP: num(args.minOdds, 0.1, 0, 1),
@@ -231,7 +240,12 @@ const TOOLS: Tool[] = [
         maxHoldMin: num(args.holdMin, 360, 5, 1440),
         sizeSol: num(args.sizeSol, 0.5, 0.01, 50),
         feePct: 1,
-      }) as unknown as Json;
+      };
+      try {
+        return JSON.parse(await reader.ask({ fn: "backtest", s })) as Json;
+      } catch (error) {
+        return { error: (error as Error).message };
+      }
     },
   },
 ];

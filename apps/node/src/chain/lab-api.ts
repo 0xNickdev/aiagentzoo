@@ -1,5 +1,12 @@
+import type { DatabaseSync } from "node:sqlite";
 import type { Lab } from "./lab.ts";
 import { RUNG_SOL } from "./lab.ts";
+
+/** What the answers below read: the lab's store and its counts. The Lab itself, or the read-only lab worker's own connection. */
+export interface LabRead {
+  db: DatabaseSync;
+  counts(): Record<string, number>;
+}
 
 /**
  * What the lab answers, from lab.db only (CoinGecko's candles and our stored minute-five odds):
@@ -28,7 +35,7 @@ interface Row {
   status: string;
 }
 
-export function calibration(lab: Lab) {
+export function calibration(lab: LabRead) {
   const rows = lab.db.prepare("SELECT mint, symbol, created_at, p, cap5_sol, buyers5, sol_usd, peak_usd, status FROM lab_coins WHERE status IN ('read', 'missing')").all() as unknown as Row[];
   // Coins sampled one in ten (fewer than ten buyers by minute five) weigh ten, so the totals stand for every launch.
   const w = (r: Row) => (r.buyers5 >= 10 ? 1 : 10);
@@ -59,7 +66,7 @@ export function calibration(lab: Lab) {
   const counts = lab.counts();
   // SOL in dollars for the page's labels: the median of the days the coins were read on.
   const usd = rows.map((r) => r.sol_usd).sort((a, b) => a - b);
-  return { source: "CoinGecko onchain OHLCV (minute candles, first 24 h)", solUsd: usd.length ? usd[Math.floor(usd.length / 2)]! : null, coins: rows.length, listed: counts.read ?? 0, notListed: counts.missing ?? 0, queued: counts.queued ?? 0, since: rows.length ? Math.min(...rows.map((r) => r.created_at)) : null, rungs };
+  return { source: "CoinGecko onchain OHLCV (minute candles, first 24 h)", solUsd: usd.length ? usd[Math.floor(usd.length / 2)]! : null, coins: rows.length, listed: counts.read ?? 0, notListed: counts.missing ?? 0, queued: counts.queued ?? 0, since: rows.length ? rows.reduce((a, r) => Math.min(a, r.created_at), Infinity) : null, rungs };
 }
 
 /**
@@ -98,7 +105,7 @@ function missesOf(rows: Row[], k: number, sol: number) {
  * the page can tell passed from failed on any line) and whether CoinGecko listed it. Compact arrays, one per coin:
  * [mint, symbol, p0, p1, p2, p3, peakUsd / solUsd (SOL), listed 1 or 0, buyers5 >= 10 ? 1 : 10 (its weight)].
  */
-export function field(lab: Lab) {
+export function field(lab: LabRead) {
   const rows = lab.db.prepare("SELECT mint, symbol, p, buyers5, sol_usd, peak_usd, status FROM lab_coins WHERE status IN ('read', 'missing')").all() as unknown as Row[];
   const r4 = (x: number) => Math.round(x * 10_000) / 10_000;
   return {
@@ -114,7 +121,7 @@ export function field(lab: Lab) {
  * A random sample of graded launches with everything the lab stored for them, so anyone with their own CoinGecko key
  * can read the same coins again and check every peak (scripts/lab-verify.ts).
  */
-export function sample(lab: Lab, n: number) {
+export function sample(lab: LabRead, n: number) {
   const rows = lab.db
     .prepare("SELECT mint, symbol, created_at, p, cap5_sol, buyers5, sol_usd, peak_usd, status FROM lab_coins WHERE status IN ('read', 'missing') ORDER BY random() LIMIT ?")
     .all(Math.max(1, Math.min(500, Math.floor(n)))) as unknown as Row[];
@@ -139,7 +146,7 @@ export interface Screen {
  * The screener: launches that pass the chosen filters, how many of them passed each market-cap line on CoinGecko's
  * candles against every launch, and the replay of a strategy on them before and after costs.
  */
-export function screen(lab: Lab, f: Screen, s: Strategy, opts: { list?: boolean } = {}) {
+export function screen(lab: LabRead, f: Screen, s: Strategy, opts: { list?: boolean } = {}) {
   const rows = lab.db
     .prepare("SELECT c.mint, c.symbol, c.p, c.buyers5, c.sol_usd, c.peak_usd, m.verdict, m.sol_in, m.sol_out, m.serial, k.fired FROM lab_coins c LEFT JOIN lab_marks m USING (mint) LEFT JOIN lab_crowd k USING (mint) WHERE c.status IN ('read', 'missing')")
     .all() as unknown as Array<Row & { verdict: string | null; sol_in: number | null; sol_out: number | null; serial: number | null; fired: number | null }>;
@@ -234,7 +241,7 @@ export function fillBelow(level: number, c: { o: number; c: number }): number {
   return level;
 }
 
-export function backtest(lab: Lab, s: Strategy, keep: (mint: string) => boolean = () => true, opts: { list?: boolean } = {}) {
+export function backtest(lab: LabRead, s: Strategy, keep: (mint: string) => boolean = () => true, opts: { list?: boolean } = {}) {
   const rows = lab.db.prepare("SELECT mint, symbol, created_at, p, sol_usd, status FROM lab_coins WHERE status IN ('read', 'missing')").all() as unknown as Row[];
   const candles = lab.db.prepare("SELECT t, o, h, l, c FROM lab_candles WHERE mint = ? ORDER BY t");
   const trades: Array<{ mint: string; symbol: string; launchedAt: number; entryUsd: number; pnlPct: number; grossPct: number; exit: string; heldMin: number }> = [];

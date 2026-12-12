@@ -324,7 +324,7 @@ export class OperatorGraph {
       accounts,
       ties,
       near,
-      firstSeen: Math.min(...rows.map((r) => Number(r.first_seen))),
+      firstSeen: rows.reduce((a, r) => Math.min(a, Number(r.first_seen)), Infinity),
       ...(all.length >= OPGRAPH.maxMembers ? { tooBroad: true } : {}),
     };
   }

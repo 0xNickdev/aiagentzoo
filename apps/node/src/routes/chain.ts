@@ -1,4 +1,5 @@
-import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { brotliCompress, constants as zlibConstants, gzip } from "node:zlib";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { lineage } from "../chain/lineage.ts";
 import { socials } from "../chain/socials.ts";
@@ -10,7 +11,8 @@ import { outflowsEnabled, cachedOutflows } from "../chain/outflows.ts";
 import { tape, type TradeView } from "../chain/pump.ts";
 import { solUsd } from "../chain/price.ts";
 import { oddsRecord } from "../chain/odds-record.ts";
-import { backtest, calibration, field, sample, screen, DEFAULT_STRATEGY, labOf } from "../chain/lab-api.ts";
+import { DEFAULT_STRATEGY } from "../chain/lab-api.ts";
+import { labReader, type LabAsk } from "../chain/lab-reader.ts";
 import { route, ROUTE, norm, fromPeer, clientIp, claimStream, readJson, clampInt, json } from "./http.ts";
 import type { RouteContext } from "./context.ts";
 
@@ -43,7 +45,32 @@ function sendGt(res: ServerResponse, status: number, body: string): true {
 }
 
 /** The Lab field, built and compressed at most once every ten minutes. */
-let fieldCache: { at: number; raw: Buffer; br: Buffer; gz: Buffer } | null = null;
+const brotliAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
+/** The field's answer compressed once per build (5 MB of JSON), off the event loop, kept until the reader builds a new one. */
+let fieldPacked: { body: string; raw: Buffer; br: Buffer; gz: Buffer } | null = null;
+
+/** A lab answer from the lab worker; a lab that cannot answer says so in a 503 the page reads as "try again". */
+async function labAnswer(res: ServerResponse, a: LabAsk, maxAge: number): Promise<string | null> {
+  const r = labReader();
+  if (!r) {
+    json(res, 404, { error: "the lab runs on north" });
+    return null;
+  }
+  try {
+    const body = await r.ask(a);
+    res.setHeader("cache-control", `public, max-age=${maxAge}`);
+    return body;
+  } catch (error) {
+    json(res, 503, { error: (error as Error).message });
+    return null;
+  }
+}
+const sendText = (res: ServerResponse, body: string): true => {
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(body);
+  return true;
+};
 
 /** The tapes' status, tool prints and one token as the stream saw it. */
 export async function chainReadRoutes(ctx: RouteContext, req: IncomingMessage, res: ServerResponse, url: URL, path: string): Promise<boolean> {
@@ -227,14 +254,10 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
   }
   // ZOO Odds Lab: our minute-five odds graded on CoinGecko's candles, and strategies backtested on them.
   if (req.method === "GET" && path === "/v1/lab/calibration") {
-    const lab = labOf();
-    if (!lab) return json(res, 404, { error: "the lab runs on north" });
-    res.setHeader("cache-control", "public, max-age=120");
-    return json(res, 200, calibration(lab));
+    const body = await labAnswer(res, { fn: "calibration" }, 120);
+    return body === null ? true : sendText(res, body);
   }
   if (req.method === "GET" && path === "/v1/lab/screen") {
-    const lab = labOf();
-    if (!lab) return json(res, 404, { error: "the lab runs on north" });
     const q = url.searchParams;
     const num = (k: string, d: number, lo: number, hi: number) => {
       const v = Number(q.get(k));
@@ -245,42 +268,43 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     const rung = num("rung", 1, 0, 3);
     const f = { rung, minP: num("minP", 0, 0, 1), minVolSol: num("minVol", 0, 0, 100_000), notAvoid: on("notAvoid"), noSerial: on("noSerial"), noClones: on("noClones"), crowd: on("crowd") };
     const s = { ...DEFAULT_STRATEGY, rung, entryMin: num("entry", 5, 1, 240), takeProfit: tp.length ? tp : DEFAULT_STRATEGY.takeProfit, stop: num("stop", 0.4, 0.05, 0.95), maxHoldMin: num("hold", 360, 5, 1440), trail: q.get("trail") !== null ? num("trail", 0, 0, 0.9) || undefined : DEFAULT_STRATEGY.trail, sizeSol: num("size", 0.5, 0.01, 50), feePct: num("fee", 1, 0, 5) };
-    res.setHeader("cache-control", "public, max-age=60");
     const csv = q.get("format") === "csv";
-    const out = screen(lab, f, s, { list: csv || on("list") });
+    const body = await labAnswer(res, { fn: "screen", f, s, opts: { list: csv || on("list") } }, 60);
+    if (body === null) return true;
     if (csv) {
+      const out = JSON.parse(body) as { replay: { list?: Array<{ launchedAt: number; mint: string; symbol: string; entryUsd: number; exit: string; heldMin: number; pnlPct: number; grossPct: number }> } };
       // Every trade of the rule as a spreadsheet: one row per launch, after and before costs.
       const rows = (out.replay.list ?? []).map((x) => [new Date(x.launchedAt).toISOString(), x.mint, csvCell(x.symbol), x.entryUsd, x.exit, x.heldMin, x.pnlPct, x.grossPct].join(","));
       res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="zoo-lab-trades.csv"' });
       res.end(["launched_utc,mint,symbol,entry_cap_usd,exit,held_min,pnl_after_costs_pct,pnl_before_costs_pct", ...rows].join("\n") + "\n");
       return true;
     }
-    return json(res, 200, out);
+    return sendText(res, body);
   }
   if (req.method === "GET" && path === "/v1/lab/sample") {
-    const lab = labOf();
-    if (!lab) return json(res, 404, { error: "the lab runs on north" });
+    const body = await labAnswer(res, { fn: "sample", n: Number(url.searchParams.get("n") ?? 100) || 100 }, 0);
+    if (body === null) return true;
     res.setHeader("cache-control", "no-store");
-    return json(res, 200, { coins: sample(lab, Number(url.searchParams.get("n") ?? 100) || 100) });
+    return sendText(res, `{"coins":${body}}`);
   }
   if (req.method === "GET" && path === "/v1/lab/field") {
-    const lab = labOf();
-    if (!lab) return json(res, 404, { error: "the lab runs on north" });
-    // 78k+ launches and growing: built once per ten minutes, compressed once, sent compressed when the client takes it.
-    const now = Date.now();
-    if (!fieldCache || now - fieldCache.at > 10 * 60_000) {
-      const raw = Buffer.from(JSON.stringify(field(lab)));
-      fieldCache = { at: now, raw, br: brotliCompressSync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } }), gz: gzipSync(raw, { level: 6 }) };
+    // 100k+ launches and growing: built by the lab worker, compressed once per build off the event loop, sent compressed
+    // when the client takes it.
+    const text = await labAnswer(res, { fn: "field" }, 600);
+    if (text === null) return true;
+    if (fieldPacked?.body !== text) {
+      const raw = Buffer.from(text);
+      const [br, gz] = await Promise.all([brotliAsync(raw, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } }), gzipAsync(raw, { level: 6 })]);
+      fieldPacked = { body: text, raw, br, gz };
     }
+    const packed = fieldPacked;
     const enc = String(req.headers["accept-encoding"] ?? "");
-    const [body, encoding] = /\bbr\b/.test(enc) ? [fieldCache.br, "br"] : /\bgzip\b/.test(enc) ? [fieldCache.gz, "gzip"] : [fieldCache.raw, null];
+    const [body, encoding] = /\bbr\b/.test(enc) ? [packed.br, "br"] : /\bgzip\b/.test(enc) ? [packed.gz, "gzip"] : [packed.raw, null];
     res.writeHead(200, { "content-type": "application/json", "cache-control": "public, max-age=600", vary: "accept-encoding", ...(encoding ? { "content-encoding": encoding } : {}) });
     res.end(body);
     return true;
   }
   if (req.method === "GET" && path === "/v1/lab/backtest") {
-    const lab = labOf();
-    if (!lab) return json(res, 404, { error: "the lab runs on north" });
     const q = url.searchParams;
     const num = (k: string, d: number, lo: number, hi: number) => {
       const v = Number(q.get(k));
@@ -288,8 +312,8 @@ export async function chainBoardRoutes(ctx: RouteContext, req: IncomingMessage, 
     };
     const tp = (q.get("tp") ?? "1.5:0.5,2:0.5").split(",").slice(0, 4).map((x) => x.split(":").map(Number)).filter(([x, part]) => x! > 1 && part! > 0).map(([x, part]) => ({ x: x!, part: Math.min(1, part!) }));
     const s = { ...DEFAULT_STRATEGY, rung: num("rung", 1, 0, 3), minP: num("minP", 0.1, 0, 1), entryMin: num("entry", 5, 1, 240), takeProfit: tp.length ? tp : DEFAULT_STRATEGY.takeProfit, stop: num("stop", 0.4, 0.05, 0.95), maxHoldMin: num("hold", 360, 5, 1440), trail: q.get("trail") !== null ? num("trail", 0, 0, 0.9) || undefined : DEFAULT_STRATEGY.trail, sizeSol: num("size", 0.5, 0.01, 50), feePct: num("fee", 1, 0, 5) };
-    res.setHeader("cache-control", "public, max-age=60");
-    return json(res, 200, backtest(lab, s));
+    const body = await labAnswer(res, { fn: "backtest", s }, 60);
+    return body === null ? true : sendText(res, body);
   }
   // The odds' track record: what the odds at minute five said, bucketed, against what happened a day later.
   if (req.method === "GET" && path === "/v1/chain/odds-record") {

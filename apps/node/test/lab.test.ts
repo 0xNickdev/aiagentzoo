@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Lab } from "../src/chain/lab.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { backtest, calibration, DEFAULT_STRATEGY, field, fillBelow } from "../src/chain/lab-api.ts";
+import { LabReader } from "../src/chain/lab-reader.ts";
 
 test("lab: calibration counts unlisted coins as misses, backtest takes profit in steps and pays costs", () => {
   const lab = new Lab(":memory:", "k", (async () => new Response("{}", { status: 404 })) as typeof fetch);
@@ -179,4 +183,30 @@ test("lab: the replay says how each UTC day of launches did on its own", async (
   }
   const b = backtest(lab, { ...DEFAULT_STRATEGY, rung: 0, minP: 0.1 });
   assert.deepEqual(b.byDay.map((d) => [d.day, d.trades]), [["2026-12-01", 1], ["2026-12-02", 1]]);
+});
+
+test("lab reader: the worker answers what the main thread would, keeps the answer, and a sample is drawn fresh", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "lab-reader-"));
+  const path = join(dir, "lab.db");
+  const lab = new Lab(path, "k", (async () => new Response("{}", { status: 404 })) as typeof fetch);
+  const born = 1_800_000_000_000;
+  lab.queue({ mint: "runner", symbol: "RUN", createdAt: born, p: [0.6, 0.4, 0.2, 0.05], cap5Sol: 100, buyers5: 50, solUsd: 100 });
+  lab.queue({ mint: "dead", symbol: "DED", createdAt: born + 1000, p: [0.1, 0.05, 0.01, 0], cap5Sol: 40, buyers5: 5, solUsd: 100 });
+  lab.db.prepare("UPDATE lab_coins SET status = 'read', peak_usd = 25000 WHERE mint = 'runner'").run();
+  lab.db.prepare("UPDATE lab_coins SET status = 'missing' WHERE mint = 'dead'").run();
+  const reader = new LabReader(path);
+  try {
+    const cal = JSON.parse(await reader.ask({ fn: "calibration" }));
+    assert.deepEqual(cal, JSON.parse(JSON.stringify(calibration(lab))));
+    assert.equal(cal.since, born);
+    // Kept: a coin graded after the first answer shows only after ten minutes.
+    lab.db.prepare("UPDATE lab_coins SET status = 'missing' WHERE mint = 'runner'").run();
+    assert.equal(JSON.parse(await reader.ask({ fn: "calibration" })).listed, cal.listed);
+    assert.deepEqual(JSON.parse(await reader.ask({ fn: "field" })), JSON.parse(JSON.stringify(field(lab))));
+    assert.equal(JSON.parse(await reader.ask({ fn: "sample", n: 5 })).length, 2);
+  } finally {
+    await reader.close();
+    lab.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
