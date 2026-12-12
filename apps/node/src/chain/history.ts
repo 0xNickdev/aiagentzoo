@@ -193,7 +193,9 @@ export class HistoryStore {
       ticker: p(`SELECT count(*) AS n, count(DISTINCT creator_id) AS devs, sum(dev_dumped_at IS NOT NULL) AS dumped, sum(graduated_at IS NOT NULL) AS graduated, min(created_at) AS first,
         max(cap_peak) AS best, sum(cap_peak >= 85) AS ran
         FROM tokens WHERE symbol = ? COLLATE NOCASE AND created_at > ? AND mint <> ?`),
-      since: p("SELECT min(first_seen) AS at FROM tokens"),
+      // The first row written is the earliest seen: by rowid it is one step, where min(first_seen) walked every token
+      // (no index on it; 25 s on a cold disk, inside the first feed build after a restart).
+      since: p("SELECT first_seen AS at FROM tokens ORDER BY id LIMIT 1"),
       counts: p("SELECT (SELECT count(*) FROM tokens) AS tokens, (SELECT count(*) FROM wallets) AS wallets"),
       oldTokens: p("SELECT id FROM tokens WHERE created_at < ? LIMIT ?"),
       walletPage: p("SELECT id, last_seen FROM wallets WHERE id > ? ORDER BY id LIMIT ?"),
