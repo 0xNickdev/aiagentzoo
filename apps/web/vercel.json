@@ -123,6 +123,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/radar/record",
+      "destination": "/index.html"
+    },
+    {
       "source": "/lab",
       "destination": "/index.html"
     },

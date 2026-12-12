@@ -563,7 +563,7 @@ export class Radar {
   }
 
   /** Reads the file back: signal lines, then outcome lines that update them. Only the last week stays in memory. */
-  load(now = Date.now()): number {
+  load(now = Date.now(), keepMs = KEEP_MS): number {
     if (!this.file || !existsSync(this.file)) return 0;
     for (const line of linesOf(this.file)) {
       if (!line) continue;
@@ -591,7 +591,7 @@ export class Radar {
         const q = x as unknown as { mint: string; q: WalletQuality };
         const s = this.byMint.get(q.mint);
         if (s && !s.wallets) s.wallets = q.q;
-      } else if (now - x.at <= KEEP_MS && !this.byMint.has(x.mint)) {
+      } else if (now - x.at <= keepMs && !this.byMint.has(x.mint)) {
         x.stage ??= "candidate";
         x.capAt5 ??= x.capAtSignal;
         this.list.push(x);

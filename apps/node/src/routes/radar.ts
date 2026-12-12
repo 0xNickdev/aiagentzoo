@@ -8,6 +8,7 @@ import type { CtoWatch } from "../chain/cto.ts";
 import { solUsd } from "../chain/price.ts";
 import { HOOK_EVENTS, type HookEvent, type Webhooks } from "../webhooks.ts";
 import { clampInt, clientIp, fromPeer, json, readJson } from "./http.ts";
+import type { LedgerReader } from "../chain/radar-ledger-reader.ts";
 import type { RouteContext } from "./context.ts";
 
 /** A performer ran this many times its minute-five cap. */
@@ -94,8 +95,26 @@ async function webhookRoute(ctx: RouteContext, req: IncomingMessage, res: Server
   }
 }
 
+let ledger: LedgerReader | null = null;
+export const setLedger = (l: LedgerReader | null) => {
+  ledger = l;
+};
+
 export async function radarRoutes(ctx: RouteContext, req: IncomingMessage, res: ServerResponse, url: URL, path: string): Promise<boolean> {
   if (path === "/v1/radar/webhooks" && req.method === "POST") return webhookRoute(ctx, req, res);
+  // Every signal since the radar opened, one row each, losers and stopped coins included: public, an hour late.
+  if (path === "/v1/radar/ledger" && req.method === "GET") {
+    if (!ledger) return json(res, 404, { error: "this node does not run the radar; use the north node" });
+    try {
+      const body = await ledger.get();
+      res.writeHead(200, { "content-type": "application/json", "cache-control": "public, max-age=300" });
+      // The SOL price now, so the page can read caps in dollars (the worker has no price feed).
+      res.end(`{"solUsd":${JSON.stringify(solUsd() ?? null)},${body.slice(1)}`);
+      return true;
+    } catch (error) {
+      return json(res, 503, { error: `the ledger is being built, try again in a minute (${(error as Error).message})` });
+    }
+  }
   // The track record is history, not live signals: public, built hourly in the background worker.
   if (path === "/v1/radar/record" && req.method === "GET") {
     if (!ctx.radar) return json(res, 404, { error: "this node does not run the radar; use the north node" });

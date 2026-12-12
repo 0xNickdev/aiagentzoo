@@ -15,6 +15,7 @@ const COLUMNS: Array<{ title: string; links: Array<[string, string]> }> = [
       ["Caller Truth", "/callers"],
       ["Real volume", "/volume"],
       ["Runner radar", "/radar"],
+      ["Radar record", "/radar/record"],
       ["Odds Lab", "/lab"],
       ["Roadmap", "/roadmap"],
     ],

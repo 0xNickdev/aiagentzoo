@@ -47,7 +47,8 @@ import { CtoWatch } from "./chain/cto.ts";
 import { signalCard } from "./chain/live-odds.ts";
 import { CrowdBook, crowdFires, crowdOf, CrowdSignals } from "./chain/crowd.ts";
 import { isHolder } from "./holders.ts";
-import { setCrowd, setCto, setWebhooks } from "./routes/radar.ts";
+import { setCrowd, setCto, setLedger, setWebhooks } from "./routes/radar.ts";
+import { LedgerReader } from "./chain/radar-ledger-reader.ts";
 import { type HardFacts, transferShareOf } from "./chain/radar.ts";
 import { RadarV2, type V2Row } from "./chain/radar-v2.ts";
 import { V2HistoryReader } from "./chain/radar-v2-reader.ts";
@@ -461,6 +462,8 @@ if (crowdSignals) {
   }, 30 * 60_000).unref();
 }
 const radar = config.role === "north" && history ? new Radar(join(config.dataDir, "radar.jsonl"), history.db, undefined, (mint) => ({ cap: tape.capNow(mint), poolSol: tape.facts(mint, Date.now(), true)?.poolSol ?? null })) : null;
+// The public ledger of every signal since the radar opened, parsed off the event loop from the same file.
+if (radar) setLedger(new LedgerReader(join(config.dataDir, "radar.jsonl")));
 /** The x-ray lines a webhook carries: a read that throws sends the signal without them rather than not at all. */
 const safeCard = (mint: string) => {
   try {

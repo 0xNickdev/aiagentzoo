@@ -385,7 +385,7 @@ export function RadarLive() {
         </Panel>
 
 
-        <Panel title={t("Results of confirmed signals")} meta={t(showEarly ? "how each coin moved after its signal" : "how each coin moved after confirmation")} className="lg:col-span-12" bodyClass="p-0">
+        <Panel title={t("Results of confirmed signals")} meta={t(showEarly ? "how each coin moved after its signal" : "how each coin moved after confirmation")} action={<a href="/radar/record" className="text-fg-2 hover:text-white">{t("Every signal since 27 Nov")} →</a>} className="lg:col-span-12" bodyClass="p-0">
           {!showEarly && <ConfirmedRecord rec={record} />}
           {!showEarly && data?.stats.entry && data.stats.entry.buy05.n > 0 ? <EntryRecord e={data.stats.entry} /> : null}
           {data && !past.length ? (

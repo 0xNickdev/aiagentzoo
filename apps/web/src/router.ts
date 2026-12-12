@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /** Pages served by this app. /docs is its own document and loads normally. /play is the old name of /contests. */
-export const ROUTES = ["/", "/xray", "/feed", "/contests", "/play", "/connect", "/stats", "/x402", "/callers", "/volume", "/roadmap", "/token", "/radar", "/lab"] as const;
+export const ROUTES = ["/", "/xray", "/feed", "/contests", "/play", "/connect", "/stats", "/x402", "/callers", "/volume", "/roadmap", "/token", "/radar", "/radar/record", "/lab"] as const;
 export type Route = (typeof ROUTES)[number];
 
 const current = (): Route => {
@@ -67,5 +67,6 @@ export const TITLES: Record<Route, string> = {
   "/roadmap": "Roadmap - ZOOAI AGENCY",
   "/token": "$ZOOAGENCY - ZOOAI AGENCY",
   "/radar": "Runner radar - ZOOAI AGENCY",
+  "/radar/record": "Radar record, every signal - ZOOAI AGENCY",
   "/lab": "Odds Lab - ZOOAI AGENCY",
 };

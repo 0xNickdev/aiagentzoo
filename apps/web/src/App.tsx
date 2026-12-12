@@ -17,6 +17,7 @@ const Volume = lazy(() => import("./components/Volume"));
 const Roadmap = lazy(() => import("./pages/Roadmap"));
 const Token = lazy(() => import("./pages/Token"));
 const Radar = lazy(() => import("./components/Radar"));
+const RadarLedger = lazy(() => import("./components/RadarLedger"));
 const Lab = lazy(() => import("./pages/Lab"));
 
 const PAGES: Record<Route, React.ComponentType> = {
@@ -33,6 +34,7 @@ const PAGES: Record<Route, React.ComponentType> = {
   "/roadmap": Roadmap,
   "/token": Token,
   "/radar": Radar,
+  "/radar/record": RadarLedger,
   "/lab": Lab,
 };
 
