@@ -1,0 +1,73 @@
+/**
+ * The node watching its own event loop: a timer that should fire every 100 ms and fires late means something held the
+ * thread (a synchronous walk over a big table, a huge JSON). Each stall over half a second is logged with the requests
+ * that were open at the time, one of which held it, and the last ones are kept for /health so the watchdog can say
+ * which node froze and on what.
+ */
+export const STALL_TICK_MS = 100;
+export const STALL_LOG_MS = 500;
+export const STALL_KEEP_MS = 10 * 60_000;
+
+export interface Stall {
+  at: number;
+  ms: number;
+  /** Requests open while the thread was held, as "GET /v1/lab/screen" (addresses as :id). */
+  open: string[];
+}
+
+/** A route as one name: long base58 or hex segments (mints, wallets, signatures) are folded, the query is dropped. */
+export const routeOf = (method: string, path: string) => `${method} ${path.replace(/\/[1-9A-HJ-NP-Za-km-z]{24,}|\/0x[0-9a-fA-F]{20,}/g, "/:id")}`;
+
+export class StallWatch {
+  private readonly openReqs = new Map<number, { route: string; at: number }>();
+  private seq = 0;
+  private stalls: Stall[] = [];
+  private timer: NodeJS.Timeout | null = null;
+  private last = Date.now();
+  private readonly log: (m: string) => void;
+
+  constructor(log: (m: string) => void = console.log) {
+    this.log = log;
+  }
+
+  start(): this {
+    this.last = Date.now();
+    this.timer = setInterval(() => this.tick(Date.now()), STALL_TICK_MS);
+    this.timer.unref();
+    return this;
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** A request opened; call the returned function when it ends. */
+  begin(method: string, path: string): () => void {
+    const id = ++this.seq;
+    this.openReqs.set(id, { route: routeOf(method, path), at: Date.now() });
+    return () => void this.openReqs.delete(id);
+  }
+
+  /** One timer tick (exposed for tests): a tick later than due by more than STALL_LOG_MS is a stall. */
+  tick(now: number): Stall | null {
+    const late = now - this.last - STALL_TICK_MS;
+    this.last = now;
+    this.stalls = this.stalls.filter((s) => now - s.at < STALL_KEEP_MS);
+    if (late < STALL_LOG_MS) return null;
+    // Live streams stay open for hours and hold nothing: only requests opened in the last minute are named.
+    const open = [...new Set([...this.openReqs.values()].filter((r) => now - r.at < 60_000).map((r) => r.route))].slice(0, 6);
+    const s = { at: now, ms: late, open };
+    this.stalls.push(s);
+    if (this.stalls.length > 50) this.stalls.shift();
+    this.log(`[stall] event loop held ${late} ms; open: ${open.length ? open.join(", ") : "no request (a timer or the stream)"}`);
+    return s;
+  }
+
+  /** The last ten minutes, for /health: how many stalls, the worst, and what was open during it. */
+  summary(now = Date.now()): { count: number; worstMs: number; worstOpen: string[]; worstAt: number | null } {
+    const recent = this.stalls.filter((s) => now - s.at < STALL_KEEP_MS);
+    const worst = recent.reduce<Stall | null>((a, s) => (!a || s.ms > a.ms ? s : a), null);
+    return { count: recent.length, worstMs: worst?.ms ?? 0, worstOpen: worst?.open ?? [], worstAt: worst?.at ?? null };
+  }
+}

@@ -6,7 +6,7 @@ import { loadConfig } from "./config.ts";
 import { keepQuotePools } from "./chain/quotes.ts";
 import { GuestHouse } from "./guests.ts";
 import { startTelegram } from "./telegram.ts";
-import { startWatchdog } from "./watchdog.ts";
+import { startWatchdog, WATCHDOG_UA } from "./watchdog.ts";
 import { agentOfWeek, canyonStats, leaderboard, oddsRecord } from "./stats.ts";
 import { PassportIndex } from "./passport.ts";
 import { createNodeServer } from "./server.ts";
@@ -631,7 +631,14 @@ const stopBuyback =
     : null;
 const feeHot = process.env.ZOO_FEE_WALLET_PUBKEY ?? null;
 
-// The zoo watching itself: a silent stream or a node down, straight to the operators.
+// The zoo watching itself: a silent stream, a node down or frozen, a page that errors or crawls, straight to the operators.
+const PUBLIC_NODE = { north: "https://north.zooaiagency.com", marsh: "https://marsh.zooaiagency.com" };
+/** An x-ray of the newest coin on the feed: the check people run most, on a coin the node has to read now. */
+const liveXray = async (): Promise<string | null> => {
+  const r = await fetch(`${PUBLIC_NODE.north}/v1/chain/feed`, { headers: { "user-agent": WATCHDOG_UA }, signal: AbortSignal.timeout(15_000) });
+  const mint = r.ok ? ((await r.json()) as { new?: Array<{ mint?: string }> }).new?.[0]?.mint : undefined;
+  return mint ? `${PUBLIC_NODE.north}/v1/check/${mint}` : null;
+};
 const alertChats = String(process.env.ZOO_ALERT_CHAT ?? "").split(",").map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n !== 0);
 const stopWatchdog =
   config.role === "canyon" && process.env.TELEGRAM_BOT_TOKEN && alertChats.length
@@ -639,7 +646,18 @@ const stopWatchdog =
         token: process.env.TELEGRAM_BOT_TOKEN,
         chats: alertChats,
         northUrl,
-        peers: config.peers.map((p) => ({ name: p.id, url: p.url })),
+        // The peers, and this node itself for its event loop (its /health carries its stalls).
+        peers: [...config.peers.map((p) => ({ name: p.id, url: p.url })), { name: config.id, url: `http://127.0.0.1:${config.port}` }],
+        // What people open, from outside through the proxy: the feed, an x-ray of a coin on it now, the lab, the site.
+        probes: [
+          { name: "Feed (north)", url: `${PUBLIC_NODE.north}/v1/chain/feed`, slowMs: 5_000 },
+          { name: "Feed (marsh)", url: `${PUBLIC_NODE.marsh}/v1/chain/feed`, slowMs: 5_000 },
+          { name: "X-ray (north)", url: liveXray, slowMs: 8_000 },
+          { name: "Radar record", url: `${PUBLIC_NODE.north}/v1/radar/record`, slowMs: 8_000 },
+          { name: "Lab calibration", url: `${PUBLIC_NODE.north}/v1/lab/calibration`, slowMs: 20_000 },
+          { name: "Site", url: "https://zooaiagency.com/", slowMs: 8_000 },
+          { name: "Site /lab", url: "https://zooaiagency.com/lab", slowMs: 8_000 },
+        ],
         log: (m) => console.log(`[${config.id}] ${m}`),
       })
     : null;

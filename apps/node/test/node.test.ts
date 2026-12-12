@@ -1294,6 +1294,25 @@ test("the watchdog speaks once when something breaks and once when it heals", as
   assert.match(dog.onNode("canyon.zoo", true, t0 + 10 * 60_000)[0]!, /canyon.zoo is back up/);
 });
 
+test("the watchdog: a page that errors or crawls twice in a row, and a node that froze, said once each", async () => {
+  const { Watchdog } = await import("../src/watchdog.ts");
+  const dog = new Watchdog();
+  const t0 = Date.parse("2026-12-12T07:00:00Z");
+  // One slow answer is noise; two in a row is a message; a fast one closes it.
+  assert.deepEqual(dog.onProbe("Lab calibration", { status: 500, ms: 10_800 }, 20_000, t0), []);
+  assert.match(dog.onProbe("Lab calibration", { status: 500, ms: 10_800 }, 20_000, t0 + 120_000)[0]!, /Lab calibration: HTTP 500, 2 checks in a row/);
+  assert.deepEqual(dog.onProbe("Lab calibration", { status: 500, ms: 9_000 }, 20_000, t0 + 240_000), []);
+  assert.match(dog.onProbe("Lab calibration", { status: 200, ms: 1_200 }, 20_000, t0 + 360_000)[0]!, /fine again \(1.2 s\), after 4 min/);
+  dog.onProbe("X-ray (north)", { status: 200, ms: 21_000 }, 8_000, t0);
+  assert.match(dog.onProbe("X-ray (north)", { status: 0, ms: 60_000 }, 8_000, t0)[0]!, /X-ray \(north\): no answer/);
+  // A freeze over three seconds names what was open; quiet ten minutes later closes it.
+  assert.deepEqual(dog.onStalls("north.zoo", { count: 2, worstMs: 900, worstOpen: [] }, t0), []);
+  assert.match(dog.onStalls("north.zoo", { count: 3, worstMs: 18_700, worstOpen: ["GET /v1/lab/screen"] }, t0)[0]!, /north.zoo froze for 18.7 s, while: GET \/v1\/lab\/screen/);
+  assert.deepEqual(dog.onStalls("north.zoo", { count: 4, worstMs: 18_700, worstOpen: ["GET /v1/lab/screen"] }, t0 + 120_000), []);
+  assert.match(dog.onStalls("north.zoo", { count: 0, worstMs: 0, worstOpen: [] }, t0 + 12 * 60_000)[0]!, /has not frozen for ten minutes/);
+  assert.deepEqual(dog.onStalls("north.zoo", undefined, t0), []);
+});
+
 test("holder keys: shown once, stored as a hash, replaced by a new one, and lifting limits only while the wallet holds", async () => {
   const { issueKey, walletOfKey, keyFrom, isKeyShaped, HoldingCache, HOLDING_TTL_MS } = await import("../src/chain/keys.ts");
   const { MemoryStore } = await import("@aiagentzoo/sdk");

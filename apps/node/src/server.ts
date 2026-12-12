@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { StallWatch } from "./stalls.ts";
 import { createRouteContext, type RouteContext, type ServerOptions } from "./routes/context.ts";
 import { clientIp, connectorIp, end, fromPeer, json, viaVercel } from "./routes/http.ts";
 import { RateGate } from "./chain/check.ts";
@@ -72,7 +73,10 @@ export function createNodeServer(options: ServerOptions) {
 
   const relayGate = new RateGate(6_000);
   const heavyGate = new RateGate(120);
+  // Every request is counted open until it closes, so a stall names what was running (stalls.ts).
+  const stalls = new StallWatch((m) => console.log(m)).start();
   const server = createServer(async (req, res) => {
+    res.once("close", stalls.begin(req.method ?? "GET", (req.url ?? "/").split("?")[0]!));
     res.setHeader("access-control-allow-origin", corsOrigin);
     res.setHeader("access-control-allow-headers", "content-type, authorization, solana-client, payment-signature, x-guardian");
     res.setHeader("access-control-expose-headers", "payment-required, payment-response, x-report-sha256, x402-charged");
@@ -89,7 +93,7 @@ export function createNodeServer(options: ServerOptions) {
     const url = new URL(req.url ?? "/", "http://node");
     const path = url.pathname;
     try {
-      if (req.method === "GET" && path === "/health") return void json(res, 200, { ok: true });
+      if (req.method === "GET" && path === "/health") return void json(res, 200, { ok: true, stalls: stalls.summary() });
 
       for (const route of ROUTES) if (await route(ctx, req, res, url, path)) return;
 
@@ -106,6 +110,7 @@ export function createNodeServer(options: ServerOptions) {
 
   server.on("close", () => {
     clearInterval(heartbeat);
+    stalls.stop();
     for (const res of streams) res.end();
   });
   return server;
