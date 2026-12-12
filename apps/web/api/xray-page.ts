@@ -60,10 +60,12 @@ export async function GET(request: Request): Promise<Response> {
     return Response.redirect(`${url.origin}/xray.html${url.search}`, 302);
   }
   const headers = { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=0, s-maxage=300, stale-while-revalidate=86400" };
-  if (!MINT.test(mint)) return new Response(html, { headers });
+  // The plain page, when north could not answer: cached a few seconds only, so a restart is not kept for five minutes.
+  const plain = () => new Response(html, { headers: { ...headers, "cache-control": "public, max-age=0, s-maxage=10" } });
+  if (!MINT.test(mint)) return plain();
   try {
     const r = await fetch(`${NORTH}/v1/check/${mint}?peek=1`, { headers: { "user-agent": "zoo-page" }, signal: AbortSignal.timeout(5_000) });
-    if (!r.ok) return new Response(html, { headers });
+    if (!r.ok) return plain();
     const s = summaryOf(mint, (await r.json()) as Check);
     const canonical = `https://zooaiagency.com/xray?mint=${mint}`;
     const out = html
@@ -78,6 +80,6 @@ export async function GET(request: Request): Promise<Response> {
       .replace('<div id="root"></div>', `<div id="root">${s.body}</div>`);
     return new Response(out, { headers });
   } catch {
-    return new Response(html, { headers });
+    return plain();
   }
 }
