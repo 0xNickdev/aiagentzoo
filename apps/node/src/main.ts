@@ -515,7 +515,16 @@ const walletLedger = walletPnlOn ? new WalletLedger(null) : null;
 const smart = walletLedger ? new SmartWallets(join(config.dataDir, "smart-wallets.json")) : null;
 if (walletLedger) tape.onFill = (w, m, sol, isBuy, ts) => walletLedger.fill(w, m, sol, isBuy, ts);
 // The radar's track record is built in the same worker, hourly, from the marks file and radar.jsonl.
-let radarRecord: RadarRecord | null = null;
+// The radar's record survives a restart: the last one built is read back at once (the worker builds a new one a minute
+// after start, and until then /v1/radar/record answered 503 and the radar page was empty after every deploy).
+const radarRecordFile = join(config.dataDir, "radar-record.json");
+let radarRecord: RadarRecord | null = (() => {
+  try {
+    return existsSync(radarRecordFile) ? (JSON.parse(readFileSync(radarRecordFile, "utf8")) as RadarRecord) : null;
+  } catch {
+    return null;
+  }
+})();
 const background = history && (opGraphOn || walletPnlOn || radar)
   ? startBackground(
       {
@@ -528,7 +537,15 @@ const background = history && (opGraphOn || walletPnlOn || radar)
       },
       {
         onMessage: (m) => {
-          if (m.t === "record") radarRecord = m.record;
+          if (m.t === "record") {
+            radarRecord = m.record;
+            try {
+              writeFileSync(`${radarRecordFile}.tmp`, JSON.stringify(m.record));
+              renameSync(`${radarRecordFile}.tmp`, radarRecordFile);
+            } catch (error) {
+              console.log(`[${config.id}] radar record not saved: ${(error as Error).message}`);
+            }
+          }
           if (m.t === "quality" && radar) radar.setQuality(m.mint, m.q);
           if (m.t === "min20" && radar) console.log(`[${config.id}] radar backfill: ${radar.backfill(m.rows)} of ${m.rows.length} candidates confirmed at minute 20`);
         },
