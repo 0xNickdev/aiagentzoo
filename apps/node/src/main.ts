@@ -548,7 +548,7 @@ const stopPrintFeed = background && opGraphOn ? startPrintFeed(tape, background)
 // Cabals: wallets that work as one hand, rebuilt from the long memory every hour.
 const cabals = history ? new CabalIndex(history.db) : null;
 const mentions = history ? new Mentions(history.db) : null;
-const stopCabals = cabals ? startCabals(cabals, { log: (m) => console.log(`[${config.id}] ${m}`) }) : null;
+const stopCabals = cabals ? startCabals(cabals, { log: (m) => console.log(`[${config.id}] ${m}`), dbPath: join(config.dataDir, "history.db") }) : null;
 // Who wallets are said to be: the operator's smart-money file next to the data, and Kolscan's KOLs.
 let stopLabels: (() => void) | null = null;
 if (config.role === "north") {

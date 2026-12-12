@@ -1920,7 +1920,22 @@ export class PumpTape {
     return kept.sort((a, b) => b.dumped / b.settled - a.dumped / a.settled || b.wallets - a.wallets).slice(0, limit);
   }
 
+  /**
+   * A print's record, kept five seconds per key: the print feed asks for up to 2,000 launches a minute and most share
+   * one common print with tens of thousands of launches, each ask a walk over all of them (1.4 s a tick on north).
+   */
   printRecord(key: string, now = Date.now()): PrintRecord | null {
+    const had = this.printKept.get(key);
+    if (had && Math.abs(now - had.at) < CREATOR_KEEP_MS) return had.v;
+    if (this.printKept.size > 20_000) this.printKept.clear();
+    const v = this.printRead(key, now);
+    this.printKept.set(key, { at: now, v });
+    return v;
+  }
+
+  private readonly printKept = new Map<string, { at: number; v: PrintRecord | null }>();
+
+  private printRead(key: string, now: number): PrintRecord | null {
     const print = this.prints.get(key);
     const mints = this.byPrint.get(key);
     if (!print || !mints) return null;

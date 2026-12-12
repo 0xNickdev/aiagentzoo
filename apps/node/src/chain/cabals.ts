@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
 import { deployerOf, exchangeOf, launcherOf } from "./exchanges.ts";
 import type { PumpTape } from "./pump.ts";
 
@@ -97,8 +98,8 @@ export class CabalIndex {
     this.load();
   }
 
-  /** What was built last, from the table, so a restart answers at once. */
-  private load(): void {
+  /** What was built last, from the table, so a restart answers at once (and the main thread after a worker's build). */
+  load(): void {
     const rows = this.db.prepare("SELECT id, body, updated_at FROM cabals ORDER BY id").all() as Array<{ id: number; body: string; updated_at: number }>;
     const list: Cabal[] = [];
     for (const r of rows) {
@@ -295,9 +296,36 @@ export class CabalIndex {
   }
 }
 
-/** Rebuilds the cabals now and then every hour. */
-export function startCabals(index: CabalIndex, { log = () => {}, everyMs = 3_600_000, delayMs = 60_000 }: { log?: (m: string) => void; everyMs?: number; delayMs?: number } = {}): () => void {
-  const run = () => void index.build(Date.now(), log).catch((e) => log(`cabals failed: ${(e as Error).message?.slice(0, 120)}`));
+/**
+ * Rebuilds the cabals now and then every hour. With `dbPath` the build runs on its own thread with its own connection
+ * to the store (cabals-worker.ts) and this thread only reads the result back: on north the build's loops between reads
+ * (the hub passes, the funder ties, the member records) held the event loop 1 to 4 s at a time even sliced.
+ */
+export function startCabals(index: CabalIndex, { log = () => {}, everyMs = 3_600_000, delayMs = 60_000, dbPath }: { log?: (m: string) => void; everyMs?: number; delayMs?: number; dbPath?: string } = {}): () => void {
+  let worker: Worker | null = null;
+  let busy = false;
+  const inWorker = () => {
+    if (busy) return;
+    busy = true;
+    if (!worker) {
+      worker = new Worker(new URL("./cabals-worker.ts", import.meta.url), { workerData: { dbPath }, execArgv: process.execArgv });
+      worker.unref();
+      worker.on("message", (m: { t: "log"; m: string } | { t: "done"; n: number } | { t: "failed"; m: string }) => {
+        if (m.t === "log") return log(m.m);
+        busy = false;
+        if (m.t === "failed") return log(`cabals failed: ${m.m.slice(0, 120)}`);
+        index.load();
+        index.builtAt = Date.now();
+      });
+      worker.on("error", (e) => log(`cabals worker failed: ${e.message.slice(0, 120)}`));
+      worker.on("exit", () => {
+        worker = null;
+        busy = false;
+      });
+    }
+    worker.postMessage("build");
+  };
+  const run = dbPath ? inWorker : () => void index.build(Date.now(), log).catch((e) => log(`cabals failed: ${(e as Error).message?.slice(0, 120)}`));
   const first = setTimeout(run, delayMs);
   const timer = setInterval(run, everyMs);
   first.unref?.();
@@ -305,5 +333,6 @@ export function startCabals(index: CabalIndex, { log = () => {}, everyMs = 3_600
   return () => {
     clearTimeout(first);
     clearInterval(timer);
+    void worker?.terminate();
   };
 }
