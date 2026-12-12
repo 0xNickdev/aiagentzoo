@@ -49,6 +49,7 @@ import { CrowdBook, crowdFires, crowdOf, CrowdSignals } from "./chain/crowd.ts";
 import { isHolder } from "./holders.ts";
 import { setCrowd, setCto, setLedger, setWebhooks } from "./routes/radar.ts";
 import { LedgerReader } from "./chain/radar-ledger-reader.ts";
+import { readTotalsOffThread } from "./chain/history-totals.ts";
 import { type HardFacts, transferShareOf } from "./chain/radar.ts";
 import { RadarV2, type V2Row } from "./chain/radar-v2.ts";
 import { V2HistoryReader } from "./chain/radar-v2-reader.ts";
@@ -439,6 +440,8 @@ if (config.role === "north") {
 }
 // The long memory: what the X-Ray needs of every token for 90 days, after the tape forgets it. ZOO_HISTORY=off skips it.
 const history = config.role === "north" && process.env.ZOO_HISTORY !== "off" ? new HistoryStore(join(config.dataDir, "history.db")) : null;
+// The feed's creator totals are read on their own thread (the first build after a restart held north 34 s on them).
+if (history && process.env.ZOO_TOTALS_WORKER !== "off") readTotalsOffThread(history, join(config.dataDir, "history.db"), (m) => console.log(`[${config.id}] ${m}`));
 // Which launches linked which X account or Telegram, kept beside it for 90 days instead of the tape's two.
 if (history) socials.attach(history.db);
 // The runner radar: the models frozen on 21 Nov scored on every 5-minute reading; signals kept in radar.jsonl.

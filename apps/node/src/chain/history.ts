@@ -368,6 +368,11 @@ export class HistoryStore {
   creatorTotals(wallet: string, now = Date.now(), budget?: { left: number }): HistoryTotals | null | undefined {
     const had = this.totalsKept.get(wallet);
     if (had && now - had.at < TOTALS_KEEP_MS) return had.v;
+    // A feed build with a reader off the thread never reads here: the wallet is asked for there, undefined until it lands.
+    if (budget && this.totalsAsk) {
+      this.totalsAsk(wallet);
+      return had?.v;
+    }
     // A caller with a budget (a feed build) reads only so many from the store; past it, undefined: not read yet.
     if (budget && budget.left-- <= 0) return undefined;
     const v = this.creatorTotalsRead(wallet);
@@ -378,8 +383,17 @@ export class HistoryStore {
   }
 
   private readonly totalsKept = new Map<string, { at: number; v: HistoryTotals | null }>();
+  /** Set when a worker reads creator totals for the feed (history-totals.ts); null reads them here. */
+  totalsAsk: ((wallet: string) => void) | null = null;
 
-  private creatorTotalsRead(wallet: string): HistoryTotals | null {
+  /** A creator's totals read elsewhere, kept as if read here. */
+  keepTotals(wallet: string, v: HistoryTotals | null, now = Date.now()): void {
+    this.totalsKept.delete(wallet);
+    this.totalsKept.set(wallet, { at: now, v });
+    if (this.totalsKept.size > TOTALS_KEEP_MAX) this.totalsKept.delete(this.totalsKept.keys().next().value!);
+  }
+
+  creatorTotalsRead(wallet: string): HistoryTotals | null {
     const w = this.s.walletRow!.get(wallet) as { id: number; launches: number; dumped: number } | undefined;
     if (!w || !w.launches) return null;
     return {
