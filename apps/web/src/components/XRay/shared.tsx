@@ -7,6 +7,23 @@ import { launchOutcome } from "../../outcome";
 import { short } from "../../format";
 import type { Verdict, XRayReport } from "./types";
 
+const sinceDay = (ms: number) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** The dev's record in one sentence when they dumped two or more launches: the x-ray's first line and the share card's. */
+export function devLede(r: XRayReport): string | null {
+  const rec = r.creatorRecord;
+  return (
+    rec && rec.dumped >= 2 && !r.outsideStream
+      ? t(rec.counted === "history" && rec.historySince ? "The wallet behind this coin launched {n} coins since {s} and dumped {d} of them{m}." : "The wallet behind this coin launched {n} coins in two days and dumped {d} of them{m}.", {
+          n: rec.launches48h.toLocaleString("en-US"),
+          s: rec.historySince ? sinceDay(rec.historySince) : "",
+          d: rec.dumped.toLocaleString("en-US"),
+          m: rec.medianDumpMin === null ? "" : rec.medianDumpMin <= 1 ? t(", usually within a minute") : rec.medianDumpMin < 120 ? t(", usually {m} min after launch", { m: rec.medianDumpMin }) : t(", usually {h} h after launch", { h: Math.round(rec.medianDumpMin / 60) }),
+        })
+      : null
+  );
+}
+
 export const NORTH = NODE_URLS.find((u) => u.includes("north")) ?? NODE_URLS[0] ?? "";
 
 /**

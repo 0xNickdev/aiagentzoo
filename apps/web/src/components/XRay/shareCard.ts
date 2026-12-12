@@ -3,7 +3,7 @@ import { t, tChain } from "../../i18n";
 import { base, FG2, FG4, HAIR, header, loadFonts, small } from "../cardKit";
 import { pctFine } from "../../format";
 import type { XRayReport } from "./types";
-import { READING_TONE, stillReading, TONE, venueLabel, VWORD } from "./shared";
+import { devLede, oddsLead, READING_TONE, splitReasons, stillReading, TONE, venueLabel, VWORD } from "./shared";
 import { oddsPct } from "./ui";
 
 /** The x-ray as a 1200x675 picture worth posting: verdict, the first reason, three numbers and the map of the first seconds. */
@@ -77,29 +77,53 @@ export async function drawXRay(canvas: HTMLCanvasElement, r: XRayReport): Promis
   ctx.font = small(15);
   ctx.fillStyle = FG4;
   ctx.fillText(`${r.mint.slice(0, 6)}…${r.mint.slice(-6)}`, L, 196);
-  // The verdict in one word and the odds of a run, as the dashboard reads them; no 0-100 score.
-  const word = t(((reading ? VWORD.reading : VWORD[c.verdict]) ?? VWORD.unknown!).w);
-  const odds = c.odds ? t("{p}% to pass 85 SOL", { p: oddsPct(c.odds.run) }) : null;
-  let size = 84;
-  ctx.font = `600 ${size}px "Geist", sans-serif`;
-  while (size > 48 && ctx.measureText(word).width > 640) ctx.font = `600 ${(size -= 4)}px "Geist", sans-serif`;
-  ctx.fillStyle = tone.color;
-  ctx.fillText(word, L - 4, 300);
-  if (odds) {
+  // The headline as the x-ray reads it: where the verdict cannot separate (caution, no red flags) the odds lead, with
+  // how many flags are worse than usual; avoid, and a coin past the hour its odds are for, keep the word.
+  const lead = oddsLead(c);
+  const split = c.verdict === "caution" && !reading ? splitReasons(c.reasons) : null;
+  const worseN = split ? split.story.length + split.worse.length : 0;
+  const flags = c.verdict === "pass" && lead ? t("No red flags") : split ? (worseN === 1 ? t("1 flag worse than usual") : worseN ? t("{n} flags worse than usual", { n: worseN }) : t("Only what most coins with buyers carry")) : null;
+  let sub: string | null;
+  if (lead) {
+    const pct = `${oddsPct(lead.p)}%`;
+    ctx.font = '600 96px "Geist", sans-serif';
+    ctx.fillStyle = lead.vs != null && lead.vs < 1 ? FG2 : "#fff";
+    ctx.fillText(pct, L - 4, 300);
+    const vs = lead.vs !== null ? `${lead.vs < 0.1 ? "<0.1" : lead.vs < 10 ? lead.vs.toFixed(1) : Math.round(lead.vs)}× ${t("the average launch")}` : t("from where the curve stands now");
+    sub = `${t("to pass {s}", { s: lead.cap })} · ${vs}`;
+  } else {
+    const word = t(((reading ? VWORD.reading : VWORD[c.verdict]) ?? VWORD.unknown!).w);
+    let size = 84;
+    ctx.font = `600 ${size}px "Geist", sans-serif`;
+    while (size > 48 && ctx.measureText(word).width > 640) ctx.font = `600 ${(size -= 4)}px "Geist", sans-serif`;
+    ctx.fillStyle = tone.color;
+    ctx.fillText(word, L - 4, 300);
+    // Minute five's odds are a forecast for the first hour: past it they are not shown as if they were today's.
+    sub = c.odds && !reading && (f?.ageMin ?? Infinity) < 60 ? t("{p}% to pass 85 SOL", { p: oddsPct(c.odds.run) }) : null;
+  }
+  const subLine = [sub, lead ? null : flags].filter(Boolean).join(" · ") || null;
+  if (subLine) {
     ctx.font = '500 30px "Geist", sans-serif';
     ctx.fillStyle = "#fff";
-    ctx.fillText(odds, L, 348);
+    ctx.fillText(subLine, L, 348);
   }
-  const reasonTop = odds ? 400 : 356;
+  let reasonTop = subLine ? 400 : 356;
+  if (lead && flags) {
+    ctx.font = '500 26px "Geist", sans-serif';
+    ctx.fillStyle = c.verdict === "pass" ? "#fff" : worseN ? tone.color : FG2;
+    ctx.fillText(flags, L, reasonTop);
+    reasonTop += 46;
+  }
 
   // The first reason, wrapped.
   ctx.font = '400 26px "Geist", sans-serif';
   ctx.fillStyle = FG2;
-  const reason = c.reasons[0]
-    ? tChain(c.reasons[0]).replace(/^./, (x) => x.toUpperCase())
+  const firstReason = split ? (split.story[0] ?? split.worse[0] ?? c.reasons[0]) : c.reasons[0];
+  const reason = devLede(r) ?? (firstReason
+    ? tChain(firstReason).replace(/^./, (x) => x.toUpperCase())
     : r.outsideStream
       ? t("Launched before our stream. Who holds it now is what we read.")
-      : t("No red flags on chain so far. Not a call that it goes up.");
+      : t("No red flags on chain so far. Not a call that it goes up."));
   const zh = /[\u4e00-\u9fff]/.test(reason);
   const words = zh ? Array.from(reason) : reason.split(/\s+/);
   const lines: string[] = [];
@@ -112,7 +136,8 @@ export async function drawXRay(canvas: HTMLCanvasElement, r: XRayReport): Promis
     } else line = next;
   }
   if (line) lines.push(line);
-  lines.slice(0, 3).forEach((l, i) => ctx.fillText(i === 2 && lines.length > 3 ? `${l}…` : l, L, reasonTop + i * 36));
+  const room = lead && flags ? 2 : 3;
+  lines.slice(0, room).forEach((l, i) => ctx.fillText(i === room - 1 && lines.length > room ? `${l}…` : l, L, reasonTop + i * 36));
 
   const took = r.early.reduce((n, e) => n + e.bought, 0);
   const h = c.holders;

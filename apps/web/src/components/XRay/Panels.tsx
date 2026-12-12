@@ -10,7 +10,7 @@ import Swap from "../Swap";
 import { factorsOf } from "../Factors";
 import { KIND, kindOf } from "../XRayRadar";
 import type { Early, XRayReport } from "./types";
-import { ageOf, capOf, launchUnread, NORTH, openingMin, oddsLead, READING_TONE, splitReasons, stillReading, TONE, venueLabel, VWORD } from "./shared";
+import { ageOf, capOf, devLede, launchUnread, NORTH, openingMin, oddsLead, READING_TONE, splitReasons, stillReading, TONE, venueLabel, VWORD } from "./shared";
 import { usdShort } from "./Market";
 import { TERMINALS, TradeOnEvm } from "./Trade";
 import { drawXRay } from "./shareCard";
@@ -65,20 +65,14 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
   const tone = reading ? READING_TONE : TONE[c.verdict];
   const vw = (reading ? VWORD.reading : VWORD[c.verdict]) ?? VWORD.unknown;
   const lede =
-    rec && rec.dumped >= 2 && !r.outsideStream
-      ? t(rec.counted === "history" && rec.historySince ? "The wallet behind this coin launched {n} coins since {s} and dumped {d} of them{m}." : "The wallet behind this coin launched {n} coins in two days and dumped {d} of them{m}.", {
-          n: rec.launches48h.toLocaleString("en-US"),
-          s: rec.historySince ? sinceDay(rec.historySince) : "",
-          d: rec.dumped.toLocaleString("en-US"),
-          m: rec.medianDumpMin === null ? "" : rec.medianDumpMin <= 1 ? t(", usually within a minute") : rec.medianDumpMin < 120 ? t(", usually {m} min after launch", { m: rec.medianDumpMin }) : t(", usually {h} h after launch", { h: Math.round(rec.medianDumpMin / 60) }),
-        })
-      : r.outsideStream
+    devLede(r)
+      ?? (r.outsideStream
         ? t("Launched before our stream: what happened at launch is not on record, only who holds it now and the dev's kept record.")
         : reading
           ? t("Its launch is still being read back from the chain. The first wallets and bundles can change the verdict within a minute; this page reads it again by itself.")
           : !c.reasons.length
           ? t("No red flags on the chain so far.")
-          : null;
+          : null);
   // What the dev has done on this coin so far, beside their record.
   const devNow = (() => {
     if (!f || r.outsideStream) return null;
