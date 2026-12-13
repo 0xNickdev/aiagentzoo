@@ -19,7 +19,9 @@ export function devLede(r: XRayReport): string | null {
           s: rec.historySince ? sinceDay(rec.historySince) : "",
           d: rec.dumped.toLocaleString("en-US"),
           m: rec.medianDumpMin === null ? "" : rec.medianDumpMin <= 1 ? t(", usually within a minute") : rec.medianDumpMin < 120 ? t(", usually {m} min after launch", { m: rec.medianDumpMin }) : t(", usually {h} h after launch", { h: Math.round(rec.medianDumpMin / 60) }),
-        })
+        }) +
+        // Dumping is not the whole record: a dev whose coins graduate anyway is a pattern a trader plays (Hog, 13 Dec).
+        ((rec.graduated ?? 0) >= 2 ? ` ${t("{g} of those launches graduated anyway.", { g: rec.graduated!.toLocaleString("en-US") })}` : "")
       : null
   );
 }

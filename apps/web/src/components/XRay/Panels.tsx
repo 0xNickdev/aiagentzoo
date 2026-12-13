@@ -91,10 +91,12 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
   // The one line under the word: the dev's record when there is one, else the coin's own first reading.
   const first = lede ?? (c.verdict === "caution" ? (() => { const s = splitReasons(c.reasons); return s.story[0] ?? s.worse[0] ?? c.reasons[0]; })() : c.reasons[0]);
   const badges: Badge[] = [];
+  // Half or more of the dev's launches graduated: a dumper whose coins run, not only a rug record.
+  const runs = !!rec && rec.launches48h >= 5 && (rec.graduated ?? 0) / rec.launches48h >= 0.5;
   // 13 Dec data (26k launches, alive at minute 5): a dev who sold runs less often, but red only with a dump record;
   // a bundle still holding runs MORE often (30%+ held: 35% reach 2x vs 26% with none), so its chip is a fact, not a warning.
-  if (f && !r.outsideStream && (f.creatorSoldPct ?? 0) >= 50) badges.push({ k: `${t("Dev sold")} ${Math.round(f.creatorSoldPct!)}%`, tone: rec && rec.dumped >= 2 && !yet ? "d" : "w" });
-  if (rec && rec.dumped >= 2 && !r.outsideStream) badges.push({ k: t("Serial dumper {d}/{n}", { d: rec.dumped.toLocaleString("en-US"), n: rec.launches48h.toLocaleString("en-US") }), tone: yet ? "w" : "d" });
+  if (f && !r.outsideStream && (f.creatorSoldPct ?? 0) >= 50) badges.push({ k: `${t("Dev sold")} ${Math.round(f.creatorSoldPct!)}%`, tone: rec && rec.dumped >= 2 && !yet && !runs ? "d" : "w" });
+  if (rec && rec.dumped >= 2 && !r.outsideStream) badges.push({ k: t("Serial dumper {d}/{n}", { d: rec.dumped.toLocaleString("en-US"), n: rec.launches48h.toLocaleString("en-US") }), tone: yet || runs ? "w" : "d" });
   if ((f?.bundlersHeldPct ?? 0) >= 10) badges.push({ k: `${t("Bundlers hold")} ${Math.round(f!.bundlersHeldPct!)}%`, tone: "" });
   if ((f?.serialSnipers ?? 0) >= 5) badges.push({ k: `${t("Serial snipers")} ${f!.serialSnipers}`, tone: f!.serialSnipers! >= 15 ? "d" : "w" });
   if (f?.mayhem) badges.push({ k: t("Mayhem mode"), tone: "w" });
