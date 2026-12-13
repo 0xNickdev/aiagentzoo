@@ -388,7 +388,7 @@ const thinLine = (c: XRayReply["check"]) => {
  */
 const COMMON: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^the creator (?:has )?sold (\d+)% of their own bag$/, (m) => T("dev sold {p}%", { p: m[1]! })],
-  [/^\d+ wallets bought (\d+)% of the supply in the launch block and have sold (\d+)% of it$/, (m) => T("launch bundle of {a}%, {b}% of it sold", { a: m[1]!, b: m[2]! })],
+  [/^\d+ wallets bought it in bundles \(four or more in one block\) and held up to \d+% of the supply together; they still hold (\d+)%$/, (m) => T("bundle still holds {p}%", { p: m[1]! })],
   [/^(\d+) of the first-second wallets have sniped launches together before: one operator$/, (m) => T("sniper ring {n}", { n: m[1]! })],
   [/^(\d+) serial snipers got in first/, (m) => T("serial snipers {n}", { n: m[1]! })],
   [/^at least (\d+)% of the trading is wallets selling back/, (m) => T("at least {p}% churn", { p: m[1]! })],

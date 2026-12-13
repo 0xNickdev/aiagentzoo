@@ -2858,6 +2858,7 @@ export const ZH: Record<string, string> = {
   "How we know: every {venue} launch, buy and sell read from the chain as it happens, kept 48 hours on the live tape and 90 days in the long memory.": "数据来源：每个 {venue} 的发币、买入和卖出都实时从链上读取，实时数据保留 48 小时，长期记忆保留 90 天。",
   "How we know: every pump.fun, LaunchLab and Meteora transaction read from Solana as it happens, kept 48 hours on the live tape and 90 days in the long memory. Who paid for the dev is traced from the dev wallet's own transfers.": "数据来源：每笔 pump.fun、LaunchLab 和 Meteora 交易都实时从 Solana 读取，实时数据保留 48 小时，长期记忆保留 90 天。谁给开发者打的钱，从开发者钱包自己的转账追踪。",
   "launch bundle of {a}%, {b}% of it sold": "开盘捆绑 {a}%，其中 {b}% 已卖出",
+  "bundle still holds {p}%": "捆绑仍持有 {p}%",
   "sniper ring {n}": "狙击团伙 {n}",
   "serial snipers {n}": "职业狙击手 {n}",
   "at least {p}% churn": "至少 {p}% 刷量",

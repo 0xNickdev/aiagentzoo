@@ -33,7 +33,7 @@ export const NORTH = NODE_URLS.find((u) => u.includes("north")) ?? NODE_URLS[0] 
  */
 const COMMON: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^the creator (?:has )?sold (\d+)% of their own bag$/, (m) => t("dev sold {p}%", { p: m[1]! })],
-  [/^\d+ wallets bought (\d+)% of the supply in the launch block and have sold (\d+)% of it$/, (m) => t("launch bundle of {a}%, {b}% of it sold", { a: m[1]!, b: m[2]! })],
+  [/^\d+ wallets bought it in bundles \(four or more in one block\) and held up to \d+% of the supply together; they still hold (\d+)%$/, (m) => t("bundle still holds {p}%", { p: m[1]! })],
   [/^(\d+) of the first-second wallets have sniped launches together before: one operator$/, (m) => t("sniper ring {n}", { n: m[1]! })],
   [/^(\d+) serial snipers got in first/, (m) => t("serial snipers {n}", { n: m[1]! })],
   [/^at least (\d+)% of the trading is wallets selling back/, (m) => t("at least {p}% churn", { p: m[1]! })],

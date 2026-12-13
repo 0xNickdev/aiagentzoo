@@ -1578,7 +1578,9 @@ test("a caution x-ray leads with the odds and the coin's own record, and the wor
   assert.match(en, /Odds at minute 5: 2\.0% to pass \$6\.1K market cap/);
   assert.match(en, /5 wallets did 72% of the buying/);
   assert.match(en, /Worse than usual<\/b>\n• 18 of the wallets[^\n]*\n• this creator dumped 76 of their 76/);
-  assert.match(en, /buyers:<\/b> dev sold 100%, sniper ring 14, launch bundle of 40%, 100% of it sold, serial snipers 4, at least 43% churn/);
+  // A launch bundle that sold out is worse than usual (13 Dec data: 11% reach 2x against 26% with no bundle).
+  assert.match(en, /• this creator dumped 76 of their 76[^\n]*\n• 16 wallets bought 40% of the supply in the launch block and have sold 100% of it/);
+  assert.match(en, /buyers:<\/b> dev sold 100%, sniper ring 14, serial snipers 4, at least 43% churn/);
   assert.match(en, /Verdict: CAUTION/);
   assert.doesNotMatch(inLang("zh", () => xrayMessage(karen)), /wallets|creator|buyers|Odds|Verdict|bundle|churn|sold/);
   // Nothing of its own, and it ran: the high and when it was made, no thin-buying line once settled.

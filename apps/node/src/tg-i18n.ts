@@ -312,6 +312,7 @@ export const BOT_ZH: Record<string, string> = {
   "Verdict: {v}": "结论：{v}",
   "dev sold {p}%": "开发者已卖 {p}%",
   "launch bundle of {a}%, {b}% of it sold": "开盘捆绑买入 {a}%，其中 {b}% 已卖出",
+  "bundle still holds {p}%": "捆绑仍持有 {p}%",
   "{n} commits": "{n} 次提交",
   "no public channel or group at that link": "该链接不是公开频道或群组",
   "its bio does not name this token": "简介里没有写这个币",

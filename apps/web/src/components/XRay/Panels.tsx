@@ -64,8 +64,11 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
   const reading = stillReading(c);
   const tone = reading ? READING_TONE : TONE[c.verdict];
   const vw = (reading ? VWORD.reading : VWORD[c.verdict]) ?? VWORD.unknown;
+  const yet = c.reasons.find((x) => /^this dev sells early, yet/.test(x)) ?? null;
+  // A dev who dumps yet whose launches run: that line says more than the dump count alone, so it leads (Hog, 13 Dec).
   const lede =
-    devLede(r)
+    (yet ? tChain(yet) : null)
+      ?? devLede(r)
       ?? (r.outsideStream
         ? t("Launched before our stream: what happened at launch is not on record, only who holds it now and the dev's kept record.")
         : reading
@@ -88,9 +91,11 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
   // The one line under the word: the dev's record when there is one, else the coin's own first reading.
   const first = lede ?? (c.verdict === "caution" ? (() => { const s = splitReasons(c.reasons); return s.story[0] ?? s.worse[0] ?? c.reasons[0]; })() : c.reasons[0]);
   const badges: Badge[] = [];
-  if (f && !r.outsideStream && (f.creatorSoldPct ?? 0) >= 50) badges.push({ k: `${t("Dev sold")} ${Math.round(f.creatorSoldPct!)}%`, tone: f.creatorSoldPct! >= 90 ? "d" : "w" });
-  if (rec && rec.dumped >= 2 && !r.outsideStream) badges.push({ k: t("Serial dumper {d}/{n}", { d: rec.dumped.toLocaleString("en-US"), n: rec.launches48h.toLocaleString("en-US") }), tone: "d" });
-  if ((f?.bundlersHeldPct ?? 0) >= 10) badges.push({ k: `${t("Bundlers hold")} ${Math.round(f!.bundlersHeldPct!)}%`, tone: "w" });
+  // 13 Dec data (26k launches, alive at minute 5): a dev who sold runs less often, but red only with a dump record;
+  // a bundle still holding runs MORE often (30%+ held: 35% reach 2x vs 26% with none), so its chip is a fact, not a warning.
+  if (f && !r.outsideStream && (f.creatorSoldPct ?? 0) >= 50) badges.push({ k: `${t("Dev sold")} ${Math.round(f.creatorSoldPct!)}%`, tone: rec && rec.dumped >= 2 && !yet ? "d" : "w" });
+  if (rec && rec.dumped >= 2 && !r.outsideStream) badges.push({ k: t("Serial dumper {d}/{n}", { d: rec.dumped.toLocaleString("en-US"), n: rec.launches48h.toLocaleString("en-US") }), tone: yet ? "w" : "d" });
+  if ((f?.bundlersHeldPct ?? 0) >= 10) badges.push({ k: `${t("Bundlers hold")} ${Math.round(f!.bundlersHeldPct!)}%`, tone: "" });
   if ((f?.serialSnipers ?? 0) >= 5) badges.push({ k: `${t("Serial snipers")} ${f!.serialSnipers}`, tone: f!.serialSnipers! >= 15 ? "d" : "w" });
   if (f?.mayhem) badges.push({ k: t("Mayhem mode"), tone: "w" });
   if (f?.graduated) badges.push({ k: t("graduated"), tone: "" });
