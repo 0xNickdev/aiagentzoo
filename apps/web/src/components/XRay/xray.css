@@ -439,7 +439,8 @@
   .x-th { align-items: flex-start; }
   .x-tst { width: 100%; overflow-x: auto; scrollbar-width: none; }
   .x-tst > div:nth-child(n+6) { display: flex; }
-  .x-term .x-chart-key { display: none; }
+  /* No hover on a phone: the key takes its own line under the intervals instead of hiding. */
+  .x-term .x-chart-key { flex-basis: 100%; margin-left: 0; gap: 8px 14px; }
   .x-term .x-chart-box { min-height: 340px; }
 }
 @media (max-width: 520px) {

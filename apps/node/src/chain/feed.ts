@@ -115,11 +115,15 @@ function buildFeed(now: number, prefer?: (rec: CreatorRecord | null, wallet: str
   return { stream, solUsd: solUsd(), new: b.new, soon: b.soon, migrated: b.migrated };
 }
 
-/** A feed row's odds: the run odds as minute five read them and the first line above the cap now. */
+/**
+ * A feed row's odds: the run odds as minute five read them, the first line above the cap now, and every line above it
+ * (`lines`, for the feed's filter on one cap goal; a line the coin already passed is not in it).
+ */
 function oddsRow(mint: string, capSol: number | null, t: NonNullable<ReturnType<typeof tape.token>>, now: number) {
   const o = liveOdds(mint, now, t);
   if (!o) return null;
-  return { run: o.run, next: oddsAbove(o, capSol, o.solUsd ?? null)[0] ?? null };
+  const lines = oddsAbove(o, capSol, o.solUsd ?? null);
+  return { run: o.run, next: lines[0] ?? null, lines };
 }
 
 /**

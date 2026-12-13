@@ -23,7 +23,7 @@ interface Coin {
    * The odds model's read: `run`, as of minute five, the chance it passes 85 SOL; `next`, the first line above its cap
    * now with the freshest read there is (from the curve between minutes 10 and 30, else minute five's).
    */
-  odds?: { run: number; next?: { capSol: number; capUsd: number | null; p: number; read: "now" | "5min" | "early" } | null } | null;
+  odds?: { run: number; next?: Line | null; lines?: Line[] } | null;
   /** Coinbase-style label from the check: the volume is wallets selling back what they bought, or bump bots. */
   artificialVolume?: { pct: number | null; bumps: number } | null;
   reason: string | null;
@@ -44,6 +44,13 @@ interface Coin {
   poolSol: number | null;
   graduated: boolean;
 }
+/** One odds line: the chance to pass `capSol`, read from where the curve stands now, or at minute five. */
+interface Line {
+  capSol: number;
+  capUsd: number | null;
+  p: number;
+  read: "now" | "5min" | "early";
+}
 interface FeedBody {
   stream: { live: boolean };
   solUsd: number | null;
@@ -61,6 +68,24 @@ const BOARDS: Array<{ id: Board; title: string; note: string }> = [
 
 /** Minute five's odds are a forecast for the first hour; after it they are the record (odds.ts SETTLED_AFTER_MIN). */
 const ODDS_KEPT_MS = 60 * 60_000;
+/** The odds model's cap lines in SOL (odds.ts): the run line, then the ladder. The feed's filter picks one. */
+const GOALS = [85, 300, 700, 1400];
+const MINS = [0.05, 0.1, 0.25, 0.5];
+/** A line's odds still say something: read from the curve now, or minute five's within the first hour. */
+const fresh = (c: Coin, l: Line) => l.read === "now" || Date.now() - c.createdAt < ODDS_KEPT_MS;
+/**
+ * A coin against the filter's goal: "passed" when it is already over that cap, its odds when they are fresh, null when
+ * there is no read to go on (an older node, a coin the odds model never read, or minute five's odds past the hour).
+ */
+function goalOf(c: Coin, goal: number): { passed: true } | { passed: false; line: Line } | null {
+  if (c.capSol !== null && c.capSol >= goal) return { passed: true };
+  const lines = c.odds?.lines;
+  if (!lines) return null;
+  const l = lines.find((x) => x.capSol === goal);
+  // Left out of the lines with the cap still under it: the curve's own read says it passed (live-odds.ts oddsAbove).
+  if (!l) return c.odds ? { passed: true } : null;
+  return fresh(c, l) ? { passed: false, line: l } : null;
+}
 const usd = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${Math.round(n)}`);
 const age = (ms: number) => {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
@@ -179,9 +204,10 @@ function Pic({ c }: { c: Coin }) {
  * The odds a trader on this board asks: the first line above its cap with the freshest read, else minute five's run
  * odds. They lead the row: caution is on almost every coin with buyers, the odds tell them apart.
  */
-function oddsOf(c: Coin): { text: string; title: string } | null {
-  const n = c.odds?.next;
-  if (n && (n.read === "now" || Date.now() - c.createdAt < ODDS_KEPT_MS))
+function oddsOf(c: Coin, goal: number | null): { text: string; title: string } | null {
+  const g = goal !== null ? goalOf(c, goal) : null;
+  const n = g && !g.passed ? g.line : c.odds?.next;
+  if (n && fresh(c, n))
     return {
       text: t("{p}% to pass {c}", { p: oddsPct(n.p), c: n.capUsd !== null ? usd(n.capUsd) : `${n.capSol} SOL` }),
       title: n.read === "now" ? t("from where the curve stands now") : n.read === "early" ? t("an early read, before minute five") : t("as read at minute five"),
@@ -220,9 +246,9 @@ function Flags({ c }: { c: Coin }) {
   );
 }
 
-function Row({ c, solUsd, amount, onState }: { c: Coin; solUsd: number | null; amount: string; onState: (m: string | null) => void }) {
+function Row({ c, solUsd, amount, goal, onState }: { c: Coin; solUsd: number | null; amount: string; goal: number | null; onState: (m: string | null) => void }) {
   const pass = c.verdict === "pass";
-  const odds = oddsOf(c);
+  const odds = oddsOf(c, goal);
   const capUsd = c.capSol !== null && solUsd ? c.capSol * solUsd : null;
   // The cap it first showed up at: the reference once it has moved. Left out while it still reads the same.
   const shownUsd = c.shownCapSol != null && solUsd ? c.shownCapSol * solUsd : null;
@@ -323,6 +349,15 @@ export default function Feed() {
   const [strict, setStrict] = useState(() => read("zoo-feed-strict", "0") === "1");
   const [amount, setAmount] = useState(() => read("zoo-feed-amount", "0.1"));
   const [tab, setTab] = useState<Board>("new");
+  // The odds filter: one cap goal and the least chance to pass it; off by default.
+  const [goal, setGoal] = useState<number | null>(() => {
+    const v = Number(read("zoo-feed-goal", "0"));
+    return GOALS.includes(v) ? v : null;
+  });
+  const [minOdds, setMinOdds] = useState(() => {
+    const v = Number(read("zoo-feed-min", "0.1"));
+    return MINS.includes(v) ? v : 0.1;
+  });
   const [state, setState] = useState<string | null>(null);
 
   useEffect(() => {
@@ -351,7 +386,13 @@ export default function Feed() {
     return () => window.clearTimeout(h);
   }, [state]);
 
-  const listOf = (b: Board) => (data?.[b] ?? []).filter((c) => !strict || c.verdict === "pass");
+  const byOdds = (c: Coin) => {
+    if (goal === null) return true;
+    const g = goalOf(c, goal);
+    return g !== null && (g.passed || g.line.p >= minOdds);
+  };
+  const listOf = (b: Board) => (data?.[b] ?? []).filter((c) => (!strict || c.verdict === "pass") && byOdds(c));
+  const capLabel = (sol: number) => (data?.solUsd ? usd(sol * data.solUsd) : `${sol} SOL`);
 
   const seg = (on: boolean) => `h-7 rounded-[5px] px-2.5 transition ${on ? "bg-night-raised text-white" : "text-dim hover:text-white"}`;
   return (
@@ -371,6 +412,31 @@ export default function Feed() {
             <button type="button" onClick={() => (setStrict(true), keep("zoo-feed-strict", "1"))} className={seg(strict)}>
               {t("no red flags only")}
             </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+            <span className="text-dim">{t("odds to pass")}</span>
+            <div className="flex rounded-[7px] border border-line p-0.5" role="group" aria-label={t("odds to pass")}>
+              <button type="button" onClick={() => (setGoal(null), keep("zoo-feed-goal", "0"))} className={seg(goal === null)} aria-pressed={goal === null}>
+                {t("any")}
+              </button>
+              {GOALS.map((g) => (
+                <button key={g} type="button" onClick={() => (setGoal(g), keep("zoo-feed-goal", String(g)))} className={`${seg(goal === g)} tabular-nums`} aria-pressed={goal === g}>
+                  {capLabel(g)}
+                </button>
+              ))}
+            </div>
+            {goal !== null && (
+              <>
+                <span className="text-dim">{t("at least")}</span>
+                <div className="flex rounded-[7px] border border-line p-0.5" role="group" aria-label={t("at least")}>
+                  {MINS.map((m) => (
+                    <button key={m} type="button" onClick={() => (setMinOdds(m), keep("zoo-feed-min", String(m)))} className={`${seg(minOdds === m)} tabular-nums`} aria-pressed={minOdds === m}>
+                      {Math.round(m * 100)}%
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
           {swapEnabled() && (
             <label className="flex h-8 items-center gap-2 rounded-[7px] border border-line px-2.5 text-[12px] text-dim focus-within:border-lit-edge">
@@ -415,10 +481,10 @@ export default function Feed() {
               <div className="flex max-h-[76vh] min-h-[200px] flex-col overflow-y-auto">
                 <AnimatePresence initial={false}>
                   {list.map((c) => (
-                    <Row key={c.mint} c={c} solUsd={data?.solUsd ?? null} amount={amount} onState={setState} />
+                    <Row key={c.mint} c={c} solUsd={data?.solUsd ?? null} amount={amount} goal={goal} onState={setState} />
                   ))}
                 </AnimatePresence>
-                {data && !list.length && <p className="px-3.5 py-8 text-center text-[12.5px] text-faint">{t("Nothing here right now that the check lets through.")}</p>}
+                {data && !list.length && <p className="px-3.5 py-8 text-center text-[12.5px] text-faint">{goal !== null ? t("Nothing here right now with those odds. Lower the odds or pick a nearer cap.") : t("Nothing here right now that the check lets through.")}</p>}
                 {!data && !failed && Array.from({ length: 5 }, (_, i) => <div key={i} className="h-[78px] animate-pulse border-b border-line bg-night-raised/40" />)}
               </div>
             </section>

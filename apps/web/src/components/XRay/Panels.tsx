@@ -10,7 +10,7 @@ import Swap from "../Swap";
 import { factorsOf } from "../Factors";
 import { KIND, kindOf } from "../XRayRadar";
 import type { Early, XRayReport } from "./types";
-import { ageOf, capOf, devLede, launchUnread, NORTH, openingMin, oddsLead, READING_TONE, splitReasons, stillReading, TONE, venueLabel, VWORD } from "./shared";
+import { capOf, devLede, launchUnread, NORTH, openingMin, oddsLead, READING_TONE, splitReasons, stillReading, TONE, venueLabel, VWORD } from "./shared";
 import { usdShort } from "./Market";
 import { TERMINALS, TradeOnEvm } from "./Trade";
 import { drawXRay } from "./shareCard";
@@ -115,7 +115,8 @@ export function VerdictSide({ r, access, children }: Ctx & { children?: ReactNod
       <section className="x-rblk x-vcompact" id="ov" aria-label={t("Verdict")}>
         <div className="x-oh">
           <span>{t("Verdict")}</span>
-          <span>{c.odds?.at === "5min" ? t("at 5 min") : c.odds ? t("early read") : ageOf(r)}</span>
+          {/* When the odds lead, the stamp says when they were read; otherwise the verdict word is today's read of the chain. */}
+          <span>{lead ? (c.odds?.next?.read === "now" ? t("odds read now") : c.odds?.next?.read === "early" ? t("early read") : t("odds at 5 min")) : t("read now")}</span>
         </div>
         <BirthNote r={r} />
         {lead ? (
