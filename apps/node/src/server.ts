@@ -75,6 +75,17 @@ export function createNodeServer(options: ServerOptions) {
   const heavyGate = new RateGate(120);
   // Every request is counted open until it closes, so a stall names what was running (stalls.ts).
   const stalls = new StallWatch((m) => console.log(m)).start();
+  // Memory every 10 minutes: north froze for seconds once the heap grew past the container's limit and went to swap
+  // (15 Dec, ~24 h after a restart). The trend says what grows; /health carries the last reading for the watchdog.
+  const mb = (n: number) => Math.round(n / 1048576);
+  const memNow = () => {
+    const m = process.memoryUsage();
+    return { rssMb: mb(m.rss), heapMb: mb(m.heapUsed), heapTotalMb: mb(m.heapTotal), externalMb: mb(m.external), buffersMb: mb(m.arrayBuffers) };
+  };
+  setInterval(() => {
+    const m = memNow();
+    console.log(`[mem] rss ${m.rssMb} MB, heap ${m.heapMb}/${m.heapTotalMb} MB, external ${m.externalMb} MB, buffers ${m.buffersMb} MB`);
+  }, 10 * 60_000).unref();
   const server = createServer(async (req, res) => {
     res.once("close", stalls.begin(req.method ?? "GET", (req.url ?? "/").split("?")[0]!));
     res.setHeader("access-control-allow-origin", corsOrigin);
@@ -93,7 +104,7 @@ export function createNodeServer(options: ServerOptions) {
     const url = new URL(req.url ?? "/", "http://node");
     const path = url.pathname;
     try {
-      if (req.method === "GET" && path === "/health") return void json(res, 200, { ok: true, stalls: stalls.summary() });
+      if (req.method === "GET" && path === "/health") return void json(res, 200, { ok: true, stalls: stalls.summary(), mem: memNow() });
 
       for (const route of ROUTES) if (await route(ctx, req, res, url, path)) return;
 
