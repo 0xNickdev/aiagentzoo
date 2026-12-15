@@ -118,6 +118,8 @@ export class Lab {
     // Labs made before 4 Dec: their sol_usd is the price on the day they were queued, a day or two after launch.
     const cols = this.db.prepare("PRAGMA table_info(lab_coins)").all() as Array<{ name: string }>;
     if (!cols.some((c) => c.name === "sol_at_launch")) this.db.exec("ALTER TABLE lab_coins ADD COLUMN sol_at_launch INTEGER NOT NULL DEFAULT 0");
+    // solAtLaunch looks for the few coins not yet priced at launch: without this it walked every coin (1.3 s on north).
+    this.db.exec("CREATE INDEX IF NOT EXISTS lab_coins_sol_at ON lab_coins (sol_at_launch, created_at)");
     this.key = key;
     this.f = f;
     this.base = opts.demo ? CG.replace("pro-api.coingecko.com", "api.coingecko.com") : CG;

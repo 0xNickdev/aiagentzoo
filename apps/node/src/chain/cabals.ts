@@ -258,23 +258,52 @@ export class CabalIndex {
         built.push({ key: sorted[0]!, cabal: { wallets: members.length, launches, dumped, graduated, snipes, firstSeen: Number.isFinite(firstSeen) ? firstSeen : now, lastSeen, members: members.slice(0, MEMBERS_KEPT) }, walletIds: sorted });
         if (++n % 200 === 0) await pause();
       }
-      // Written in one transaction: numbers stay with their oldest wallet, new cabals get the next number.
-      const allMembers = new Map<number, string[]>();
-      this.db.exec("BEGIN IMMEDIATE");
-      try {
-        const upsert = this.db.prepare("INSERT INTO cabals (key_wallet, body, updated_at) VALUES (?, ?, ?) ON CONFLICT (key_wallet) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at RETURNING id");
-        this.db.exec("DELETE FROM cabal_wallets");
-        const link = this.db.prepare("INSERT OR REPLACE INTO cabal_wallets (wallet, cabal_id) VALUES (?, ?)");
-        for (const b of built) {
-          const id = Number((upsert.get(b.key, JSON.stringify(b.cabal), now) as { id: number | bigint }).id);
-          allMembers.set(id, b.cabal.members.map((m) => m.wallet));
-          for (const m of b.cabal.members) link.run(m.wallet, id);
+      // Written in short transactions of CHUNK cabals, with a pause between: this store is the main thread's history too,
+      // and one transaction over the whole set held its write lock for minutes, so every history write on the main thread
+      // waited out its 5 s busy timeout (north, 15 Dec: 4-5 s freezes for three minutes every hour). Numbers stay with their
+      // oldest wallet, new cabals get the next number; links and cabals not seen in this build are removed after.
+      const CHUNK = 200;
+      const tx = (fn: () => void) => {
+        this.db.exec("BEGIN IMMEDIATE");
+        try {
+          fn();
+          this.db.exec("COMMIT");
+        } catch (error) {
+          this.db.exec("ROLLBACK");
+          throw error;
         }
-        this.db.prepare("DELETE FROM cabals WHERE updated_at < ?").run(now);
-        this.db.exec("COMMIT");
-      } catch (error) {
-        this.db.exec("ROLLBACK");
-        throw error;
+      };
+      const upsert = this.db.prepare("INSERT INTO cabals (key_wallet, body, updated_at) VALUES (?, ?, ?) ON CONFLICT (key_wallet) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at RETURNING id");
+      const link = this.db.prepare("INSERT OR REPLACE INTO cabal_wallets (wallet, cabal_id) VALUES (?, ?)");
+      const keep = new Set<string>();
+      for (let i = 0; i < built.length; i += CHUNK) {
+        tx(() => {
+          for (const b of built.slice(i, i + CHUNK)) {
+            const id = Number((upsert.get(b.key, JSON.stringify(b.cabal), now) as { id: number | bigint }).id);
+            for (const m of b.cabal.members) {
+              link.run(m.wallet, id);
+              keep.add(m.wallet);
+            }
+          }
+        });
+        await pause();
+      }
+      const stale = (this.db.prepare("SELECT wallet FROM cabal_wallets").all() as Array<{ wallet: string }>).map((r) => r.wallet).filter((w) => !keep.has(w));
+      const unlink = this.db.prepare("DELETE FROM cabal_wallets WHERE wallet = ?");
+      for (let i = 0; i < stale.length; i += CHUNK * 5) {
+        tx(() => {
+          for (const w of stale.slice(i, i + CHUNK * 5)) unlink.run(w);
+        });
+        await pause();
+      }
+      const dropOld = this.db.prepare("DELETE FROM cabals WHERE id IN (SELECT id FROM cabals WHERE updated_at < ? LIMIT 500)");
+      for (;;) {
+        let gone = 0;
+        tx(() => {
+          gone = Number(dropOld.run(now).changes);
+        });
+        if (!gone) break;
+        await pause();
       }
       this.load();
       this.builtAt = now;
