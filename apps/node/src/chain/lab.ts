@@ -19,8 +19,9 @@ export const LAB = {
   maxAgeMs: 46 * 3_600_000,
   /** CoinGecko calls a minute: the Analyst plan allows 500, a margin is kept for the x-ray's own reads. */
   callsPerMin: 240,
-  /** Coins read per run, every ten minutes: about 2.5 calls each at the pace above fill the ten minutes. */
-  perRun: 500,
+  /** Coins read per run, every ten minutes: about 2.5 calls each at the pace above fill the ten minutes. LAB_PER_RUN
+   * lowers it when the month's CoinGecko credits run short (launches not read before maxAgeMs are left ungraded). */
+  perRun: Math.max(0, Number(process.env.LAB_PER_RUN ?? 500) || 0),
   /** Candles kept per coin: the first day. */
   windowSec: 24 * 3600,
 } as const;

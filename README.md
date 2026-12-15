@@ -31,6 +31,8 @@ Anyone can post a memecoin call. The Lab is how you check ours. At minute five t
 
 <p align="center"><img src=".github/assets/lab-finding.png" alt="The Odds Lab: every graded launch drawn as one square ordered by our odds, lit when it passed the line" width="900" /></p>
 
+**As of 15 Dec the Lab has graded 178,891 launches on CoinGecko candles; the live calibration is at [`/v1/lab/calibration`](https://north.zooaiagency.com/v1/lab/calibration).**
+
 **What the record says (30 Nov - 4 Dec, 52,030 launches graded, re-pull any figure from [`/v1/lab/screen`](https://north.zooaiagency.com/v1/lab/screen)):**
 
 | Rule, bought at minute five, after a 1% fee each way and slippage | Trades | Mean per trade | Won |
