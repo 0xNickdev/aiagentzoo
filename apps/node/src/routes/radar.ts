@@ -133,7 +133,8 @@ export async function radarRoutes(ctx: RouteContext, req: IncomingMessage, res: 
     const now = Date.now();
     const hours = clampInt(url.searchParams.get("hours"), 24, 1, 168);
     const limit = clampInt(url.searchParams.get("limit"), 20, 1, 100);
-    const picks = radar.signals(now, PUBLIC_DELAY_MS, "early").filter((s) => s.at >= now - hours * 3_600_000 && s.outcome);
+    // Rule-only coins are written only once confirmed at minute twenty: as minute-5 picks they would count survivors only.
+    const picks = radar.signals(now, PUBLIC_DELAY_MS, "early").filter((s) => s.at >= now - hours * 3_600_000 && s.outcome && s.tier !== "rule");
     const entry = (s: Signal) => s.capAt5 ?? s.capAtSignal;
     const xOf = (s: Signal) => Math.round((s.outcome!.peakCap / Math.max(entry(s), 1e-9)) * 10) / 10;
     const ran = picks.filter((s) => xOf(s) >= PERFORMER_X).sort((a, b) => xOf(b) - xOf(a));

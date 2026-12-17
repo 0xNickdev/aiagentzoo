@@ -337,7 +337,7 @@ export class RecordBuilder {
   private live(now: number): Map<string, LiveRow> {
     const out = new Map<string, LiveRow>();
     for (const raw of this.radarLines()) {
-      const x = raw as { kind?: string; mint: string; at?: number; capAtSignal?: number; symbol?: string; tier?: Tier; peakCap?: number; stage?: string; capAt20?: number; graduated?: boolean; poolSol?: number | null };
+      const x = raw as { kind?: string; mint: string; at?: number; capAtSignal?: number; symbol?: string; tier?: Tier | "rule"; peakCap?: number; stage?: string; capAt20?: number; graduated?: boolean; poolSol?: number | null };
       if (x.kind === "outcome") {
         const s = out.get(x.mint);
         if (s && typeof x.peakCap === "number") {
@@ -352,7 +352,7 @@ export class RecordBuilder {
         const real = typeof x.capAt20 === "number" && x.capAt20 > 0 && (x.graduated ? typeof x.poolSol === "number" : x.capAt20 < curveCap(FULL_CURVE_SOL));
         s.conf = x.stage === "confirmed" && typeof x.at === "number" && real ? { at: x.at, c20: x.capAt20!, peak: x.capAt20!, graduated: false } : null;
       } else if (typeof x.at === "number" && typeof x.capAtSignal === "number" && x.tier && !out.has(x.mint)) {
-        out.set(x.mint, { at: x.at, c5: x.capAtSignal, symbol: x.symbol ?? "", tier: x.tier, peak: x.capAtSignal, graduated: false, conf: null });
+        out.set(x.mint, { ruleOnly: x.tier === "rule", at: x.at, c5: x.capAtSignal, symbol: x.symbol ?? "", tier: x.tier as Tier, peak: x.capAtSignal, graduated: false, conf: null });
       }
     }
     for (const [mint, s] of out) {
@@ -388,7 +388,9 @@ export class RecordBuilder {
       rows.push({ mint: g.mint, symbol: l?.symbol || this.token(g.mint)?.symbol || "", at: g.at, capAtSignal: r1(g.c5), peakCap: r1(peak), multiple: r1(peak / g.c5), graduated: g.graduated || Boolean(l?.graduated), tier: g.tier, live: Boolean(l) });
     }
     for (const [mint, l] of live) {
-      if (this.picks.has(mint)) continue;
+      // A rule-only coin is written to the live file only once it is confirmed at minute twenty, so as a minute-5 pick
+      // it would count only the ones that rose: survivors. It stays in the confirmed record, from its minute-20 cap.
+      if (this.picks.has(mint) || l.ruleOnly) continue;
       rows.push({ mint, symbol: l.symbol, at: l.at, capAtSignal: r1(l.c5), peakCap: r1(l.peak), multiple: r1(l.peak / Math.max(l.c5, 1e-9)), graduated: l.graduated, tier: l.tier, live: true });
     }
     const top = rows.filter((r) => r.multiple >= 3).sort((a, b) => b.multiple - a.multiple || b.at - a.at).slice(0, 20);
@@ -425,6 +427,8 @@ export class RecordBuilder {
 
 
 interface LiveRow {
+  /** Written only once confirmed at minute twenty (the model passed it at minute five): no minute-5 pick. */
+  ruleOnly: boolean;
   at: number;
   c5: number;
   symbol: string;
