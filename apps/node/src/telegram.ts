@@ -135,7 +135,7 @@ export function runnerAlert(s: RadarSignal): string {
     up ? `${capLine(s.capAtSignal, true)} · ${up}` : capLine(s.capAtSignal, confirmed),
     ...s.reasons.slice(0, 3).map((r) => `• ${esc(TC(dollarReason(r)))}`),
     ...(s.organic ? [`<b>${T(ORGANIC_TAG[s.organic.tag])}</b>`, ...organicShown(s.organic.lines).map((r) => `• ${esc(TC(r))}`)] : []),
-    ...(confirmed ? [`${T("Exit guide")}: ${esc(T(EXIT_GUIDE))}`] : []),
+    ...(confirmed ? [`${T("Before you buy")}: ${esc(T(EXIT_GUIDE))}`] : []),
     ...(confirmed && s.exit ? [s.exit.usd != null ? T("You could sell about {sol} SOL (${usd}) with under 5% price impact now", { sol: s.exit.sol, usd: s.exit.usd.toLocaleString("en-US") }) : T("You could sell about {sol} SOL with under 5% price impact now", { sol: s.exit.sol })] : []),
     ...(s.stops?.length ? [`<b>${T("Rejected")}</b>`, ...s.stops.map((x) => `• ${esc(TC(x.line))}`)] : []),
     `<code>${s.mint}</code>`,

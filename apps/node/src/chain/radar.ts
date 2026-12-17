@@ -377,8 +377,11 @@ export const EXIT_IMPACT = 0.05;
  * under spot returns 5% of the SOL reserve (fees left out). The curve's reserve counts its 30 virtual SOL.
  */
 export const exitSolOf = (reserveSol: number) => Math.round(reserveSol * EXIT_IMPACT * 10) / 10;
-/** The exit guidance shown on a confirmed signal: from our record (median peak 1.6x, most fall after), not advice. */
-export const EXIT_GUIDE = "take part at 2x from confirmation, the rest within 60 minutes or at a 50% drawdown from the peak";
+/**
+ * The line on a confirmed signal. It was an exit rule until 17 Dec; replayed on CoinGecko candles after fees, the radar's
+ * candidates lost about 10% a trade under every exit we tried (scripts/filters), so the radar is a shortlist to check.
+ */
+export const EXIT_GUIDE = "open the x-ray before you buy: who the dev is, who holds, who funded the first buyers";
 
 /** Where a graduated coin's market stands: the cap from the pool's last price and the SOL left in the pool. */
 export type Market = (mint: string) => { cap: number | null; poolSol: number | null } | null;

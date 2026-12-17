@@ -48,7 +48,7 @@ interface Signal {
 }
 
 /** Exit guidance from the record (median peak 1.6x, most fall after): guidance, not advice. */
-const EXIT_GUIDE = "take part at 2x from confirmation, the rest within 60 minutes or at a 50% drawdown from the peak";
+const EXIT_GUIDE = "open the x-ray before you buy: who the dev is, who holds, who funded the first buyers";
 /** The stops that rejected a coin, or the exit guidance on a confirmed one. */
 const StopsExit = ({ s }: { s: Signal }) =>
   s.stops?.length ? (
@@ -58,7 +58,7 @@ const StopsExit = ({ s }: { s: Signal }) =>
     </div>
   ) : s.stage === "confirmed" ? (
     <div className="mt-1.5 text-[12px] text-dim">
-      <span className="text-faint">{t("Exit guide")}: </span>
+      <span className="text-faint">{t("Before you buy")}: </span>
       {t(EXIT_GUIDE)}
       {s.exit ? <span>. {s.exit.usd != null ? t("You could sell about {sol} SOL (${usd}) with under 5% price impact at confirmation", { sol: s.exit.sol, usd: s.exit.usd.toLocaleString("en-US") }) : t("You could sell about {sol} SOL with under 5% price impact at confirmation", { sol: s.exit.sol })}</span> : null}
     </div>
