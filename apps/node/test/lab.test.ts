@@ -24,8 +24,13 @@ test("lab: calibration counts unlisted coins as misses, backtest takes profit in
   const rung0 = cal.rungs[0]!; // 85 SOL = $8.5k: runner passed, dead did not -> 50%
   assert.equal(rung0.bins[0]!.actual, 0.5);
   const bt = backtest(lab, { ...DEFAULT_STRATEGY, rung: 0, minP: 0.5 });
-  assert.equal(bt.trades, 1); // the unlisted coin had nothing to buy into
-  assert.ok(bt.meanPct > 60 && bt.meanPct < 75, `half at 1.5x, half at 2x, less fees and slippage: ${bt.meanPct}`);
+  // The unlisted coin counts as a trade that hit its 40% stop, not as one that never happened.
+  assert.equal(bt.trades, 2);
+  assert.equal(bt.notListed, 1);
+  const runTrade = backtest(lab, { ...DEFAULT_STRATEGY, rung: 0, minP: 0.5 }, (m) => m === "runner");
+  assert.ok(runTrade.meanPct > 60 && runTrade.meanPct < 75, `half at 1.5x, half at 2x, less fees, tips and slippage: ${runTrade.meanPct}`);
+  const deadTrade = backtest(lab, { ...DEFAULT_STRATEGY, rung: 0, minP: 0.5 }, (m) => m === "dead");
+  assert.ok(deadTrade.meanPct < -40 && deadTrade.meanPct > -45, `the stop less costs: ${deadTrade.meanPct}`);
   assert.equal(rung1.misses.likedButFailed.length, 2); // both missed the $30k line
   assert.equal(rung1.misses.likedButFailed[0]!.launches, 1);
   assert.equal(rung0.misses.doubtedButPassed[0]!.symbol, "RUN");

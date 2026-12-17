@@ -68,6 +68,8 @@ interface Backtest {
   exits: Record<string, number>;
   sample: Trade[];
   noMarket?: number;
+  notListed?: number;
+  meanWithoutTop1Pct?: number | null;
   /** Every trade bucketed by result (edges in percent), after costs and before. */
   dist?: { edges: number[]; net: number[]; gross: number[] };
   worstGrossPct?: number | null;
@@ -417,7 +419,7 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
     for (const k of QS) u.searchParams.set(k, state[k]);
     window.history.replaceState(null, "", u);
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
-  const url = `${NORTH}/v1/lab/screen?rung=${rung}&minP=${minP}&minVol=${minVol}&notAvoid=${notAvoid ? 1 : 0}&noSerial=${noSerial ? 1 : 0}&noClones=${noClones ? 1 : 0}&crowd=${crowd ? 1 : 0}&entry=${entry}&tp=${encodeURIComponent(tp)}&stop=${stop}&hold=${hold}&trail=${trail}&size=0.5&fee=1`;
+  const url = `${NORTH}/v1/lab/screen?rung=${rung}&minP=${minP}&minVol=${minVol}&notAvoid=${notAvoid ? 1 : 0}&noSerial=${noSerial ? 1 : 0}&noClones=${noClones ? 1 : 0}&crowd=${crowd ? 1 : 0}&entry=${entry}&tp=${encodeURIComponent(tp)}&stop=${stop}&hold=${hold}&trail=${trail}&size=0.5&fee=1.25&tip=0.002`;
   const { data: sc, loading, failed } = useJson<ScreenResult>(url);
   // The full trade list loads only when asked for, and again when the rule changes while it is open.
   const [showAll, setShowAll] = useState(false);
@@ -535,7 +537,7 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
                     <SegmentedControl
                       label={t("Costs")}
                       options={[
-                        { value: "1", label: t("after 1% fee + slippage") },
+                        { value: "1", label: t("after fees, tips + slippage") },
                         { value: "0", label: t("before costs") },
                       ]}
                       value={costs ? "1" : "0"}
@@ -564,9 +566,9 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
                     </div>
                   )}
                   <div className="mt-3 grid grid-cols-2 overflow-hidden rounded-[10px] border border-line sm:grid-cols-4 [&>*]:border-line [&>*:nth-child(-n+2)]:border-b sm:[&>*:nth-child(-n+2)]:border-b-0 [&>*:not(:last-child)]:sm:border-r [&>*:nth-child(odd)]:border-r">
-                    <Tile k={t("Average trade")} v={<RollNumber text={signed(shown.mean)} />} tone={shown.mean < 0 ? "danger" : "fg"} sub={t("median {m}", { m: signed(shown.median) })} />
+                    <Tile k={t("Average trade")} v={<RollNumber text={signed(shown.mean)} />} tone={shown.mean < 0 ? "danger" : "fg"} sub={costs && bt.meanWithoutTop1Pct != null ? t("median {m} · without the best 1%: {w}", { m: signed(shown.median), w: signed(bt.meanWithoutTop1Pct) }) : t("median {m}", { m: signed(shown.median) })} />
                     <Tile k={t("Won")} v={<RollNumber text={shown.won == null ? "-" : `${shown.won}%`} />} sub={t("closed above entry")} />
-                    <Tile k={t("Trades")} v={<RollNumber text={bt.trades.toLocaleString("en-US")} />} sub={t("{n} had no market", { n: bt.noMarket ?? 0 })} />
+                    <Tile k={t("Trades")} v={<RollNumber text={bt.trades.toLocaleString("en-US")} />} sub={bt.notListed ? t("{l} never listed, counted as stopped · {n} had no market", { l: bt.notListed.toLocaleString("en-US"), n: bt.noMarket ?? 0 }) : t("{n} had no market", { n: bt.noMarket ?? 0 })} />
                     <Tile k={t("Worst / best")} v={<span className="text-[20px]">{`${signed(shown.worst)} / ${signed(shown.best)}`}</span>} sub={t("one trade each")} />
                   </div>
                   {bt.byDay && bt.byDay.length > 1 && (
@@ -646,7 +648,7 @@ function ScreenPanel({ cal, rung, setRung }: { cal: Calibration; rung: string; s
                   {t("Crowd signal: at minute five, three or more of the early buyers (0.1 SOL+, first five minutes) have sold 10+ coins in our wallet ledger, and 60% or more of them usually lose. That is active retail money, not snipers and farm wallets selling into it. Curve cap 40 SOL+ at minute five. {n} graded launches carry a crowd read; reads before 3 Dec were computed offline with the same rule and day-old wallet records.", { n: (sc.withCrowd ?? 0).toLocaleString("en-US") })}
                 </p>
               )}
-              <p className="mt-3 max-w-[72ch] text-[12px] leading-[1.6] text-faint">{t("Each trade buys at the close of the entry minute's candle and sells in steps when a later high reaches a target. A stop sells where the candle went: at the open when it gaps below, at the close when one minute dumps through, at the stop only on a wick that came back. The trailing stop works the same way under the highest price since entry. After costs: a 1% fee each way and slippage for 0.5 SOL against the pool's depth.")}</p>
+              <p className="mt-3 max-w-[72ch] text-[12px] leading-[1.6] text-faint">{t("Each trade buys at the close of the entry minute's candle and sells in steps when a later high reaches a target. A stop sells where the candle went: at the open when it gaps below, at the close when one minute dumps through, at the stop only on a wick that came back. The trailing stop works the same way under the highest price since entry. After costs: a 1.25% fee and a 0.002 SOL tip on each fill, and slippage for 0.5 SOL against the pool's depth. A launch CoinGecko never listed counts as a trade that hit its stop.")}</p>
             </>
           )}
         </div>

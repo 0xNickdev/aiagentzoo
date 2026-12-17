@@ -239,7 +239,8 @@ const TOOLS: Tool[] = [
         stop: num(args.stop, 0.4, 0.05, 0.95),
         maxHoldMin: num(args.holdMin, 360, 5, 1440),
         sizeSol: num(args.sizeSol, 0.5, 0.01, 50),
-        feePct: 1,
+        feePct: 1.25,
+        tipSol: 0.002,
       };
       try {
         return JSON.parse(await reader.ask({ fn: "backtest", s })) as Json;

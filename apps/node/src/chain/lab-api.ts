@@ -220,6 +220,8 @@ export interface Strategy {
   /** Size per trade in SOL, the fee per fill and slippage modelled as size / (pool depth) on a constant-product pool. */
   sizeSol: number;
   feePct: number;
+  /** Priority fee or tip paid on every fill, SOL (a fixed cost, so it weighs more on small trades). */
+  tipSol?: number;
 }
 
 /**
@@ -227,7 +229,7 @@ export interface Strategy {
  * (2 Dec, screened launches, entry at minute 5: older half -9.7% -> -1.9% after costs, newer half -10.7% -> -1.7%);
  * wider trails and no take-profit fitted one half only (scripts/regrade/manage.mjs).
  */
-export const DEFAULT_STRATEGY: Strategy = { rung: 1, minP: 0.1, entryMin: 5, takeProfit: [{ x: 1.5, part: 0.5 }, { x: 2, part: 0.5 }], stop: 0.4, maxHoldMin: 360, sizeSol: 0.5, feePct: 1, trail: 0.15 };
+export const DEFAULT_STRATEGY: Strategy = { rung: 1, minP: 0.1, entryMin: 5, takeProfit: [{ x: 1.5, part: 0.5 }, { x: 2, part: 0.5 }], stop: 0.4, maxHoldMin: 360, sizeSol: 0.5, feePct: 1.25, tipSol: 0.002, trail: 0.15 };
 
 /**
  * Where a stop sells inside a one-minute candle whose low broke it. A pump.fun dump is often one large sell that jumps
@@ -246,9 +248,19 @@ export function backtest(lab: LabRead, s: Strategy, keep: (mint: string) => bool
   const candles = lab.db.prepare("SELECT t, o, h, l, c FROM lab_candles WHERE mint = ? ORDER BY t");
   const trades: Array<{ mint: string; symbol: string; launchedAt: number; entryUsd: number; pnlPct: number; grossPct: number; exit: string; heldMin: number }> = [];
   let noMarket = 0;
+  let notListed = 0;
+  const tipShare = (s.tipSol ?? 0) / s.sizeSol;
   for (const r of rows) {
     const p = (JSON.parse(r.p) as number[])[s.rung] ?? 0;
     if (p < s.minP || !keep(r.mint)) continue;
+    // A launch CoinGecko never listed died before it had a pool anyone priced: it counts as a trade that hit its stop,
+    // not as one that never happened (skipping them made every rule look better than it was, 17 Dec).
+    if (r.status === "missing") {
+      notListed++;
+      const net = (1 - s.stop) * (1 - s.feePct / 100) ** 2 - 2 * tipShare;
+      trades.push({ mint: r.mint, symbol: r.symbol, launchedAt: r.created_at, entryUsd: 0, pnlPct: Math.round((net - 1) * 1000) / 10, grossPct: Math.round(-s.stop * 1000) / 10, exit: "not on CoinGecko", heldMin: 0 });
+      continue;
+    }
     const cs = candles.all(r.mint) as Array<{ t: number; o: number; h: number; l: number; c: number }>;
     const born = Math.floor(r.created_at / 1000);
     const entryIdx = cs.findIndex((c) => c.t >= born + s.entryMin * 60);
@@ -309,7 +321,7 @@ export function backtest(lab: LabRead, s: Strategy, keep: (mint: string) => bool
     }
     if (left > 0) got += left * (lastClose / entry);
     // Costs: the fee on both fills and slippage paid in, and again out.
-    const net = got * (1 - slip) * (1 - s.feePct / 100) / (1 + slip) * (1 - s.feePct / 100);
+    const net = got * (1 - slip) * (1 - s.feePct / 100) / (1 + slip) * (1 - s.feePct / 100) - 2 * tipShare;
     trades.push({ mint: r.mint, symbol: r.symbol, launchedAt: r.created_at, entryUsd: Math.round(entry), pnlPct: Math.round((net - 1) * 1000) / 10, grossPct: Math.round((got - 1) * 1000) / 10, exit, heldMin: Math.round(held) });
   }
   const n = trades.length;
@@ -322,6 +334,9 @@ export function backtest(lab: LabRead, s: Strategy, keep: (mint: string) => bool
     strategy: s,
     trades: n,
     noMarket,
+    notListed,
+    // The mean without the best 1% of trades: a rule whose average lives on a few lottery tickets shows it here.
+    meanWithoutTop1Pct: n >= 100 ? Math.round((sorted.slice(0, n - Math.ceil(n / 100)).reduce((a, t) => a + t.pnlPct, 0) / (n - Math.ceil(n / 100))) * 10) / 10 : null,
     beforeCosts: n ? { meanPct: Math.round((gross.reduce((a, b) => a + b, 0) / n) * 10) / 10, medianPct: gross[Math.floor(n / 2)]!, winRate: Math.round((gross.filter((g) => g > 0).length / n) * 1000) / 10 } : null,
     winRate: n ? Math.round((wins / n) * 1000) / 10 : null,
     meanPct: Math.round(mean * 10) / 10,
