@@ -160,7 +160,13 @@ const saveSteps: Array<() => void> = [
   },
 ];
 const saveTape = () => {
-  writeFileSync(`${tapeFile}.tmp`, tape.snapshot());
+  // In pieces, not tape.snapshot(): past ~512 MB the whole tape is too long for one string and the save on the way down threw.
+  const fd = openSync(`${tapeFile}.tmp`, "w");
+  try {
+    for (const piece of tape.snapshotChunks(100)) writeSync(fd, piece);
+  } finally {
+    closeSync(fd);
+  }
   renameSync(`${tapeFile}.tmp`, tapeFile);
   for (const step of saveSteps) step();
 };
@@ -170,7 +176,7 @@ if (config.role === "north") {
   // $ZOOAGENCY is kept on the tape for good, not for two days: its x-ray reads what happens now, not a launch-day snapshot.
   tape.pin(TOKEN_MINT);
   if (existsSync(momentsFile)) tape.restore(readFileSync(momentsFile, "utf8"));
-  if (existsSync(tapeFile)) console.log(`[${config.id}] tape restored: ${tape.load(readFileSync(tapeFile, "utf8"))} tokens`);
+  if (existsSync(tapeFile)) console.log(`[${config.id}] tape restored: ${tape.load(readFileSync(tapeFile))} tokens`);
   // A coin launched straight into a Raydium pool comes with no name, symbol or supply: read from the chain afterwards.
   const poolMeta = new PoolMetaQueue((method, params) => patient(() => rpcRead(method, params)), (mint, meta) => void tape.fillMeta(mint, meta));
   tape.onPoolLaunch = (mint) => poolMeta.add(mint);

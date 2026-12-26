@@ -1750,9 +1750,9 @@ export class PumpTape {
     yield `,${rest.slice(1)}`;
   }
 
-  load(json: string, now = Date.now()): number {
+  load(json: string | Buffer, now = Date.now()): number {
     try {
-      const saved = JSON.parse(json) as {
+      const saved = (typeof json === "string" ? JSON.parse(json) : parseTapeBuffer(json)) as {
         v?: number;
         tokens?: Array<Omit<Tracked, "buyers" | "moreBuyers" | "launchBuys" | "pool" | "poolSol" | "poolPeak" | "drained" | "ammBuys" | "ammSells" | "ammSolIn" | "ammSolOut" | "bundlers"> & Partial<Omit<Tracked, "bundlers">> & { buyers: [string, Buyer][]; moreBuyers?: number[]; launchBuys: [string, number][]; bundlers?: [string, { tok: number; sold: number }][] }>;
         launchesBy?: [string, number[]][];
@@ -2861,4 +2861,45 @@ function tradedWithin(t: { bars?: number[] }, now: number, ms: number): boolean 
   const b = t.bars;
   if (!b?.length) return false;
   return now - b[b.length - 6]! * 1000 <= ms;
+}
+
+/**
+ * A saved tape read from its bytes, one token at a time: past ~512 MB the file no longer fits in one JavaScript string
+ * (north crash-looped on 26 Dec with a 553 MB tape). The tokens array is cut at its top-level objects without decoding
+ * the whole file; what follows it (launchesBy, recent, prints...) is small and parsed as usual.
+ */
+export function parseTapeBuffer(buf: Buffer): Record<string, unknown> {
+  const head = '{"v":1,"tokens":[';
+  if (buf.toString("utf8", 0, head.length) !== head) return JSON.parse(buf.toString("utf8")) as Record<string, unknown>;
+  const tokens: unknown[] = [];
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  let start = -1;
+  let end = -1;
+  for (let i = head.length; i < buf.length; i++) {
+    const b = buf[i]!;
+    if (inStr) {
+      if (esc) esc = false;
+      else if (b === 0x5c) esc = true;
+      else if (b === 0x22) inStr = false;
+      continue;
+    }
+    if (b === 0x22) inStr = true;
+    else if (b === 0x7b || b === 0x5b) {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (b === 0x7d || b === 0x5d) {
+      depth--;
+      if (depth === 0) tokens.push(JSON.parse(buf.toString("utf8", start, i + 1)));
+      else if (depth < 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  if (end < 0) throw new Error("tape: tokens array not closed");
+  const rest = JSON.parse(`{"v":1${buf.toString("utf8", end + 1)}`) as Record<string, unknown>;
+  rest.tokens = tokens;
+  return rest;
 }
