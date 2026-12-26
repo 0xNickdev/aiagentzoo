@@ -1,7 +1,8 @@
 import { readFileSync, writeFileSync, statSync } from "node:fs";
+import { decodeTape, readTapeBuffer } from "../../src/chain/tape-file.ts";
 const D = process.argv[2];
 const snapAt = statSync(`${D}/chain-tape.json`).mtimeMs;
-const tape = JSON.parse(readFileSync(`${D}/chain-tape.json`, "utf8"));
+const tape = decodeTape(readTapeBuffer(readFileSync(`${D}/chain-tape.json`)));
 const lin = new Map(JSON.parse(readFileSync(`${D}/chain-lineage.json`, "utf8")).creators);
 const soc = new Map(JSON.parse(readFileSync(`${D}/chain-socials.json`, "utf8")).byMint);
 const ex = new Set(JSON.parse(readFileSync(`${D}/exchanges.json`, "utf8")).addresses.map((a) => a.address));

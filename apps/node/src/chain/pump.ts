@@ -11,6 +11,7 @@ import { curvePrice, TradeRing, type TradeRow } from "./radar-trades.ts";
 import type { CurveNow, OddsInputs } from "./odds.ts";
 import type { Unit } from "./price.ts";
 import { type OperatorRecord, Operators } from "./operators.ts";
+import { decodeTape, encodeBuyer, encodeBundler, readTapeBuffer } from "./tape-file.ts";
 import { COMMON_WALLETS, type PrintRecord, type ToolPrint } from "./fingerprint.ts";
 import { curveCapOf, CURVE_ALIVE_SOL, CURVE_DEAD_SOL, POOL_ALIVE_SOL, POOL_DEAD_SOL } from "../agents/judgement.ts";
 import type { PumpEvent, Venue } from "./pumpParse.ts";
@@ -1711,27 +1712,15 @@ export class PumpTape {
    * them: written whole, half a gigabyte of JSON held every request for as long as it took to build.
    */
   *snapshotChunks(size = 300): Generator<string> {
-    // Amounts trimmed so two days of tokens stay a file the volume can write every five minutes.
-    // Zeros and the obvious are left out: a trade count equal to the buys, nothing sold, nothing taken out.
-    const slim = (b: Buyer): Buyer => ({
-      sol: Math.round(b.sol * 1e6) / 1e6,
-      buys: b.buys,
-      ...(b.tok ? { tok: Math.round(b.tok) } : {}),
-      ...(b.sold ? { sold: Math.round(b.sold) } : {}),
-      ...(b.out ? { out: Math.round(b.out * 1e6) / 1e6 } : {}),
-      ...(b.trades !== undefined && b.trades !== b.buys ? { trades: b.trades } : {}),
-      ...(b.at !== undefined ? { at: b.at } : {}),
-      ...(b.exitAt !== undefined ? { exitAt: b.exitAt } : {}),
-      ...(b.peak ? { peak: Math.round(b.peak) } : {}),
-    });
+    // Buyers and bundlers as short number lists (tape-file.ts): the field names were most of a 553 MB file.
     const list = [...this.tokens.values()];
-    yield '{"v":1,"tokens":[';
+    yield '{"v":2,"tokens":[';
     // A piece ends at `size` tokens or at about 20k buyers, whichever comes first: one busy coin holds tens of thousands.
     for (let i = 0, end = 0; i < list.length; i = end) {
       let weight = 0;
       end = i;
       while (end < list.length && end - i < size && (end === i || weight < 20_000)) weight += list[end++]!.buyers.size + 1;
-      const part = list.slice(i, end).map((t) => ({ ...t, last: undefined, crew: undefined, tape: undefined, recent: undefined, recentFrom: undefined, buyers: [...t.buyers].map(([w, b]) => [w, slim(b)]), moreBuyers: t.moreBuyers ? [...t.moreBuyers] : undefined, launchBuys: [...t.launchBuys], bundlers: t.bundlers ? [...t.bundlers] : undefined, bpend: undefined, bslot: undefined, bars: t.bars?.map((v, j) => (j % 6 === 0 ? v : Number(v.toPrecision(5)))) }));
+      const part = list.slice(i, end).map((t) => ({ ...t, last: undefined, crew: undefined, tape: undefined, recent: undefined, recentFrom: undefined, buyers: [...t.buyers].map(([w, b]) => [w, ...encodeBuyer(b)]), moreBuyers: t.moreBuyers ? [...t.moreBuyers] : undefined, launchBuys: [...t.launchBuys], bundlers: t.bundlers ? [...t.bundlers].map(([w, b]) => [w, ...encodeBundler(b)]) : undefined, bpend: undefined, bslot: undefined, bars: t.bars?.map((v, j) => (j % 6 === 0 ? v : Number(v.toPrecision(5)))) }));
       // The array's own brackets come off: the pieces are joined into one array in the file.
       yield (i ? "," : "") + JSON.stringify(part).slice(1, -1);
     }
@@ -1752,7 +1741,7 @@ export class PumpTape {
 
   load(json: string | Buffer, now = Date.now()): number {
     try {
-      const saved = (typeof json === "string" ? JSON.parse(json) : parseTapeBuffer(json)) as {
+      const saved = decodeTape(typeof json === "string" ? (JSON.parse(json) as Record<string, unknown>) : readTapeBuffer(json)) as {
         v?: number;
         tokens?: Array<Omit<Tracked, "buyers" | "moreBuyers" | "launchBuys" | "pool" | "poolSol" | "poolPeak" | "drained" | "ammBuys" | "ammSells" | "ammSolIn" | "ammSolOut" | "bundlers"> & Partial<Omit<Tracked, "bundlers">> & { buyers: [string, Buyer][]; moreBuyers?: number[]; launchBuys: [string, number][]; bundlers?: [string, { tok: number; sold: number }][] }>;
         launchesBy?: [string, number[]][];
@@ -2863,43 +2852,3 @@ function tradedWithin(t: { bars?: number[] }, now: number, ms: number): boolean 
   return now - b[b.length - 6]! * 1000 <= ms;
 }
 
-/**
- * A saved tape read from its bytes, one token at a time: past ~512 MB the file no longer fits in one JavaScript string
- * (north crash-looped on 26 Dec with a 553 MB tape). The tokens array is cut at its top-level objects without decoding
- * the whole file; what follows it (launchesBy, recent, prints...) is small and parsed as usual.
- */
-export function parseTapeBuffer(buf: Buffer): Record<string, unknown> {
-  const head = '{"v":1,"tokens":[';
-  if (buf.toString("utf8", 0, head.length) !== head) return JSON.parse(buf.toString("utf8")) as Record<string, unknown>;
-  const tokens: unknown[] = [];
-  let depth = 0;
-  let inStr = false;
-  let esc = false;
-  let start = -1;
-  let end = -1;
-  for (let i = head.length; i < buf.length; i++) {
-    const b = buf[i]!;
-    if (inStr) {
-      if (esc) esc = false;
-      else if (b === 0x5c) esc = true;
-      else if (b === 0x22) inStr = false;
-      continue;
-    }
-    if (b === 0x22) inStr = true;
-    else if (b === 0x7b || b === 0x5b) {
-      if (depth === 0) start = i;
-      depth++;
-    } else if (b === 0x7d || b === 0x5d) {
-      depth--;
-      if (depth === 0) tokens.push(JSON.parse(buf.toString("utf8", start, i + 1)));
-      else if (depth < 0) {
-        end = i;
-        break;
-      }
-    }
-  }
-  if (end < 0) throw new Error("tape: tokens array not closed");
-  const rest = JSON.parse(`{"v":1${buf.toString("utf8", end + 1)}`) as Record<string, unknown>;
-  rest.tokens = tokens;
-  return rest;
-}
