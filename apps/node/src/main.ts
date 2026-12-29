@@ -216,22 +216,33 @@ if (config.role === "north") {
   {
     const rec = new OddsRecord(join(config.dataDir, "odds-record.json"));
     setOddsRecord(rec);
+    // The coins due are found first, then read one at a time with the thread handed back between them: read in one go
+    // they held north over a second every 30 s (29 Dec).
+    let oddsBusy = false;
     setInterval(() => {
-      try {
+      if (oddsBusy) return;
+      oddsBusy = true;
+      void (async () => {
         const now = Date.now();
+        const due: Array<[string, number]> = [];
         for (const mint of tape.mints()) {
           const born = tape.createdAtOf(mint);
-          if (born === null || now - born < 5 * 60_000 || now - born > 7 * 60_000 || rec.has(mint)) continue;
-          const creator = tape.netTokensOf(mint).creator;
-          if (!creator) continue;
-          const read = tape.oddsInputs(mint, oddsOutsideOf(mint, creator, lineage.funderOf(creator) ?? null), now);
-          if (!read || read.at !== "5min") continue;
-          const o = oddsOf(read.inputs, read.at);
-          rec.log(mint, born + 5 * 60_000, [o.run, ...o.ladder.map((l) => l.p)]);
+          if (born !== null && now - born >= 5 * 60_000 && now - born <= 7 * 60_000 && !rec.has(mint)) due.push([mint, born]);
         }
-      } catch (error) {
-        console.log(`[${config.id}] odds record not written: ${(error as Error).message}`);
-      }
+        for (const [mint, born] of due) {
+          await new Promise<void>((r) => setImmediate(r));
+          track("odds record", () => {
+            const creator = tape.netTokensOf(mint).creator;
+            if (!creator) return;
+            const read = tape.oddsInputs(mint, oddsOutsideOf(mint, creator, lineage.funderOf(creator) ?? null), Date.now());
+            if (!read || read.at !== "5min") return;
+            const o = oddsOf(read.inputs, read.at);
+            rec.log(mint, born + 5 * 60_000, [o.run, ...o.ladder.map((l) => l.p)]);
+          });
+        }
+      })()
+        .catch((error) => console.log(`[${config.id}] odds record not written: ${(error as Error).message}`))
+        .finally(() => (oddsBusy = false));
     }, 30_000).unref();
     setInterval(() => {
       try {

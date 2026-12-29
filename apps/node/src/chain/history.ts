@@ -573,7 +573,12 @@ export function startHistory(store: HistoryStore, tape: PumpTape, { funderOf, lo
     const scoreFirst = checkToken(mint, { symbol: rec.symbol, facts: rec.facts, creatorRecord: tape.creator(rec.creator, now) }, { now }).score;
     store.enqueue({ ...rec, funder: funderOf?.(rec.creator) ?? null, scoreFirst });
   };
-  const tick = () => {
+  // The coins due are read a few at a time with the thread handed back between them (in one go: 1.3 s, 29 Dec).
+  let busy = false;
+  // On the way down (sync) it never waits: the process ends right after, and an awaited step would never run.
+  const tick = async (sync = false) => {
+    if (busy && !sync) return;
+    busy = true;
     const now = Date.now();
     try {
       const due = new Set(soon);
@@ -583,13 +588,22 @@ export function startHistory(store: HistoryStore, tape: PumpTape, { funderOf, lo
         while (n < q.items.length && q.items[n]![0] <= now) due.add(q.items[n++]![1]);
         if (n) q.items.splice(0, n);
       }
-      for (const mint of due) take(mint, now);
+      let since = Date.now();
+      for (const mint of due) {
+        take(mint, now);
+        if (!sync && Date.now() - since >= 25) {
+          await new Promise<void>((r) => setImmediate(r));
+          since = Date.now();
+        }
+      }
       store.flush(now);
     } catch (error) {
       log(`history not written: ${(error as Error).message}`);
+    } finally {
+      busy = false;
     }
   };
-  const flushTimer = setInterval(tick, flushMs);
+  const flushTimer = setInterval(() => void tick(), flushMs);
   flushTimer.unref();
 
   let stopped = false;
@@ -632,6 +646,6 @@ export function startHistory(store: HistoryStore, tape: PumpTape, { funderOf, lo
     clearTimeout(firstPrune);
     clearInterval(pruneTimer);
     tape.onMoment = previous;
-    tick();
+    void tick(true);
   };
 }
