@@ -7,7 +7,7 @@ import { keepQuotePools } from "./chain/quotes.ts";
 import { GuestHouse } from "./guests.ts";
 import { startTelegram } from "./telegram.ts";
 import { startWatchdog, WATCHDOG_UA } from "./watchdog.ts";
-import { nameTimers, track } from "./stalls.ts";
+import { nameTimers, noteWork, track } from "./stalls.ts";
 import { agentOfWeek, canyonStats, leaderboard, oddsRecord } from "./stats.ts";
 import { PassportIndex } from "./passport.ts";
 import { createNodeServer } from "./server.ts";
@@ -131,8 +131,13 @@ const saveTapeGently = async () => {
     const tmp = `${tapeFile}.part`;
     const fd = openSync(tmp, "w");
     try {
-      for (const piece of tape.snapshotChunks(100)) {
-        writeSync(fd, piece);
+      const pieces = tape.snapshotChunks(100);
+      for (;;) {
+        const from = Date.now();
+        const next = pieces.next();
+        if (next.done) break;
+        writeSync(fd, next.value);
+        noteWork("tape save", from);
         await breathe();
       }
     } finally {
@@ -333,9 +338,11 @@ if (config.role === "north") {
       .catch((error) => console.log(`[${config.id}] feed not built: ${(error as Error).message}`));
   }, 15_000).unref();
   // How each launch stood one, two, three, five and twenty minutes in (every 10 s, so the early ones land on time), and the verdict it had then: kept to test rules against later.
+  let marking = false;
   setInterval(() => {
-    try {
-      writeMarks(join(config.dataDir, "chain-marks.jsonl"), Date.now(), (row, info) => {
+    if (marking) return;
+    marking = true;
+    void writeMarks(join(config.dataDir, "chain-marks.jsonl"), Date.now(), (row, info) => track("mark", () => {
         // The lab keeps the minute-five reading of every launch for its screener.
         if (row.min === 5) {
           try {
@@ -437,15 +444,14 @@ if (config.role === "north") {
         } catch (error) {
           console.log(`[${config.id}] radar v2 not scored: ${(error as Error).message}`);
         }
-      }, (mint, min, createdAt, now) => {
+      }), (mint, min, createdAt, now) => {
         // The callers who called it by the five-minute reading, and how many have a good record: kept for training, not scored.
         if (min !== 5) return null;
         const e = earlyCallsAt(mint, createdAt, now);
         return e ? { earlyCalls: markField(e) } : null;
-      });
-    } catch (error) {
-      console.log(`[${config.id}] marks not written: ${(error as Error).message}`);
-    }
+      }, () => new Promise<void>((r) => setImmediate(r)))
+      .catch((error) => console.log(`[${config.id}] marks not written: ${(error as Error).message}`))
+      .finally(() => (marking = false));
   }, 10_000).unref();
   setInterval(() => {
     try {

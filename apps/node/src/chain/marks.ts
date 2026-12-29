@@ -15,19 +15,26 @@ const MAX_BYTES = 1200 * 1024 * 1024;
  * These lines can: one JSON line per reading, to be set against where the coin stood hours later. The verdict is the
  * one the live feed shows (chain facts only, without holders, funders or socials).
  */
-export function writeMarks(
+export async function writeMarks(
   file: string,
   now = Date.now(),
   onRow?: (row: MarkRow, info: { symbol: string; skip: boolean }) => void,
   /** Extra fields for a reading, added at the end of the line; for training later, never read by the frozen models. */
   extra?: (mint: string, min: number, createdAt: number, now: number) => Record<string, unknown> | null,
-): number {
+  /** Given, the thread is handed back between readings (each one a check and a radar score): all at once held north 2.4 s (29 Dec). */
+  breathe?: () => Promise<void>,
+): Promise<number> {
   const stream = { live: tape.live(now), lastEventSecAgo: Math.round((now - tape.lastEventAt) / 1000) };
   // A reading taken while the stream is down would describe the outage, not the coin.
   if (!stream.live) return 0;
   let lines = "";
   let n = 0;
+  let since = Date.now();
   for (const { mint, min } of tape.dueMarks(now)) {
+    if (breathe && Date.now() - since >= 25) {
+      await breathe();
+      since = Date.now();
+    }
     const t = tape.token(mint, now);
     if (!t || t.facts.buyers < (min <= 3 ? MIN_BUYERS_EARLY : MIN_BUYERS)) continue;
     const c = checkToken(mint, t, { now, stream });
