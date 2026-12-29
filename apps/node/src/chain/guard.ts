@@ -54,7 +54,7 @@ export function guardStateOf(tape: PumpTape, mint: string, now = Date.now()): Gu
     crewHeld: f.crewHeld ?? null,
     curveSol: f.curveSol,
     poolSol: f.poolSol,
-    poolPeak: tape.poolPeakOf(mint),
+    poolPeak: ((p) => (p === null ? null : Math.round(p * 1000) / 1000))(tape.poolPeakOf(mint)),
     drained: Boolean(f.drained),
   };
 }
