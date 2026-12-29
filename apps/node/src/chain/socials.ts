@@ -170,19 +170,40 @@ export class SocialsRegistry {
     if (!this.db || !socials.length) return;
     const o = this.tape.outline(mint);
     if (!o) return;
-    for (const s of socials) this.db.put.run(s.key, mint, s.kind, s.url, s.label, o.creator, o.symbol, o.createdAt, o.dumpedAfterMin);
+    try {
+      for (const s of socials) this.db.put.run(s.key, mint, s.kind, s.url, s.label, o.creator, o.symbol, o.createdAt, o.dumpedAfterMin);
+    } catch (error) {
+      // history.db is shared with the workers; a write held past the busy timeout skips this launch, the hourly rewrite has it.
+      if (this.inBatch) throw error;
+      console.error(`[socials] ${mint} not written: ${(error as Error).message}`);
+    }
   }
+  private inBatch = false;
 
   /** Every launch in memory written again in one transaction: dumps seen since the first write land on disk. */
   private persistAll(): void {
     if (!this.db) return;
-    this.db.db.exec("BEGIN IMMEDIATE");
+    // Runs on the hourly timer: a history.db locked past its busy timeout (26-29 Dec, a worker's long write) took north
+    // down with an uncaught "database is locked". Now the hour is skipped and the next one writes everything again.
+    try {
+      this.db.db.exec("BEGIN IMMEDIATE");
+    } catch (error) {
+      console.error(`[socials] not saved this hour: ${(error as Error).message}`);
+      return;
+    }
+    this.inBatch = true;
     try {
       for (const [mint, s] of this.byMint) this.persist(mint, s);
       this.db.db.exec("COMMIT");
-    } catch (e) {
-      this.db.db.exec("ROLLBACK");
-      throw e;
+    } catch (error) {
+      try {
+        this.db.db.exec("ROLLBACK");
+      } catch {
+        /* nothing left open */
+      }
+      console.error(`[socials] not saved this hour: ${(error as Error).message}`);
+    } finally {
+      this.inBatch = false;
     }
   }
 
