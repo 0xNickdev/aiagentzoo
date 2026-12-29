@@ -2221,6 +2221,11 @@ export class PumpTape {
     return { mint, symbol: t.symbol, creator: t.creator, createdAt: t.createdAt, dumpedAfterMin, fastDump: dumpedAfterMin !== null && dumpedAfterMin <= 5 };
   }
 
+  /** The most SOL its pool held after graduation, as the tape saw it; null before it had a pool. */
+  poolPeakOf(mint: string): number | null {
+    return this.tokens.get(mint)?.poolPeak ?? null;
+  }
+
   /** One wallet's first-second buys over two days, and how fast it sold out of them. */
   sniper(wallet: string, now = Date.now()) {
     const mints = (this.earlyBy.get(wallet) ?? []).filter((m) => this.tokens.has(m));

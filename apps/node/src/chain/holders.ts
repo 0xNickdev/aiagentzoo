@@ -125,6 +125,34 @@ async function rpc<T>(method: string, params: unknown[], f: typeof fetch, retry 
 /** The node's Solana RPC for a one-off read (null without one set): what the x-ray reads on request. */
 export const solanaRpc = <T>(method: string, params: unknown[]): Promise<T | null> => (RPC() ? rpc<T>(method, params, fetch) : Promise.resolve(null));
 
+const TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
+const holdingsCache = new Map<string, { at: number; mints: Array<{ mint: string; amount: number }> | null }>();
+
+/**
+ * The tokens a wallet holds now (both token programs), largest first; null when the chain could not be read.
+ * Cached a minute: the bot asks for the same wallet on every round.
+ */
+export async function walletHoldings(owner: string, f: typeof fetch = fetch, now = Date.now()): Promise<Array<{ mint: string; amount: number }> | null> {
+  const hit = holdingsCache.get(owner);
+  if (hit && now - hit.at < 60_000) return hit.mints;
+  if (!RPC()) return null;
+  type Accounts = { value: Array<{ account: { data: { parsed: { info: { mint: string; tokenAmount: { uiAmount: number | null } } } } } }> };
+  const reads = await Promise.all(TOKEN_PROGRAMS.map((programId) => rpc<Accounts>("getTokenAccountsByOwner", [owner, { programId }, { encoding: "jsonParsed" }], f)));
+  if (reads.every((r) => r === null)) return null;
+  const by = new Map<string, number>();
+  for (const r of reads) {
+    for (const a of r?.value ?? []) {
+      const info = a.account.data.parsed.info;
+      const amount = info.tokenAmount.uiAmount ?? 0;
+      if (amount > 0) by.set(info.mint, (by.get(info.mint) ?? 0) + amount);
+    }
+  }
+  const mints = [...by].map(([mint, amount]) => ({ mint, amount })).sort((a, b) => b.amount - a.amount);
+  holdingsCache.set(owner, { at: now, mints });
+  if (holdingsCache.size > 5_000) for (const [k, v] of holdingsCache) if (now - v.at > 60_000) holdingsCache.delete(k);
+  return mints;
+}
+
 const onCurve = (address: string) => {
   try {
     return isOnCurve(fromBase58(address));

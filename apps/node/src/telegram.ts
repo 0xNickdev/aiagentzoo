@@ -8,6 +8,7 @@ import type { Trail } from "./chain/outflows.ts";
 import type { CleanLaunch, CreatorRecord, LaunchOutcome, PulseEvent } from "./chain/pump.ts";
 import type { BoardRow } from "./stats.ts";
 import { HOLDER_MIN, isHolder as holds } from "./holders.ts";
+import { guardOn, makeGuard } from "./guard-bot.ts";
 import { type BotLang, botLang, chatLang, inLang, setChatLang, T, TC } from "./tg-i18n.ts";
 
 /**
@@ -904,6 +905,9 @@ export function startTelegram(opts: TelegramOptions): () => void {
         return void send(chat, T("Unlinked. Alerts now arrive with everyone else's."));
       case "/lang":
         return switchLang(chat);
+      case "/guard":
+        if (guardOn()) return guard.command(chat, arg, address);
+        break;
       default:
         // In a private chat, a pasted address gets the x-ray (a creator's wallet gets its record).
         if (isPrivate && address) return xray(chat, address);
@@ -1157,8 +1161,13 @@ export function startTelegram(opts: TelegramOptions): () => void {
     }
   };
 
+  const guard = makeGuard({ store: opts.store, north: (path) => north(path), send, log });
+  const guardTick = async () => {
+    if (guardOn() && !stopped) await guard.tick().catch((e: Error) => log(`[guard] ${e.message}`));
+  };
+
   void poll();
-  const timer = setInterval(() => void restored.then(alerts).then(flush).then(radarTick).then(runnerTick), 10_000);
+  const timer = setInterval(() => void restored.then(alerts).then(flush).then(radarTick).then(runnerTick).then(guardTick), 10_000);
   timer.unref?.();
   return () => {
     stopped = true;

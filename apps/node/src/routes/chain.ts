@@ -3,7 +3,8 @@ import { brotliCompress, constants as zlibConstants, gzip } from "node:zlib";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { lineage } from "../chain/lineage.ts";
 import { socials } from "../chain/socials.ts";
-import { holderReport, holdersEnabled } from "../chain/holders.ts";
+import { holderReport, holdersEnabled, walletHoldings } from "../chain/holders.ts";
+import { guardStateOf } from "../chain/guard.ts";
 import { feedBody } from "../chain/feed.ts";
 import { capNowSol, liveOdds, oddsAbove, sectionOf } from "../chain/live-odds.ts";
 import { loopOf, loopEnabled } from "../chain/loop.ts";
@@ -512,6 +513,20 @@ export async function tapeRoutes(ctx: RouteContext, req: IncomingMessage, res: S
         return { ...m, ...(venue ? { venue } : {}), ...(image ? { image } : {}) };
       }),
     });
+  }
+  // Guard: the state of up to 20 coins, for whoever keeps watch over a trader's bag (the bot diffs it, see guard.ts).
+  if (req.method === "GET" && path === "/v1/chain/guard") {
+    const mints = [...new Set((url.searchParams.get("mints") ?? "").split(",").filter((m) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(m)))].slice(0, 20);
+    const now = Date.now();
+    return json(res, 200, { coins: mints.map((m) => guardStateOf(tape, m, now)).filter(Boolean) });
+  }
+  // What a wallet holds now, split into the coins the tape follows (Guard can watch those) and the rest.
+  const guardWallet = /^\/v1\/chain\/guard\/wallet\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(path);
+  if (req.method === "GET" && guardWallet) {
+    const held = await walletHoldings(guardWallet[1]!);
+    if (!held) return json(res, 503, { error: "could not read the wallet from the chain, try again in a minute" });
+    const followed = held.filter((h) => tape.outline(h.mint)).map((h) => ({ ...h, symbol: tape.outline(h.mint)!.symbol }));
+    return json(res, 200, { wallet: guardWallet[1], followed, other: held.length - followed.length });
   }
   if (req.method === "GET" && path === "/v1/chain/pulse") {
     const after = clampInt(url.searchParams.get("after"), 0, 0, Number.MAX_SAFE_INTEGER);
