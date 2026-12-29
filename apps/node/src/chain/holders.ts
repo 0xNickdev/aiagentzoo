@@ -143,7 +143,16 @@ export async function walletHoldings(owner: string, f: typeof fetch = fetch, now
   if (hit && now - hit.at < 60_000) return hit.mints;
   type Accounts = { value: Array<{ account: { data: { parsed: { info: { mint: string; tokenAmount: { uiAmount: number | null } } } } } }> };
   // Our RPC first; when it refuses (Helius out of its month, 29 Dec) the public one: a few wallets a minute fit its limits.
-  const read = async (programId: string) => (RPC() ? await rpc<Accounts>("getTokenAccountsByOwner", [owner, { programId }, { encoding: "jsonParsed" }], f) : null) ?? (await rpcAt<Accounts>(PUBLIC_RPC, "getTokenAccountsByOwner", [owner, { programId }, { encoding: "jsonParsed" }], f));
+  // Then Shyft's RPC when its key is set (the server's IP is rate limited on the public one).
+  const shyft = process.env.SHYFT_API_KEY ? `https://rpc.shyft.to?api_key=${process.env.SHYFT_API_KEY}` : "";
+  const urls = [RPC(), shyft, PUBLIC_RPC].filter((u, i, a) => u && a.indexOf(u) === i);
+  const read = async (programId: string) => {
+    for (const u of urls) {
+      const r = await rpcAt<Accounts>(u, "getTokenAccountsByOwner", [owner, { programId }, { encoding: "jsonParsed" }], f);
+      if (r) return r;
+    }
+    return null;
+  };
   const reads = await Promise.all(TOKEN_PROGRAMS.map(read));
   if (reads.every((r) => r === null)) return null;
   const by = new Map<string, number>();
