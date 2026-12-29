@@ -34,7 +34,7 @@ import { oddsOf } from "./chain/odds.ts";
 import { type FundCluster, fundClusterOf } from "./chain/fund-clusters.ts";
 import { Mentions } from "./chain/mentions.ts";
 import { lineage } from "./chain/lineage.ts";
-import { feedBody } from "./chain/feed.ts";
+import { feedBody, warmFeed } from "./chain/feed.ts";
 import { writeMarks } from "./chain/marks.ts";
 import { markField } from "./chain/earlycalls.ts";
 import { curveCap, Radar } from "./chain/radar.ts";
@@ -317,11 +317,9 @@ if (config.role === "north") {
   }, 5 * 60_000).unref();
   // The feed stamps a coin with the cap it first showed at; built here too, so the stamp does not wait for a reader.
   setInterval(() => {
-    try {
-      feedBody();
-    } catch (error) {
-      console.log(`[${config.id}] feed not built: ${(error as Error).message}`);
-    }
+    void warmFeed(() => new Promise<void>((r) => setImmediate(r)))
+      .then(() => feedBody())
+      .catch((error) => console.log(`[${config.id}] feed not built: ${(error as Error).message}`));
   }, 15_000).unref();
   // How each launch stood one, two, three, five and twenty minutes in (every 10 s, so the early ones land on time), and the verdict it had then: kept to test rules against later.
   setInterval(() => {

@@ -58,7 +58,43 @@ const rows = new Map<string, { key: string; at: number; deepAt: number | undefin
 
 function buildFeed(now: number, prefer?: (rec: CreatorRecord | null, wallet: string, budget?: { left: number }) => CreatorRecord | null) {
   const c = tape.feedCandidates(now);
-  const stream = { live: tape.live(now), lastEventSecAgo: Math.round((now - tape.lastEventAt) / 1000) };
+  const b = boards(c, rowMaker(now, prefer), (m) => tape.creatorOf(m));
+  if (rows.size > 3_000) for (const [m, k] of rows) if (now - k.at > ROW_KEPT_MS || rows.size > 3_000) rows.delete(m);
+  return { stream: streamOf(now), solUsd: solUsd(), new: b.new, soon: b.soon, migrated: b.migrated };
+}
+
+const streamOf = (now: number) => ({ live: tape.live(now), lastEventSecAgo: Math.round((now - tape.lastEventAt) / 1000) });
+
+/**
+ * The stamping timer's build, in small steps: the rows the boards will show are built first, a few at a time with the
+ * thread handed back between them, in the order the boards read them (so the same coins are stamped as shown), and
+ * the build after reads them from the row cache. Built whole, it held north up to 4 s every 15 s (29 Dec).
+ */
+export async function warmFeed(breathe: () => Promise<void>, now = Date.now()): Promise<void> {
+  if (built && now >= built.at && now - built.at < FEED_FRESH_MS) return;
+  const row = rowMaker(now);
+  let since = Date.now();
+  for (const list of boardLists(tape.feedCandidates(now))) {
+    const creators = new Set<string>();
+    let n = 0;
+    for (const m of list) {
+      if (n >= 40) break;
+      const creator = tape.creatorOf(m);
+      if (creator && creators.has(creator)) continue;
+      const r = track("feed warm", () => row(m));
+      if (!r) continue;
+      if (creator) creators.add(creator);
+      n++;
+      if (Date.now() - since >= 25) {
+        await breathe();
+        since = Date.now();
+      }
+    }
+  }
+}
+
+function rowMaker(now: number, prefer?: (rec: CreatorRecord | null, wallet: string, budget?: { left: number }) => CreatorRecord | null) {
+  const stream = streamOf(now);
   // At most 80 creators read from the long memory per build: right after a restart the cache is empty and reading every
   // row's at once held north 29 s; the rest are read on the next builds, three seconds apart.
   const budget = { left: 80 };
@@ -132,9 +168,7 @@ function buildFeed(now: number, prefer?: (rec: CreatorRecord | null, wallet: str
       launches24h: f.creatorLaunches24h,
     };
   };
-  const b = boards(c, row, (m) => tape.creatorOf(m));
-  if (rows.size > 3_000) for (const [m, k] of rows) if (now - k.at > ROW_KEPT_MS || rows.size > 3_000) rows.delete(m);
-  return { stream, solUsd: solUsd(), new: b.new, soon: b.soon, migrated: b.migrated };
+  return row;
 }
 
 /**
@@ -153,10 +187,16 @@ function oddsRow(mint: string, capSol: number | null, t: NonNullable<ReturnType<
  * after run shows once per board, its newest coin, with `more` saying how many of its other launches that board lists
  * (7 Dec: four $YO in a row from one wallet). At most 40 rows a board.
  */
-export function boards<R extends object>(c: { fresh: string[]; soon: string[]; migrated: string[] }, row: (mint: string) => R | null, creatorOf: (mint: string) => string | undefined) {
+/** The candidates of the three boards, each coin on the furthest-along board only: new, soon, migrated. */
+function boardLists(c: { fresh: string[]; soon: string[]; migrated: string[] }): [string[], string[], string[]] {
   const migrated = new Set(c.migrated);
   const soon = c.soon.filter((m) => !migrated.has(m));
   const soonSet = new Set(soon);
+  return [c.fresh.filter((m) => !soonSet.has(m) && !migrated.has(m)), soon, c.migrated];
+}
+
+export function boards<R extends object>(c: { fresh: string[]; soon: string[]; migrated: string[] }, row: (mint: string) => R | null, creatorOf: (mint: string) => string | undefined) {
+  const [fresh, soon, migrated] = boardLists(c);
   const pick = (list: string[]) => {
     const out: Array<R & { more?: number }> = [];
     const byCreator = new Map<string, R & { more?: number }>();
@@ -176,5 +216,5 @@ export function boards<R extends object>(c: { fresh: string[]; soon: string[]; m
     }
     return out;
   };
-  return { new: pick(c.fresh.filter((m) => !soonSet.has(m) && !migrated.has(m))), soon: pick(soon), migrated: pick(c.migrated) };
+  return { new: pick(fresh), soon: pick(soon), migrated: pick(migrated) };
 }
