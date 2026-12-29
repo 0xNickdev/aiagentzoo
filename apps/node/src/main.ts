@@ -7,7 +7,7 @@ import { keepQuotePools } from "./chain/quotes.ts";
 import { GuestHouse } from "./guests.ts";
 import { startTelegram } from "./telegram.ts";
 import { startWatchdog, WATCHDOG_UA } from "./watchdog.ts";
-import { track } from "./stalls.ts";
+import { nameTimers, track } from "./stalls.ts";
 import { agentOfWeek, canyonStats, leaderboard, oddsRecord } from "./stats.ts";
 import { PassportIndex } from "./passport.ts";
 import { createNodeServer } from "./server.ts";
@@ -63,6 +63,9 @@ import { startBuyBot } from "./buybot.ts";
 import { buybackView, startBuyback } from "./buyback.ts";
 import { openDatabase, SqliteLogStore, SqliteStateStore } from "./sqlite.ts";
 import { laneFromEnv } from "./x402.ts";
+
+// Every timer set from here on carries its file and line into the stall log.
+nameTimers();
 
 // A forgotten promise must not take a live node down: log it and keep serving.
 process.on("unhandledRejection", (reason) => console.error(`unhandled rejection: ${(reason as Error)?.stack ?? String(reason)}`));

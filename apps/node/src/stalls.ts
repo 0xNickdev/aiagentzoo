@@ -29,9 +29,34 @@ export function track<T>(label: string, fn: () => T): T {
   try {
     return fn();
   } finally {
-    works.push({ label, from, to: Date.now() });
-    if (works.length > 200) works.splice(0, works.length - 200);
+    noteWork(label, from);
   }
+}
+
+/** Records work that began at `from` and ends now; only what took a few ms is kept, so busy callers cost nothing. */
+export function noteWork(label: string, from: number): void {
+  const to = Date.now();
+  if (to - from < 5) return;
+  works.push({ label, from, to });
+  if (works.length > 2_000) works.splice(0, works.length - 2_000);
+}
+
+/**
+ * Every setInterval gets a name: the file and line that set it. A stall with no request open then says which timer
+ * held the thread, instead of "a timer or the stream" (north, 29 Dec: 113 of 160 stalls said only that).
+ */
+let timersNamed = false;
+export function nameTimers(): void {
+  if (timersNamed) return;
+  timersNamed = true;
+  const plain = globalThis.setInterval;
+  const named = ((fn: (...a: unknown[]) => unknown, ms?: number, ...args: unknown[]) => {
+    if (typeof fn !== "function") return plain(fn, ms, ...args);
+    const at = /(?:src|scripts)\/[\w/.-]+:\d+/.exec(new Error().stack?.split("\n")[2] ?? "")?.[0] ?? "a timer";
+    const label = `timer ${at.replace(/^src\//, "")}`;
+    return plain((...a: unknown[]) => track(label, () => fn(...a)), ms, ...args);
+  }) as typeof setInterval;
+  globalThis.setInterval = Object.assign(named, plain);
 }
 
 /**
@@ -70,6 +95,7 @@ export class StallWatch {
 
   start(): this {
     watchGc();
+    nameTimers();
     this.last = Date.now();
     this.timer = setInterval(() => this.tick(Date.now()), STALL_TICK_MS);
     this.timer.unref();
@@ -96,7 +122,10 @@ export class StallWatch {
     if (late < STALL_LOG_MS) return null;
     // Live streams stay open for hours and hold nothing: only requests opened in the last minute are named.
     const since = now - late - STALL_TICK_MS;
-    const ran = works.filter((w) => w.to >= since && w.to - w.from >= 100).map((w) => `${w.label} ${w.to - w.from} ms`);
+    // Summed by name: forty stream chunks of 50 ms each hold the thread like one of 2 s.
+    const sums = new Map<string, number>();
+    for (const w of works) if (w.to >= since) sums.set(w.label.replace(/^stream \d+ events$/, "stream"), (sums.get(w.label.replace(/^stream \d+ events$/, "stream")) ?? 0) + w.to - w.from);
+    const ran = [...sums].filter(([, ms]) => ms >= 100).sort((a, b) => b[1] - a[1]).map(([label, ms]) => `${label} ${ms} ms`);
     const gc = Math.round(gcs.filter((g) => g.from + g.ms >= since && g.from <= now).reduce((a, g) => a + g.ms, 0));
     if (gc >= 50) ran.push(`gc ${gc} ms`);
     const open = [...new Set([...ran, ...[...this.openReqs.values()].filter((r) => now - r.at < 60_000).map((r) => r.route)])].slice(0, 6);

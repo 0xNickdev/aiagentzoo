@@ -8,6 +8,7 @@ import { type PrintableTx, signersOf, toolPrintOf } from "./fingerprint.ts";
 import { base58, fromBase58, parsePumpLogs, PUMP_AMM_PROGRAM, PUMP_PROGRAM, type PumpEvent, type Venue } from "./pumpParse.ts";
 import type { PumpTape } from "./pump.ts";
 import { quotePools } from "./quotes.ts";
+import { noteWork } from "../stalls.ts";
 
 export interface StreamOptions {
   url: string;
@@ -331,10 +332,16 @@ export function startRelayFeed(t: PumpTape, { url, token, log = console.log, pos
         for await (const chunk of res.body) {
           heard = Date.now();
           buf += dec.decode(chunk, { stream: true });
-          for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
-            const line = buf.slice(0, i);
-            buf = buf.slice(i + 1);
+          const from = Date.now();
+          let lines = 0;
+          // Read by position and cut once at the end: cutting the buffer after every line copied the rest of it each
+          // time, and the backlog that arrives after any stall (thousands of lines in one chunk) took seconds that way.
+          let start = 0;
+          for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n", start)) {
+            const line = buf.slice(start, i);
+            start = i + 1;
             if (!line) continue;
+            lines++;
             const msg = JSON.parse(line) as [number, PumpEvent, string | null, number | null] | { hello: string };
             if (!Array.isArray(msg)) {
               if (msg.hello !== epoch) {
@@ -355,6 +362,8 @@ export function startRelayFeed(t: PumpTape, { url, token, log = console.log, pos
             }
             t.apply(ev, Date.now(), tx ?? undefined, slot ?? undefined);
           }
+          buf = buf.slice(start);
+          noteWork(`stream ${lines} events`, from);
         }
       } catch (error) {
         if (!stopped) log(`[chain] relay error: ${(error as Error).message?.slice(0, 200)}`);
