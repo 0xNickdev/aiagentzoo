@@ -53,6 +53,9 @@ export function feedBody(now = Date.now(), prefer?: (rec: CreatorRecord | null, 
   return body;
 }
 
+const ROW_KEPT_MS = 15_000;
+const rows = new Map<string, { key: string; at: number; deepAt: number | undefined; withHistory: boolean; row: object | null }>();
+
 function buildFeed(now: number, prefer?: (rec: CreatorRecord | null, wallet: string, budget?: { left: number }) => CreatorRecord | null) {
   const c = tape.feedCandidates(now);
   const stream = { live: tape.live(now), lastEventSecAgo: Math.round((now - tape.lastEventAt) / 1000) };
@@ -60,6 +63,24 @@ function buildFeed(now: number, prefer?: (rec: CreatorRecord | null, wallet: str
   // row's at once held north 29 s; the rest are read on the next builds, three seconds apart.
   const budget = { left: 80 };
   const row = (mint: string) => {
+    // A coin that has not traded since its row was built keeps the row for up to 15 s: building one (facts, check,
+    // odds, the creator's long memory) for every coin on three boards every 3 s held north half a second at a time.
+    const key = tape.changeKey(mint);
+    const kept = rows.get(mint);
+    if (kept && key !== null && kept.key === key && now >= kept.at && now - kept.at < ROW_KEPT_MS && kept.deepAt === deepReads.get(mint)?.at && (kept.withHistory || !prefer)) {
+      let r = kept.row as ReturnType<typeof buildRow>;
+      if (r && !r.image) {
+        const image = socials.image(mint);
+        if (image) kept.row = r = { ...r, image };
+      }
+      return r;
+    }
+    const r = buildRow(mint);
+    // A row built after this build's long-memory reads ran out is not kept: the next build reads its creator.
+    if (key !== null && budget.left > 0) rows.set(mint, { key, at: now, deepAt: deepReads.get(mint)?.at, withHistory: Boolean(prefer), row: r });
+    return r;
+  };
+  const buildRow = (mint: string) => {
     const t = tape.token(mint);
     if (!t) return null;
     // The creator's whole record from the long memory, as the x-ray reads it: a wallet that dumped 18 of 18 launches
@@ -111,7 +132,8 @@ function buildFeed(now: number, prefer?: (rec: CreatorRecord | null, wallet: str
       launches24h: f.creatorLaunches24h,
     };
   };
-  const b = boards(c, row, (m) => tape.token(m)?.creator);
+  const b = boards(c, row, (m) => tape.creatorOf(m));
+  if (rows.size > 3_000) for (const [m, k] of rows) if (now - k.at > ROW_KEPT_MS || rows.size > 3_000) rows.delete(m);
   return { stream, solUsd: solUsd(), new: b.new, soon: b.soon, migrated: b.migrated };
 }
 

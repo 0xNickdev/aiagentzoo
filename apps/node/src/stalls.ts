@@ -4,6 +4,8 @@
  * that were open at the time, one of which held it, and the last ones are kept for /health so the watchdog can say
  * which node froze and on what.
  */
+import { PerformanceObserver, performance } from "node:perf_hooks";
+
 export const STALL_TICK_MS = 100;
 export const STALL_LOG_MS = 500;
 export const STALL_KEEP_MS = 10 * 60_000;
@@ -32,6 +34,28 @@ export function track<T>(label: string, fn: () => T): T {
   }
 }
 
+/**
+ * Garbage collection pauses, so a stall with nothing open can say it was the collector: north keeps over a gigabyte
+ * of live objects and a full collection of that holds the thread like any long walk does.
+ */
+const gcs: Array<{ from: number; ms: number }> = [];
+let gcWatched = false;
+function watchGc() {
+  if (gcWatched) return;
+  gcWatched = true;
+  try {
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        if (e.duration < 20) continue;
+        gcs.push({ from: performance.timeOrigin + e.startTime, ms: e.duration });
+        if (gcs.length > 200) gcs.splice(0, gcs.length - 200);
+      }
+    }).observe({ entryTypes: ["gc"] });
+  } catch {
+    // No gc entries on this runtime: stalls are logged without them.
+  }
+}
+
 export class StallWatch {
   private readonly openReqs = new Map<number, { route: string; at: number }>();
   private seq = 0;
@@ -45,6 +69,7 @@ export class StallWatch {
   }
 
   start(): this {
+    watchGc();
     this.last = Date.now();
     this.timer = setInterval(() => this.tick(Date.now()), STALL_TICK_MS);
     this.timer.unref();
@@ -72,6 +97,8 @@ export class StallWatch {
     // Live streams stay open for hours and hold nothing: only requests opened in the last minute are named.
     const since = now - late - STALL_TICK_MS;
     const ran = works.filter((w) => w.to >= since && w.to - w.from >= 100).map((w) => `${w.label} ${w.to - w.from} ms`);
+    const gc = Math.round(gcs.filter((g) => g.from + g.ms >= since && g.from <= now).reduce((a, g) => a + g.ms, 0));
+    if (gc >= 50) ran.push(`gc ${gc} ms`);
     const open = [...new Set([...ran, ...[...this.openReqs.values()].filter((r) => now - r.at < 60_000).map((r) => r.route)])].slice(0, 6);
     const s = { at: now, ms: late, open };
     this.stalls.push(s);

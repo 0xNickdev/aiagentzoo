@@ -511,6 +511,8 @@ const CREATOR_KEEP_MS = 5_000;
 
 export class PumpTape {
   private readonly tokens = new Map<string, Tracked>();
+  /** The coins feedCandidates looks at for the soon and migrated boards, walked every ten seconds. */
+  private boardPool: { at: number; mints: string[] } | null = null;
   /** Launches each wallet bought in the first seconds of, oldest first: rebuilt from the tokens on load, never saved. */
   private readonly earlyBy = new Map<string, string[]>();
   private earlyPrunedAt = 0;
@@ -1550,6 +1552,18 @@ export class PumpTape {
     return t.feedAt !== undefined && t.feedCap !== undefined ? { at: t.feedAt, capSol: t.feedCap } : null;
   }
 
+  /** Who launched it, without building the coin's facts (the feed folds a creator's runs by this). */
+  creatorOf(mint: string): string | undefined {
+    return this.tokens.get(mint)?.creator;
+  }
+
+  /** Changes whenever the coin trades, graduates or its pool drains: the feed reuses a row while this stays the same. */
+  changeKey(mint: string): string | null {
+    const t = this.tokens.get(mint);
+    if (!t) return null;
+    return `${t.buys}|${t.sells}|${t.ammBuys}|${t.ammSells}|${t.graduated ? 1 : 0}|${t.drained ? 1 : 0}|${t.pool ?? ""}`;
+  }
+
   /** A token's main pool, to read its balance from the chain. */
   poolOf(mint: string): string | null {
     return this.tokens.get(mint)?.pool ?? null;
@@ -2545,7 +2559,16 @@ export class PumpTape {
     }
     const soon: Array<[string, number]> = [];
     const migrated: Array<[string, number]> = [];
-    for (const t of this.tokens.values()) {
+    // Walking every token held (125k on north) took a quarter of each build: the walk keeps, for ten seconds, the
+    // coins that could be on the soon or migrated board (15 SOL in the curve or graduated); each build checks them exactly.
+    if (!this.boardPool || now - this.boardPool.at > 10_000 || now < this.boardPool.at) {
+      const mints: string[] = [];
+      for (const t of this.tokens.values()) if (!t.venue && !t.quote && !t.adopted && now - t.createdAt <= DAY_MS && (t.graduated || (t.curveSol ?? 0) >= 15)) mints.push(t.mint);
+      this.boardPool = { at: now, mints };
+    }
+    for (const mint of this.boardPool.mints) {
+      const t = this.tokens.get(mint);
+      if (!t) continue;
       // Adopted coins are read from the past in part: their counts and curve are not a board's (see adoptToken).
       if (t.venue || t.quote || t.adopted || now - t.createdAt > DAY_MS) continue;
       if (t.graduated) {
