@@ -57,6 +57,41 @@ export function nameTimers(): void {
     return plain((...a: unknown[]) => track(label, () => fn(...a)), ms, ...args);
   }) as typeof setInterval;
   globalThis.setInterval = Object.assign(named, plain);
+  // setImmediate and setTimeout too, with what runs after them: a loop that awaits a breath between pieces does its
+  // work in the continuation, which the timer that started it never sees (30 Dec: 28 of 46 stalls still unnamed).
+  // Every own property comes along, the promisify symbol included, so util.promisify(setTimeout) still waits.
+  const keep = <T extends object>(wrapped: T, plain: object): T => Object.defineProperties(wrapped, Object.getOwnPropertyDescriptors(plain));
+  globalThis.setImmediate = keep(tailed(globalThis.setImmediate, "immediate"), globalThis.setImmediate);
+  globalThis.setTimeout = keep(tailed(globalThis.setTimeout, "timeout"), globalThis.setTimeout);
+}
+
+/** Where the caller of a scheduling function sits, read off a short stack. */
+function callSite(kind: string): string {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 4;
+  const stack = new Error().stack;
+  Error.stackTraceLimit = limit;
+  const at = /(?:src|scripts)\/[\w/.-]+:\d+/.exec(stack?.split("\n")[3] ?? "")?.[0];
+  return at ? `${kind} ${at.replace(/^src\//, "")}` : "";
+}
+
+/** A scheduler whose callbacks are timed with the promise continuations they set off, under the caller's file and line. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function tailed<T extends (fn: any, ...rest: any[]) => any>(plain: T, kind: string): T {
+  return ((fn: unknown, ...rest: unknown[]) => {
+    if (typeof fn !== "function") return plain(fn, ...rest);
+    const label = callSite(kind);
+    // Node's own and the libraries' calls keep no name and cost nothing more.
+    if (!label) return plain(fn, ...rest);
+    return plain((...a: unknown[]) => {
+      const from = Date.now();
+      try {
+        return (fn as (...x: unknown[]) => unknown)(...a);
+      } finally {
+        queueMicrotask(() => noteWork(label, from));
+      }
+    }, ...rest);
+  }) as T;
 }
 
 /**
