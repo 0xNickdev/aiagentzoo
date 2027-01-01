@@ -144,6 +144,19 @@ const saveTapeGently = async () => {
       closeSync(fd);
     }
     renameSync(tmp, tapeFile);
+    // The loud moments, in pieces too (written whole every minute they held north 2 s, 30 Dec).
+    const mfd = openSync(`${momentsFile}.tmp`, "w");
+    try {
+      for (const piece of tape.dumpChunks()) {
+        const from = Date.now();
+        writeSync(mfd, piece);
+        noteWork("moments save", from);
+        await breathe();
+      }
+    } finally {
+      closeSync(mfd);
+    }
+    renameSync(`${momentsFile}.tmp`, momentsFile);
     for (const step of saveSteps) {
       await breathe();
       step();
@@ -176,6 +189,8 @@ const saveTape = () => {
     closeSync(fd);
   }
   renameSync(`${tapeFile}.tmp`, tapeFile);
+  writeFileSync(`${momentsFile}.tmp`, tape.dump());
+  renameSync(`${momentsFile}.tmp`, momentsFile);
   for (const step of saveSteps) step();
 };
 if (config.role === "north") {
@@ -229,11 +244,8 @@ if (config.role === "north") {
       oddsBusy = true;
       void (async () => {
         const now = Date.now();
-        const due: Array<[string, number]> = [];
-        for (const mint of tape.mints()) {
-          const born = tape.createdAtOf(mint);
-          if (born !== null && now - born >= 5 * 60_000 && now - born <= 7 * 60_000 && !rec.has(mint)) due.push([mint, born]);
-        }
+        // Off the recent launches list: walking every mint on the tape for them held north over a second (30 Dec).
+        const due = tape.launchedWithin(5 * 60_000, 7 * 60_000, now).filter(([mint]) => !rec.has(mint));
         for (const [mint, born] of due) {
           await new Promise<void>((r) => setImmediate(r));
           track("odds record", () => {
@@ -453,14 +465,6 @@ if (config.role === "north") {
       .catch((error) => console.log(`[${config.id}] marks not written: ${(error as Error).message}`))
       .finally(() => (marking = false));
   }, 10_000).unref();
-  setInterval(() => {
-    try {
-      writeFileSync(`${momentsFile}.tmp`, tape.dump());
-      renameSync(`${momentsFile}.tmp`, momentsFile);
-    } catch (error) {
-      console.log(`[${config.id}] moments not saved: ${(error as Error).message}`);
-    }
-  }, 60_000).unref();
 }
 // The long memory: what the X-Ray needs of every token for 90 days, after the tape forgets it. ZOO_HISTORY=off skips it.
 const history = config.role === "north" && process.env.ZOO_HISTORY !== "off" ? new HistoryStore(join(config.dataDir, "history.db")) : null;
@@ -525,17 +529,23 @@ if (radar) {
   console.log(`[${config.id}] radar restored: ${radar.load()} signals, ${radar.restoreDay(join(config.dataDir, "radar-day.json"), join(config.dataDir, "chain-marks.jsonl"))} scored today`);
   // Confirmations given on a graduation alone, before the pool check, are taken back.
   console.log(`[${config.id}] radar restaged: ${radar.restage()} graduated-before-20 confirmations back to candidates`);
+  let refreshing = false;
   setInterval(() => {
-    try {
-      track("radar refresh", () => radar.refresh((mint) => {
+    if (refreshing) return;
+    refreshing = true;
+    let from = Date.now();
+    void radar
+      .refreshGently((mint) => {
         // Light: only the cap and the graduation are read here, not the crew walk (1.5 s a minute over every signal).
         const f = tape.facts(mint, Date.now(), true);
         if (!f) return null;
         return { cap: f.graduated ? tape.capNow(mint) : curveCap(f.curveSol), graduated: Boolean(f.graduated) };
-      }));
-    } catch (error) {
-      console.log(`[${config.id}] radar not refreshed: ${(error as Error).message}`);
-    }
+      }, () => {
+        noteWork("radar refresh", from);
+        return new Promise<void>((r) => setImmediate(r)).then(() => void (from = Date.now()));
+      })
+      .catch((error) => console.log(`[${config.id}] radar not refreshed: ${(error as Error).message}`))
+      .finally(() => (refreshing = false));
   }, 60_000).unref();
 }
 // Radar v2 on paper: the 20-minute graduation model, picks and their real entry cap in radar-v2.jsonl, shown nowhere.

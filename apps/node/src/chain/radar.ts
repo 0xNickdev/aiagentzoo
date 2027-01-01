@@ -167,6 +167,9 @@ export function reasonsOf(m: RadarModel, f: Features, k = 3): string[] {
   return out;
 }
 
+/** A signal's cap now and whether it graduated, read off the tape; null when the tape no longer holds it. */
+type RefreshCap = (mint: string) => { cap: number | null; graduated: boolean } | null;
+
 export type Tier = "strong" | "watch";
 /**
  * A signal's tier: the model's, or "rule" for a coin the minute-five model did not pick that passed the minute-20 rule
@@ -903,51 +906,70 @@ export class Radar {
    * and the long memory's peak when it came after the signal) and whether it graduated. Old signals leave memory.
    * An outcome line is written when it changes, so a restart keeps the record.
    */
-  refresh(capNow: (mint: string) => { cap: number | null; graduated: boolean } | null, now = Date.now()): void {
+  refresh(capNow: RefreshCap, now = Date.now()): void {
+    const s = this.prune(now);
+    for (const sig of this.list) this.refreshOne(sig, s, capNow, now);
+  }
+
+  /** The same, handing the thread back every 25 ms: read in one go over every signal it held north 1.6 s (30 Dec). */
+  async refreshGently(capNow: RefreshCap, breathe: () => Promise<void>, now = Date.now()): Promise<void> {
+    const s = this.prune(now);
+    let from = Date.now();
+    for (const sig of [...this.list]) {
+      this.refreshOne(sig, s, capNow, now);
+      if (Date.now() - from >= 25) {
+        await breathe();
+        from = Date.now();
+      }
+    }
+  }
+
+  private prune(now: number) {
     this.list = this.list.filter((s) => {
       if (now - s.at <= KEEP_MS) return true;
       this.byMint.delete(s.mint);
       return false;
     });
-    const s = this.stmts();
-    for (const sig of this.list) {
-      // A confirmed signal is measured from its minute-20 cap, a candidate from minute five.
-      const from = sig.confirmedAt ?? sig.at;
-      const o = sig.outcome ?? { peakCap: sig.capAtSignal, peakX: 1, graduated: false, checkedAt: 0 };
-      // A settled signal two days on is no longer moving enough to read every minute.
-      if (now - sig.at > 2 * DAY && sig.outcome && now - o.checkedAt < 3_600_000) continue;
-      let peak = o.peakCap;
-      let graduated = o.graduated;
-      const live = capNow(sig.mint);
-      if (live?.cap != null && live.cap > peak) peak = live.cap;
-      if (live?.graduated) graduated = true;
-      const h = s?.peak.get(sig.mint) as { cap_peak: number | null; cap_peak_at: number | null; graduated_at: number | null } | undefined;
-      if (h?.cap_peak != null && h.cap_peak_at != null && h.cap_peak_at > from && h.cap_peak > peak) peak = h.cap_peak;
-      if (h?.graduated_at != null && h.graduated_at > from) graduated = true;
-      const next: Outcome = { peakCap: r1(peak), peakX: r1(peak / Math.max(sig.capAtSignal, 1e-9)), graduated, checkedAt: now };
-      // From the real entry on, its own peak: what came in the 30 s before it is no gain a buyer could have had.
-      let afterEntry = o.peakAfterEntry;
-      const e = sig.entry;
-      if (e && e.cap !== null && now >= e.at) {
-        let pe = Math.max(afterEntry ?? e.cap, e.cap);
-        if (live?.cap != null && live.cap > pe) pe = live.cap;
-        if (h?.cap_peak != null && h.cap_peak_at != null && h.cap_peak_at > e.at && h.cap_peak > pe) pe = h.cap_peak;
-        afterEntry = r1(pe);
-        next.peakAfterEntry = afterEntry;
-      }
-      let marked = false;
-      for (const [k, h] of CAP_AFTER) {
-        if (o[k] !== undefined) next[k] = o[k];
-        else if (now - from >= h * 3_600_000) {
-          // Written once, at the first refresh past the checkpoint (a restart late by hours reads it late, not never).
-          next[k] = live?.cap != null ? r1(live.cap) : null;
-          marked = true;
-        }
-      }
-      const changed = !sig.outcome || marked || next.peakCap !== o.peakCap || next.graduated !== o.graduated || next.peakAfterEntry !== o.peakAfterEntry;
-      sig.outcome = next;
-      if (changed) this.append({ kind: "outcome", mint: sig.mint, ...next });
+    return this.stmts();
+  }
+
+  private refreshOne(sig: Signal, s: ReturnType<Radar["stmts"]>, capNow: RefreshCap, now: number): void {
+    // A confirmed signal is measured from its minute-20 cap, a candidate from minute five.
+    const from = sig.confirmedAt ?? sig.at;
+    const o = sig.outcome ?? { peakCap: sig.capAtSignal, peakX: 1, graduated: false, checkedAt: 0 };
+    // A settled signal two days on is no longer moving enough to read every minute.
+    if (now - sig.at > 2 * DAY && sig.outcome && now - o.checkedAt < 3_600_000) return;
+    let peak = o.peakCap;
+    let graduated = o.graduated;
+    const live = capNow(sig.mint);
+    if (live?.cap != null && live.cap > peak) peak = live.cap;
+    if (live?.graduated) graduated = true;
+    const h = s?.peak.get(sig.mint) as { cap_peak: number | null; cap_peak_at: number | null; graduated_at: number | null } | undefined;
+    if (h?.cap_peak != null && h.cap_peak_at != null && h.cap_peak_at > from && h.cap_peak > peak) peak = h.cap_peak;
+    if (h?.graduated_at != null && h.graduated_at > from) graduated = true;
+    const next: Outcome = { peakCap: r1(peak), peakX: r1(peak / Math.max(sig.capAtSignal, 1e-9)), graduated, checkedAt: now };
+    // From the real entry on, its own peak: what came in the 30 s before it is no gain a buyer could have had.
+    let afterEntry = o.peakAfterEntry;
+    const e = sig.entry;
+    if (e && e.cap !== null && now >= e.at) {
+      let pe = Math.max(afterEntry ?? e.cap, e.cap);
+      if (live?.cap != null && live.cap > pe) pe = live.cap;
+      if (h?.cap_peak != null && h.cap_peak_at != null && h.cap_peak_at > e.at && h.cap_peak > pe) pe = h.cap_peak;
+      afterEntry = r1(pe);
+      next.peakAfterEntry = afterEntry;
     }
+    let marked = false;
+    for (const [k, h] of CAP_AFTER) {
+      if (o[k] !== undefined) next[k] = o[k];
+      else if (now - from >= h * 3_600_000) {
+        // Written once, at the first refresh past the checkpoint (a restart late by hours reads it late, not never).
+        next[k] = live?.cap != null ? r1(live.cap) : null;
+        marked = true;
+      }
+    }
+    const changed = !sig.outcome || marked || next.peakCap !== o.peakCap || next.graduated !== o.graduated || next.peakAfterEntry !== o.peakAfterEntry;
+    sig.outcome = next;
+    if (changed) this.append({ kind: "outcome", mint: sig.mint, ...next });
   }
 
   get size() {

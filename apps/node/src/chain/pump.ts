@@ -1140,7 +1140,15 @@ export class PumpTape {
 
   /** What survives a restart: the loud moments and the sequence they were numbered in. */
   dump(now = Date.now()): string {
-    return JSON.stringify({ pulseSeq: this.pulseSeq, moments: this.moments.filter((e) => now - e.at <= MOMENTS_KEEP_MS) });
+    return [...this.dumpChunks(now)].join("");
+  }
+
+  /** The same in pieces of a few thousand moments, so the save can hand the thread back between them (whole, 2 s). */
+  *dumpChunks(now = Date.now(), size = 5_000): Generator<string> {
+    const kept = this.moments.filter((e) => now - e.at <= MOMENTS_KEEP_MS);
+    yield `{"pulseSeq":${this.pulseSeq},"moments":[`;
+    for (let i = 0; i < kept.length; i += size) yield (i ? "," : "") + JSON.stringify(kept.slice(i, i + size)).slice(1, -1);
+    yield "]}";
   }
 
   restore(json: string, now = Date.now()): void {
@@ -1733,7 +1741,7 @@ export class PumpTape {
     for (let i = 0, end = 0; i < list.length; i = end) {
       let weight = 0;
       end = i;
-      while (end < list.length && end - i < size && (end === i || weight < 20_000)) weight += list[end++]!.buyers.size + 1;
+      while (end < list.length && end - i < size && (end === i || weight < 5_000)) weight += list[end++]!.buyers.size + 1;
       const part = list.slice(i, end).map((t) => ({ ...t, last: undefined, crew: undefined, tape: undefined, recent: undefined, recentFrom: undefined, buyers: [...t.buyers].map(([w, b]) => [w, ...encodeBuyer(b)]), moreBuyers: t.moreBuyers ? [...t.moreBuyers] : undefined, launchBuys: [...t.launchBuys], bundlers: t.bundlers ? [...t.bundlers].map(([w, b]) => [w, ...encodeBundler(b)]) : undefined, bpend: undefined, bslot: undefined, bars: t.bars?.map((v, j) => (j % 6 === 0 ? v : Number(v.toPrecision(5)))) }));
       // The array's own brackets come off: the pieces are joined into one array in the file.
       yield (i ? "," : "") + JSON.stringify(part).slice(1, -1);
@@ -2764,6 +2772,20 @@ export class PumpTape {
   /** When a mint on the tape was launched (its pool opened), without building its record. */
   createdAtOf(mint: string): number | null {
     return this.tokens.get(mint)?.createdAt ?? null;
+  }
+
+  /** Mints launched between `fromMs` and `toMs` ago, newest first, off the recent list: no walk over the whole tape. */
+  launchedWithin(fromMs: number, toMs: number, now = Date.now()): Array<[string, number]> {
+    const out: Array<[string, number]> = [];
+    for (const mint of this.recent) {
+      const born = this.tokens.get(mint)?.createdAt;
+      if (born === undefined) continue;
+      const age = now - born;
+      // Launches land on the list in arrival order, not always in block-time order: a minute's slack before stopping.
+      if (age > toMs + 60_000) break;
+      if (age >= fromMs && age <= toMs) out.push([mint, born]);
+    }
+    return out;
   }
 
   /** Every mint the tape holds now, for walking it a slice at a time. */
